@@ -1,32 +1,101 @@
-<img src="client/public/lycheecut.png" width="88" alt="LycheeCut" />
+<p align="center">
+  <img src="client/public/lycheecut.png" width="76" height="76" alt="LycheeCut" />
+</p>
 
-# LycheeCut（荔剪）
+<h1 align="center">LycheeCut（荔剪）</h1>
 
-LycheeCut 是一款以本地工程为主的桌面视频编辑器。你可以在多轨时间线上剪辑素材，按文字稿删减片段，或让 AI 生成试剪方案，预览后再决定是否应用。
+<p align="center">按文稿剪句子，在时间线上逐帧精修。AI 提出修改，你预览后再决定。</p>
 
-[使用与开发文档](docs/README.md) · [桌面 MCP](contracts/mcp/v1/README.md) · [无界面 MCP](contracts/mcp/headless/v1/README.md) · [打包说明](client/scripts/README.md) · [MITNC-1.0 许可证](LICENSE)
+<p align="center">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MITNC--1.0-F32F3F?style=flat-square&amp;labelColor=30363D" alt="License: MITNC-1.0" /></a>
+  <a href="client/scripts/README.md"><img src="https://img.shields.io/badge/macOS_%7C_Windows-42629D?style=flat-square" alt="macOS | Windows" /></a>
+  <a href="contracts/mcp/v1/README.md"><img src="https://img.shields.io/badge/MCP-stdio-087F71?style=flat-square&amp;labelColor=30363D" alt="MCP: stdio" /></a>
+</p>
+
+<p align="center">
+  <strong>简体中文</strong> · <a href="README.en.md">English</a>
+  &nbsp; / &nbsp;
+  <a href="#本地开发">快速开始</a> · <a href="#大模型配置">AI</a> · <a href="#mcp-连接">MCP</a> · <a href="docs/README.md">文档</a>
+</p>
+
+[![荔剪多轨工作台。左侧浏览三段海岸素材，中间预览列车镜头，右侧调色，下方排列字幕、视频与两条音轨。](docs/images/workspace.jpg)](docs/images/workspace.jpg)
+
+**荔剪是一款本地优先的桌面视频编辑器。** 打开应用就能以访客身份剪辑。素材库、预览、文稿和时间线共用一个工程，切换视图时会保留播放头、选区和撤销记录。
+
+| 文稿精剪与 AI 试剪 | 竖屏导出预览 |
+| --- | --- |
+| [![点击第三句定位到帆船画面，在 AI 试剪面板中输入字幕修改要求。](docs/images/transcript.jpg)](docs/images/transcript.jpg) | [![将横屏素材的 9:16 取景框拖动到灯塔位置，右侧显示导出设置。](docs/images/export.jpg)](docs/images/export.jpg) |
+| 点一句台词跳到对应画面。勾选要剪掉的句子，先试听前后衔接。 | 拖动 9:16 取景框，让灯塔留在画面内。横屏母版保持原样。 |
+
+*点击截图可查看大图。截图来自荔剪前端，使用「海岸慢车」演示工程、AI 生成的插画和模拟媒体数据。*
 
 ## 当前能力
 
-- 本机工作目录、工程保存、重新打开、素材副本和媒体一致性校验。
-- 多轨剪辑、分割、音量、淡入淡出、字幕编辑、模板流程和本地预览导出。
-- MCP v1 工具清单和现有 Skill 迁移保留。剪辑工作区提供标准 `mcpServers` JSON，可连接支持 stdio 的通用 Agent。
-- AI 剪辑助手支持配置多个 OpenAI 兼容模型，通过对话生成结构化时间线候选。应用会先预览候选，再允许确认写入。
-- Windows 安装使用当前用户模式，不要求管理员权限。应用只请求本机窗口、文件选择器和自身工作目录所需权限。
-- Windows 安装向导会先选择工程、缓存和配置目录，并让用户选择是否启用 MCP、工程写入、字幕正文和历史核对权限。设置写入应用资源旁的安装设置文件，首次启动直接沿用这些选择。
-- 启动默认进入本地访客工作区，不要求登录。登录界面保留为后续接入账号系统的可选入口。
+- **剪画面**　导入视频、图片和音频，在多轨时间线上分割、移动、编组或波纹删除片段。用关键帧控制缩放，配合三段色轮调色。[时间线操作](docs/时间线精剪操作.md)
+- **剪声音**　查看波形，对齐独立录音，调整各轨音量和淡入淡出，用调音台检查混音。
+- **剪文稿**　用本地转写生成带时间码的文稿。改字幕只改文字，剪掉一句话会同时调整对应的音画。停顿可以逐处试听。
+- **做版本**　在同一工程里保留多条时间线，套用字幕和画面模板，按目标画幅预览后用 FFmpeg 在本机导出。[模板与参数](docs/智能剪辑/模板与参数说明.md)
+
+## 本地开发
+
+### 运行前端
+
+使用 Node.js 24 和 pnpm 12.15.0。在终端克隆仓库并启动开发服务。
+
+```sh
+git clone https://github.com/Shen-zhihao/lycheecut.git
+cd lycheecut
+pnpm install --frozen-lockfile
+pnpm --dir client run dev
+```
+
+打开 [本地开发页面](http://127.0.0.1:1420)。浏览器适合查看 React 界面。文件选择、媒体处理和 MCP 连接依赖 Tauri 桌面端。
+
+### 启动桌面端
+
+安装 Rust 1.90 或更高版本及系统所需的 Tauri 2 开发依赖。按[打包说明](client/scripts/README.md)准备 Node、FFmpeg、FFprobe、Chromium Headless Shell、MLT 和本地转写资源。停止上面的前端开发服务，再从仓库根目录运行 `pnpm run desktop`。Tauri 会自行启动前端。
+
+<details>
+<summary>类型检查、测试与构建</summary>
+
+在仓库根目录执行。仅做编译检查时，Tauri 可以使用空的资源目录。实际剪辑和打包需要完整资源。
+
+```sh
+pnpm --dir client run check
+pnpm --dir client run build
+pnpm run check:boundary
+node -e "require('node:fs').mkdirSync('client/build/resources', { recursive: true })"
+cargo fmt --manifest-path client/src-tauri/Cargo.toml -- --check
+cargo check --locked --manifest-path client/src-tauri/Cargo.toml
+cargo test --locked --manifest-path client/src-tauri/Cargo.toml --lib llm::
+```
+
+首次运行 Cargo 可能需要下载依赖。缓存齐全时，给 `cargo check` 和 `cargo test` 添加 `--offline` 即可离线检查。
+
+</details>
 
 ## 大模型配置
 
-打开剪辑工作区中的「AI 剪辑」，点击模型配置，从供应商卡片和模型列表中选择即可。当前内置 OpenAI、Ollama、OpenRouter、DeepSeek、Groq、Together AI、硅基流动和 LM Studio。常规流程无需填写接口地址或模型名，Ollama 和 LM Studio 还支持读取本机服务返回的模型列表。自定义 OpenAI 兼容服务可以在高级设置中覆盖接口地址和模型标识。
+在工作区打开 **AI 剪辑 → 模型配置**，选择模型并保存。可以用下面这条要求试剪截图中的字幕。
 
-Ollama 本机使用 OpenAI 兼容的 `/v1/chat/completions`，默认不需要密钥。OpenRouter 使用 OpenAI 兼容接口和供应商前缀模型标识。具体接口以供应商当前服务为准。
+> 把第三句改成「白帆驶入盛夏」，保留原来的时长。
 
-模型输出只能引用本轮上下文中的 `c1`、`s1`、`a1` 等临时编号，支持删除字幕、修改字幕、调整片段音量和加入空镜。无法通过验证的回复不会修改工程。
+先预览候选，勾选想保留的修改，再点击 **应用选中** 并确认。你可以让助手改字幕、剪掉一句话、调节片段音量或插入空镜。无法通过校验的候选不会写入时间线。
+
+- **本机模型**　Ollama 和 LM Studio 可以读取本机服务提供的模型列表。Ollama 默认无需密钥。
+- **云端模型**　内置 OpenAI、OpenRouter、DeepSeek、Groq、Together AI 和硅基流动。使用云端服务时，剪辑要求及相关上下文会发送给所选服务。
+- **自定义服务**　在高级设置中填写兼容 OpenAI 的服务地址和模型标识。助手使用 Chat Completions 接口，默认 Ollama 路径为 `/v1/chat/completions`。
+
+<details>
+<summary>模型可以修改哪些内容</summary>
+
+模型用本轮上下文里的临时编号引用片段、字幕和素材，例如 `c1`、`s1`、`a1`。应用会核对工程版本和候选内容。请在发送前检查选区和涉及的字幕正文。
+
+</details>
 
 ## MCP 连接
 
-桌面服务名为 `lycheecut`，无界面服务名为 `lycheecut-headless`。两者使用独立配置。两者都支持标准 stdio 和分页发现。一次操作只提交给一个连接，状态或结果不明时按原操作号查询。
+桌面服务 `lycheecut` 和无界面服务 `lycheecut-headless` 使用独立配置，均支持标准 stdio 和分页发现。请从应用复制对应的 `mcpServers` 配置。
 
 | 模式 | 使用场景 | 入口 |
 | --- | --- | --- |
@@ -35,40 +104,28 @@ Ollama 本机使用 OpenAI 兼容的 `/v1/chat/completions`，默认不需要密
 
 无界面模式仅接受本机官方签名的 Codex 启动，核验已保存的登录、工作区和分级授权。普通启动仍可用访客身份进行本地剪辑。Windows 后台桥接依赖打开的编辑器，Windows 与 Linux 均未提供独立无界面引擎。
 
-`tools/list` 给出完整定义。请先查 `get_connection_status` 和 `get_capabilities`，按当前模式的参数、快照和授权操作。无界面首次连接先列出并打开或创建工程，再查 `get_edit_context`。应用候选前必须给用户看本版预览并取得明确确认。
+先用 `get_connection_status` 和 `get_capabilities` 检查连接与权限。无界面连接需先打开或创建工程，再用 `get_edit_context` 获取编辑上下文。`tools/list` 提供完整工具定义。
 
-## 本地开发
+每次操作只提交给一个连接。结果不明时用原操作号查询。应用候选前，请先向用户展示本版预览并取得明确确认。
 
-使用 Node.js 24、pnpm 12.15.0 和 Rust 1.90 或更高版本。项目基于 Tauri 2、React 和 TypeScript。前端开发命令在仓库根目录运行。
-
-```sh
-pnpm install --frozen-lockfile
-pnpm --dir client run dev
-```
-
-另开终端执行检查和构建。首次检出源码时，Tauri 需要本地资源目录存在。只做开发检查可创建空目录，运行媒体功能和打包时请按[打包说明](client/scripts/README.md)准备完整资源。
-
-```sh
-pnpm --dir client run check
-pnpm --dir client run build
-node -e "require('node:fs').mkdirSync('client/build/resources', {recursive: true})"
-cargo fmt --manifest-path client/src-tauri/Cargo.toml -- --check
-cargo check --manifest-path client/src-tauri/Cargo.toml --offline
-cargo test --manifest-path client/src-tauri/Cargo.toml --offline --lib llm::
-pnpm run check:boundary
-```
-
-准备好本机运行资源后，可从仓库根目录用 `pnpm run desktop` 启动桌面端。正式安装包还需准备 Node、FFmpeg、FFprobe、Chromium Headless Shell、MLT 和本地转写资源。
-
-## 应用图标
-
-红底 L 形胶片图标由 `client/scripts/prepare-icons.mjs` 统一维护。运行 `pnpm --dir client run prepare:icons` 可重新生成 macOS、Windows、MCP 和前端所用的图标。Windows 桌面快捷方式与主程序使用同一份 ICO。
+[后台桥接](docs/mcp-background-service.md) · [口播精剪](skills/talking-fine-cut/SKILL.md) · [视频审片](skills/video-review/SKILL.md) · [短剧混剪](skills/drama-trailer-montage/SKILL.md)
 
 ## 工程与配置
 
-应用名为 `LycheeCut`，主程序为 `lycheecut`，应用标识为 `com.likeai.lycheecut`。更换应用标识后，旧版登录、模型配置和 MCP 授权不会自动迁移。已有独立剪辑工程可在工作目录设置中重新选择原目录。请从新应用重新复制 MCP 配置。
+荔剪保留原素材，管理工程内的素材副本，并在重新打开工程时检查媒体一致性。Windows 安装程序按当前用户安装，无需管理员权限。安装时可选择工程、缓存和配置目录，分别控制 MCP 连接、工程写入、字幕正文及历史核对权限。
+
+<details>
+<summary>旧工程、开发配置与应用图标</summary>
+
+安装名称为 `LycheeCut`，主程序为 `lycheecut`，应用标识为 `com.likeai.lycheecut`。原独立版用户可以在工作目录设置中重新选择旧目录。旧版登录状态、模型配置和 MCP 授权不会自动迁移，请重新复制 MCP 配置。
 
 模型密钥、安装设置、工程、素材、导出文件和本机运行资源均保留在本地。提交前用 `git status` 确认范围。
+
+### 应用图标
+
+红底 L 形胶片由 [图标脚本](client/scripts/prepare-icons.mjs) 统一生成。运行 `pnpm --dir client run prepare:icons` 可重新生成 macOS、Windows、MCP 和前端图标。Windows 快捷方式与主程序共用同一份 ICO。
+
+</details>
 
 ## 许可证
 

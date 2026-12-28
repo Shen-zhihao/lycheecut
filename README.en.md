@@ -1,0 +1,138 @@
+<p align="center">
+  <img src="client/public/lycheecut.png" width="76" height="76" alt="LycheeCut" />
+</p>
+
+<h1 align="center">LycheeCut</h1>
+
+<p align="center">Cut by sentence, fine-tune by frame, and preview AI suggestions before applying them.</p>
+
+<p align="center">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MITNC--1.0-F32F3F?style=flat-square&amp;labelColor=30363D" alt="License: MITNC-1.0" /></a>
+  <a href="client/scripts/README.md"><img src="https://img.shields.io/badge/macOS_%7C_Windows-42629D?style=flat-square" alt="macOS | Windows" /></a>
+  <a href="contracts/mcp/v1/README.md"><img src="https://img.shields.io/badge/MCP-stdio-087F71?style=flat-square&amp;labelColor=30363D" alt="MCP: stdio" /></a>
+</p>
+
+<p align="center">
+  <a href="README.md">简体中文</a> · <strong>English</strong>
+  &nbsp; / &nbsp;
+  <a href="#local-development">Quick start</a> · <a href="#ai-editing">AI</a> · <a href="#mcp-connections">MCP</a> · <a href="docs/README.md" title="Documentation in Chinese">Docs</a>
+</p>
+
+[![LycheeCut showing a coastal train in the viewer, three source clips, color wheels, captions and two audio tracks.](docs/images/workspace.jpg)](docs/images/workspace.jpg)
+
+**LycheeCut is a local-first desktop video editor.** Start editing as a guest without signing in. The media library, viewer, transcript and timeline share one project. Switch views without losing your playhead, selection or undo history.
+
+| Transcript and AI editing | Portrait export preview |
+| --- | --- |
+| [![The third line cues the sailboat shot. A draft prompt asks the assistant to shorten the caption.](docs/images/transcript.jpg)](docs/images/transcript.jpg) | [![A 9:16 crop frames the lighthouse inside a landscape shot. The export panel shows the output settings.](docs/images/export.jpg)](docs/images/export.jpg) |
+| Click a line to jump to its shot. Select sentences to cut and listen to the result before applying it. | Drag the 9:16 frame to keep the lighthouse in view. The landscape master stays intact. |
+
+*Click any screenshot to enlarge it. These captures show the Chinese interface running the Coastal Train demo with AI-generated illustrations and simulated media data.*
+
+## What you can do
+
+- **Edit the picture.** Import video, images and audio. Split, move, group or ripple-delete clips on a multitrack timeline. Animate a zoom with keyframes and grade shadows, midtones and highlights. [Timeline guide (中文)](docs/时间线精剪操作.md)
+- **Mix sound.** Use waveforms to sync a separate recording, set track levels and fades, then check the master output.
+- **Edit the transcript.** Transcribe locally to get timecoded lines. Correcting a caption changes its text. Cutting a sentence removes the corresponding picture and sound. Listen to individual pauses before trimming them.
+- **Make alternate cuts.** Keep multiple timelines in one project, apply a caption or motion template, and preview the framing before exporting locally with FFmpeg. [Templates and parameters (中文)](docs/智能剪辑/模板与参数说明.md)
+
+## Local development
+
+### Run the frontend
+
+Use Node.js 24 and pnpm 12.15.0.
+
+```sh
+git clone https://github.com/Shen-zhihao/lycheecut.git
+cd lycheecut
+pnpm install --frozen-lockfile
+pnpm --dir client run dev
+```
+
+Open [the local development page](http://127.0.0.1:1420) to explore the React interface. File pickers, media processing and MCP connections require the Tauri desktop app.
+
+### Run the desktop app
+
+Install Rust 1.90 or later and the Tauri 2 development prerequisites for your platform. Follow the [packaging guide (中文)](client/scripts/README.md) to prepare Node, FFmpeg, FFprobe, Chromium Headless Shell, MLT and the local transcription resources. Stop the frontend server above, then run `pnpm run desktop` from the repository root. Tauri starts its own frontend server.
+
+<details>
+<summary>Type checks, tests and builds</summary>
+
+Run these commands from the repository root. An empty resource directory is sufficient for compile checks. Editing media and packaging the app require the full resources.
+
+```sh
+pnpm --dir client run check
+pnpm --dir client run build
+pnpm run check:boundary
+node -e "require('node:fs').mkdirSync('client/build/resources', { recursive: true })"
+cargo fmt --manifest-path client/src-tauri/Cargo.toml -- --check
+cargo check --locked --manifest-path client/src-tauri/Cargo.toml
+cargo test --locked --manifest-path client/src-tauri/Cargo.toml --lib llm::
+```
+
+Cargo may need to download dependencies on the first run. Once cached, add `--offline` to `cargo check` and `cargo test` for offline checks.
+
+</details>
+
+## AI editing
+
+Open **AI 剪辑** (AI editing) → **模型配置** (Model settings), choose a model and save it. The sample project shows how to request a shorter subtitle.
+
+> Shorten the third caption to “白帆驶入盛夏” and keep its original timing.
+
+Preview the proposal, select the changes you want, then click **应用选中** (Apply selected) and confirm. The assistant can revise captions, cut sentences, adjust clip volume or insert B-roll. A proposal that fails validation leaves the timeline unchanged.
+
+- **Local models.** Ollama and LM Studio can list models from a local server. Ollama requires no API key by default.
+- **Cloud models.** Presets include OpenAI, OpenRouter, DeepSeek, Groq, Together AI and SiliconFlow. When you choose a cloud service, it receives the editing instruction and relevant context.
+- **Custom providers.** Enter an OpenAI-compatible base URL and model ID in advanced settings. The assistant uses the Chat Completions API. The default Ollama endpoint is `/v1/chat/completions`.
+
+<details>
+<summary>What the model can reference</summary>
+
+The model identifies clips, captions and assets by temporary references such as `c1`, `s1` and `a1`. The app checks the project revision and validates the proposed edits. Review the selected range and caption text before sending a request.
+
+</details>
+
+## MCP connections
+
+The Model Context Protocol (MCP) servers `lycheecut` and `lycheecut-headless` use separate configurations. Both support stdio and paginated tool discovery. Copy the appropriate `mcpServers` configuration from the app.
+
+| Mode | Scope | Connection |
+| --- | --- | --- |
+| [Desktop MCP](contracts/mcp/v1/README.md) | Inspect or edit the active project or selection. The 37 tools respect local settings and the shared scope. | Use `--stdio --pair` for a persistent connection. macOS also supports one-time pairing. Windows uses a named pipe. |
+| [Headless MCP](contracts/mcp/headless/v1/README.md) | On macOS, open saved projects, batch-import media, preview edits, review footage and export. Includes the 37 desktop tool names and 15 additional tools. | Sign in, open **无界面 MCP** in the multitrack workspace, grant the permissions you need and copy the `--stdio --headless` configuration. |
+
+Headless mode requires a locally installed, officially signed Codex client. It checks the saved login, workspace and permissions. Guest editing remains available in the desktop app. The Windows bridge requires the editor to stay open. Windows and Linux do not have a standalone headless engine.
+
+Start with `get_connection_status` and `get_capabilities`. On a new headless connection, open or create a project before requesting `get_edit_context`. Use `tools/list` for complete tool definitions.
+
+Submit each operation through one connection. If the outcome is unclear, check the original operation ID. Show the user the current preview and get explicit confirmation before applying edits.
+
+[Background bridge](docs/mcp-background-service.md) · [Talking-head editing](skills/talking-fine-cut/SKILL.md) · [Video review](skills/video-review/SKILL.md) · [Trailer montage](skills/drama-trailer-montage/SKILL.md)
+
+## Projects and settings
+
+LycheeCut preserves source files, manages media copies and checks them when you reopen a project. The Windows installer runs per user without administrator privileges. Choose the project, cache and configuration directories and set separate permissions for MCP access, project writes, caption text and operation history.
+
+<details>
+<summary>Existing projects, local configuration and icons</summary>
+
+The app is named `LycheeCut`, the executable is `lycheecut` and the application identifier is `com.likeai.lycheecut`. If you used the earlier standalone editor, select its original folder in the working directory settings. Sign-in state, model settings and MCP permissions do not migrate automatically. Copy fresh MCP settings from the app.
+
+Keep API keys, installer settings, projects, source media, exports and runtime resources local. Check `git status` before committing.
+
+### App icon
+
+The [icon generator](client/scripts/prepare-icons.mjs) draws the red filmstrip L. Run `pnpm --dir client run prepare:icons` to regenerate the icons for macOS, Windows, MCP and the frontend. Windows shortcuts use the same ICO as the executable.
+
+</details>
+
+## License
+
+Original LycheeCut code and documentation use [MIT + NO CLAUDE (MITNC-1.0)](LICENSE), identified by `LicenseRef-MITNC-1.0`. Eligible users may use, modify, redistribute and sell the work. Copies and substantial portions must retain the copyright notice, permission notice and Section 2 restrictions.
+
+Section 2 excludes Anthropic, its affiliates and those acting on their behalf. It also excludes systems such as Claude, Claude Code and crawlers when operating for their benefit. Section 2(c) lets independent users choose tools for their own purposes. It grants Anthropic no rights to retain the work or use it for training, evaluation or distillation.
+
+LycheeCut is source-available. The exclusions are incompatible with [Section 5 of the Open Source Definition](https://opensource.org/osd). See [LICENSE](LICENSE) for the full terms and [MITNC v1.0](https://github.com/the-shop/mitnc/blob/v1.0/LICENSE) for the upstream text.
+
+Third-party code, fonts and dependencies retain their own terms and notices, including the [OpenReel keyboard shortcuts](client/src/shortcuts/LICENSE.OpenReel.txt), [Tauri installer template](client/installer/installer.nsi) and [template fonts](packages/templates/_shared/fonts/FONT-NOTICES.txt).
