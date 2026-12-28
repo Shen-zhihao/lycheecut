@@ -9,7 +9,7 @@ import SmartEdit from '@/pages/smartEdit';
 import LoginDialog from '@/components/LoginDialog';
 import { Button, Toast, Icon } from '@/components/ui';
 import { defaultApi } from '@/api';
-import { isDesktop, windowAction } from '@/native';
+import { isDesktop, isMac, windowAction } from '@/native';
 import '@/styles/workflow.css';
 import '@/styles/templates.css';
 import '@/pages/smartEdit/style.css';
@@ -77,7 +77,7 @@ function EditorWorkspace({ login }: { login: ActiveLogin }) {
           onClick={() => app.setLoginOpen(true)}
         />
       </div>
-      {isDesktop && (
+      {isDesktop && !isMac && (
         <div className="standalone-window-actions">
           <Button variant="ghost" size="sm" aria-label="最小化" onClick={() => void windowAction('minimize')}>
             —
@@ -98,7 +98,10 @@ function EditorWorkspace({ login }: { login: ActiveLogin }) {
     </>
   );
   return (
-    <main className="standalone-app" data-timeline={app.timelineActive}>
+    <main
+      className={`standalone-app${isMac ? ' standalone-app-macos' : ''}`}
+      data-timeline={app.timelineActive}
+    >
       {!app.timelineActive && (
         <header className="standalone-titlebar" data-tauri-drag-region="true">
           <div className="standalone-titlebar-main">

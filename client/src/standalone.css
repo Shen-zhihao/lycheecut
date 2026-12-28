@@ -47,6 +47,9 @@
   background: var(--titlebar);
   user-select: none;
 }
+.standalone-app-macos :is(.standalone-titlebar, .workbench-toolbar) {
+  padding-left: 82px;
+}
 .standalone-titlebar-main,
 .studio-chrome-actions,
 .standalone-window-actions {
