@@ -1,0 +1,91 @@
+.multitrack-time .editor-track-row.adjustment-row .track-label {
+  justify-content: space-between;
+}
+
+.adjustment-list-trigger {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+  white-space: nowrap;
+  color: var(--scene);
+  font-size: var(--font-caption);
+}
+
+.adjustment-lane {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  overflow: clip;
+  background: var(--raise);
+}
+
+.adjustment-origin {
+  position: absolute;
+  top: 0;
+  height: var(--control-small);
+  pointer-events: none;
+}
+
+.adjustment-bar,
+.adjustment-outline {
+  position: absolute;
+  height: calc(var(--control-small) - var(--space-1));
+  border-radius: var(--space-1);
+}
+
+.adjustment-bar {
+  display: block;
+  padding: 0;
+  color: var(--scene);
+  background: var(--scene-soft);
+  border: 1px solid color-mix(in srgb, currentColor 50%, transparent);
+  font-size: var(--font-caption);
+  text-align: left;
+  overflow: clip;
+}
+
+.adjustment-bar[data-disabled] {
+  color: var(--muted);
+  background: var(--soft);
+  border-style: dashed;
+}
+
+.adjustment-bar:enabled:is(:hover, :focus-visible, [aria-expanded='true']) {
+  border-color: var(--primary);
+  outline: 1px solid var(--primary);
+  outline-offset: -1px;
+}
+
+.adjustment-bar span,
+.adjustment-list button span {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.adjustment-bar span {
+  position: sticky;
+  left: var(--timeline-label-width);
+  width: fit-content;
+  max-width: 100%;
+  padding-inline: var(--space-1);
+}
+
+.adjustment-outline {
+  border: 1px dashed var(--primary);
+  background: color-mix(in srgb, var(--primary) 10%, transparent);
+  pointer-events: none;
+}
+
+.adjustment-list button {
+  width: 100%;
+  justify-content: flex-start;
+}
+
+.adjustment-list time {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: var(--font-caption);
+}

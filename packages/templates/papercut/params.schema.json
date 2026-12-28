@@ -1,0 +1,58 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "channel": {
+      "type": "string"
+    },
+    "episode": {
+      "type": "string"
+    },
+    "title": {
+      "type": "string"
+    },
+    "tag": {
+      "type": "string"
+    },
+    "hero": {
+      "type": "string"
+    },
+    "hero_color": {
+      "type": "string"
+    },
+    "layers": {
+      "type": "string",
+      "contentMediaType": "application/json",
+      "contentSchema": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "default": "sky"
+            }
+          }
+        }
+      }
+    },
+    "color_table": {
+      "type": "string"
+    },
+    "color_sky": {
+      "type": "string"
+    },
+    "color_hill": {
+      "type": "string"
+    },
+    "color_moon": {
+      "type": "string"
+    },
+    "color_text": {
+      "type": "string"
+    },
+    "color_sub": {
+      "type": "string"
+    }
+  }
+}

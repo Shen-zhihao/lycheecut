@@ -1,0 +1,32 @@
+.timeline-history {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding-right: var(--space-1);
+  border-right: 1px solid var(--line2);
+}
+
+.timeline-history .ui-button[data-size='sm'] {
+  padding-inline: var(--space-1);
+  gap: var(--space-1);
+}
+
+.timeline-history .history-redo svg {
+  transform: scaleX(-1);
+}
+
+.timeline-history-form {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.timeline-history-form > label,
+.timeline-history-form > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.timeline-history-form input {
+  width: 7em;
+}

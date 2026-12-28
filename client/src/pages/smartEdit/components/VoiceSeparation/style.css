@@ -1,0 +1,16 @@
+/* 使用右键菜单现有的滚动区域与颜色令牌，保留当前选择的文字和勾选标识。 */
+.voice-separation .context-command[aria-pressed='true'] {
+  background: var(--accent-soft);
+  color: var(--primary-strong);
+}
+
+.voice-separation-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-1);
+  padding: var(--space-2) var(--space-1) var(--space-1);
+  margin-top: var(--space-1);
+  border-top: 1px solid var(--line);
+}

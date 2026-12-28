@@ -1,0 +1,129 @@
+{
+  "id": "motion-showreel",
+  "version": "0.1.0",
+  "name": "动效技法集锦",
+  "description": "贯穿元素领着七段技法卡拍硬切：弹跳、动力字、点阵变形、网格、路径偏移、隧道、碎片拼字标。",
+  "entry": "template.js",
+  "styles": [
+    "template.css"
+  ],
+  "canvas": {
+    "width": 1920,
+    "height": 1080,
+    "fps": 30
+  },
+  "duration": {
+    "mode": "template",
+    "default_sec": 15.1,
+    "max_sec": 60
+  },
+  "slots": [
+    {
+      "id": "bgm",
+      "kind": "audio",
+      "label": "背景音乐",
+      "optional": true
+    }
+  ],
+  "audio": {
+    "source": "bgm"
+  },
+  "safe_area": {
+    "top": 40,
+    "bottom": 40,
+    "right": 40
+  },
+  "params": [
+    {
+      "key": "chapters",
+      "group": "内容",
+      "type": "textarea",
+      "rows": 8,
+      "label": "章节（每行：组件 | 章节名 | 拍数）",
+      "hint": "组件：bounce、kinetic、morph、grid、path、tunnel、shards。",
+      "default": ""
+    },
+    {
+      "key": "kinetic_word",
+      "group": "内容",
+      "type": "text",
+      "label": "动力字",
+      "default": ""
+    },
+    {
+      "key": "wordmark",
+      "group": "内容",
+      "type": "text",
+      "label": "片尾字标",
+      "default": ""
+    },
+    {
+      "key": "tagline",
+      "group": "内容",
+      "type": "text",
+      "label": "片尾副标",
+      "default": ""
+    },
+    {
+      "key": "reel_label",
+      "group": "内容",
+      "type": "text",
+      "label": "左上标签",
+      "default": ""
+    },
+    {
+      "key": "bpm",
+      "group": "节奏",
+      "type": "number",
+      "label": "BPM",
+      "default": 128,
+      "min": 60,
+      "max": 180
+    },
+    {
+      "key": "ball_shape",
+      "group": "贯穿元素",
+      "type": "select",
+      "label": "形状",
+      "default": "circle",
+      "options": [
+        {
+          "value": "circle",
+          "label": "圆形"
+        },
+        {
+          "value": "square",
+          "label": "方形"
+        }
+      ]
+    },
+    {
+      "key": "color_ink",
+      "group": "样式",
+      "type": "color",
+      "label": "墨色",
+      "default": "#111116"
+    },
+    {
+      "key": "color_cream",
+      "group": "样式",
+      "type": "color",
+      "label": "奶油色",
+      "default": "#EFEBE4"
+    },
+    {
+      "key": "color_red",
+      "group": "样式",
+      "type": "color",
+      "label": "红",
+      "default": "#FF3319"
+    },
+    {
+      "key": "color_blue",
+      "group": "样式",
+      "type": "color",
+      "label": "钴蓝",
+      "default": "#2A42FF"
+    }
+  ]
+}

@@ -1,0 +1,6 @@
+Long Cang Regular（hand.ttf）
+Copyright 2018 The Long Cang Project Authors
+License: SIL OFL 1.1; see LongCang-Regular.OFL.txt
+Source: https://raw.githubusercontent.com/google/fonts/main/ofl/longcang/LongCang-Regular.ttf
+Downloaded: 2026-11-09
+SHA256: e5bf2c3f24ef2327c6f136d8f73e2f9dfdf44896fdbeb35a9515f44777bb91bc

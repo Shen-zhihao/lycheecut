@@ -1,0 +1,30 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "poster": {
+      "type": "string"
+    },
+    "attribution": {
+      "type": "string"
+    },
+    "hook_glyph": {
+      "type": "string"
+    },
+    "uppercase": {
+      "type": "boolean"
+    },
+    "beat_frames": {
+      "type": "number"
+    },
+    "color_paper": {
+      "type": "string"
+    },
+    "color_ink": {
+      "type": "string"
+    },
+    "color_accent": {
+      "type": "string"
+    }
+  }
+}

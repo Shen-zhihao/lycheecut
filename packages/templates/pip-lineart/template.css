@@ -1,0 +1,620 @@
+/* T1 本地完整 OFL 字体；来源、版本和 SHA256 见 work/evidence/t1/font-manifest.json。 */
+@font-face {
+  font-family: 'Noto Sans SC';
+  src: url('assets/fonts/NotoSansSC-Variable.ttf') format('truetype');
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: block;
+}
+
+/* 口播画中画 · 线稿讲解。动画全部由 template.js 按时间设置。 */
+.pl {
+  --pl-accent: #ff7a45;
+  --pl-ink: #1f2430;
+  --pl-paper: #fbf7ee;
+  --pl-sans: 'Noto Sans SC', sans-serif;
+  position: absolute;
+  inset: 0;
+  font-family: var(--pl-sans);
+  color: var(--pl-ink);
+  background:
+    linear-gradient(rgba(31, 36, 48, 0.05) 2px, transparent 2px) 0 0 / 60px 60px,
+    linear-gradient(90deg, rgba(31, 36, 48, 0.05) 2px, transparent 2px) 0 0 / 60px 60px,
+    var(--pl-paper);
+}
+
+.pl-stage {
+  position: absolute;
+  left: 0;
+  top: 150px;
+  width: 1080px;
+  height: 940px;
+}
+.pl-scene {
+  position: absolute;
+  inset: 0;
+}
+.pl-icon {
+  position: absolute;
+  left: 290px;
+  top: 40px;
+  width: 500px;
+  height: 500px;
+  overflow: visible;
+}
+.pl-icon path {
+  fill: none;
+  stroke: var(--pl-ink);
+  stroke-width: 7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.pl-blob {
+  fill: var(--pl-accent) !important;
+  stroke: none !important;
+  opacity: 0.22;
+}
+.pl-spark {
+  stroke: var(--pl-accent) !important;
+  stroke-width: 6 !important;
+}
+
+.pl-kw-mask {
+  position: absolute;
+  left: 60px;
+  right: 60px;
+  top: 580px;
+  height: 140px;
+  overflow: hidden;
+  text-align: center;
+}
+.pl-kw {
+  display: inline-block;
+  font: 900 104px/1.25 var(--pl-sans);
+  white-space: nowrap;
+  letter-spacing: 1px;
+}
+.pl-underline {
+  position: absolute;
+  left: 0;
+  top: 708px;
+  width: 1080px;
+  height: 40px;
+  overflow: visible;
+}
+.pl-underline path {
+  fill: none;
+  stroke: var(--pl-accent);
+  stroke-width: 12;
+  stroke-linecap: round;
+}
+.pl-desc {
+  position: absolute;
+  left: 80px;
+  right: 80px;
+  top: 770px;
+  text-align: center;
+  font: 500 46px/1.4 var(--pl-sans);
+  color: rgba(31, 36, 48, 0.72);
+}
+
+.pl-topic {
+  position: absolute;
+  left: 70px;
+  right: 70px;
+  top: 300px;
+  text-align: center;
+}
+.pl-topic-box {
+  display: inline-block;
+  padding: 36px 56px 44px;
+  border: 7px solid var(--pl-ink);
+  border-radius: 28px 34px 26px 38px;
+  background: #fff;
+  box-shadow: 14px 14px 0 var(--pl-accent);
+  font: 900 88px/1.25 var(--pl-sans);
+  white-space: nowrap;
+}
+
+.pl-sub {
+  position: absolute;
+  left: 60px;
+  right: 60px;
+  top: 1112px;
+  text-align: center;
+}
+.pl-sub-zh {
+  font: 800 50px/1.3 var(--pl-sans);
+  color: var(--pl-ink);
+}
+.pl-sub-en {
+  font: 500 32px/1.35 var(--pl-sans);
+  color: rgba(31, 36, 48, 0.6);
+  margin-top: 6px;
+}
+
+.pl-dots {
+  position: absolute;
+  top: 1460px;
+  display: flex;
+  gap: 18px;
+  align-items: center;
+}
+.pl-dot {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 4px solid var(--pl-ink);
+  background: transparent;
+}
+.pl-dot.on {
+  background: var(--pl-accent);
+  border-color: var(--pl-accent);
+}
+.pl-step {
+  position: absolute;
+  top: 1510px;
+  font: 800 40px/1.2 var(--pl-sans);
+  color: var(--pl-ink);
+}
+
+.pl-pip {
+  position: absolute;
+  overflow: hidden;
+  background: #000;
+  border: 0 solid #fff;
+  will-change: left, top, width, height;
+}
+.pl-pip .lk-slot {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.pl-ring {
+  position: absolute;
+  border-radius: 50%;
+  border: 5px dashed var(--pl-ink);
+  pointer-events: none;
+}
+
+/* ---------- v0.2 讲解场景 ---------- */
+.pl-art {
+  position: absolute;
+  overflow: visible;
+}
+.pl-art path,
+.pl-marks path {
+  fill: none;
+  stroke: var(--pl-ink);
+  stroke-width: 7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.pl-blob {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.pl-marks {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 1080px;
+  height: 940px;
+  overflow: visible;
+  pointer-events: none;
+}
+.pl-marks path.pl-bad {
+  stroke: #e5484d;
+  stroke-width: 14;
+}
+.pl-marks path.pl-good {
+  stroke: #23a26d;
+  stroke-width: 14;
+}
+.pl-marks path.pl-arrow {
+  stroke-width: 8;
+}
+.pl-marks path.pl-line {
+  stroke: var(--pl-accent);
+  stroke-width: 12;
+}
+.pl-marks path.pl-quote {
+  stroke: var(--pl-accent);
+  stroke-width: 16;
+}
+.pl-mask {
+  position: absolute;
+  left: 60px;
+  right: 60px;
+  overflow: hidden;
+  text-align: center;
+  padding-bottom: 6px;
+}
+.pl-underline path.pl-ul {
+  fill: none;
+  stroke: var(--pl-accent);
+  stroke-width: 12;
+  stroke-linecap: round;
+}
+.pl-scene-title {
+  position: absolute;
+  left: 50%;
+  top: 40px;
+  transform: translateX(-50%);
+  width: max-content;
+  padding: 8px 26px;
+  border-radius: 999px;
+  border: 4px solid var(--pl-ink);
+  background: #fff;
+  font: 800 40px/1.2 var(--pl-sans);
+  white-space: nowrap;
+}
+.pl-label {
+  position: absolute;
+  text-align: center;
+  font: 800 56px/1.25 var(--pl-sans);
+  white-space: nowrap;
+  color: var(--pl-ink);
+}
+.pl-vs {
+  position: absolute;
+  left: 540px;
+  top: 300px;
+  width: 120px;
+  height: 120px;
+  border-radius: 50%;
+  background: var(--pl-accent);
+  color: #fff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font: 900 46px/1 var(--pl-sans);
+  opacity: 0;
+}
+.pl-badge {
+  position: absolute;
+  width: 68px;
+  height: 68px;
+  border-radius: 50%;
+  background: var(--pl-accent);
+  color: #fff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font: 900 38px/1 var(--pl-sans);
+  opacity: 0;
+}
+.pl-stat-wrap {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 110px;
+  text-align: center;
+}
+.pl-stat {
+  display: inline-block;
+  font: 900 240px/1.05 var(--pl-sans);
+  color: var(--pl-accent);
+  white-space: nowrap;
+  letter-spacing: -0.02em;
+  transform-origin: 50% 70%;
+}
+.pl-stat-unit {
+  font-size: 0.42em;
+  color: var(--pl-ink);
+  margin: 0 0.06em;
+}
+.pl-bar {
+  position: absolute;
+  width: 70px;
+  background: var(--pl-ink);
+  border-radius: 10px 10px 0 0;
+  transform-origin: 50% 100%;
+}
+.pl-bar.hot {
+  background: var(--pl-accent);
+}
+.pl-mid {
+  position: absolute;
+  left: 400px;
+  width: 280px;
+  top: 170px;
+  text-align: center;
+  font: 800 42px/1.2 var(--pl-sans);
+  color: var(--pl-accent);
+  white-space: nowrap;
+  opacity: 0;
+}
+.pl-item {
+  display: inline-block;
+  font: 800 64px/1.3 var(--pl-sans);
+  white-space: nowrap;
+  color: var(--pl-ink);
+}
+.pl-quote-text {
+  position: absolute;
+  left: 110px;
+  right: 90px;
+  top: 330px;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+  font: 900 92px/1.3 var(--pl-sans);
+  color: var(--pl-ink);
+  opacity: 0;
+}
+.pl-hl {
+  position: relative;
+  z-index: 0;
+}
+.pl-hl i {
+  position: absolute;
+  left: -0.06em;
+  right: -0.06em;
+  bottom: 0.1em;
+  height: 0.42em;
+  background: var(--pl-accent);
+  opacity: 0.55;
+  z-index: -1;
+  transform-origin: 0 50%;
+  transform: scaleX(0);
+  border-radius: 6px;
+}
+
+/* ---------- v0.2 新闻、素材、观点与人物布局 ---------- */
+.pl-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  pointer-events: none;
+}
+.pl-news {
+  position: absolute;
+  left: 60px;
+  right: 60px;
+  top: 40px;
+  padding: 34px 40px 40px;
+  background: #fff;
+  border: 5px solid var(--pl-ink);
+  border-radius: 22px;
+  box-shadow: 12px 12px 0 var(--pl-accent);
+}
+.pl-news-head {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  font: 600 30px/1.2 var(--pl-sans);
+  color: rgba(31, 36, 48, 0.7);
+}
+.pl-news-tag {
+  padding: 6px 16px;
+  border-radius: 8px;
+  background: var(--pl-accent);
+  color: #fff;
+  font-weight: 800;
+}
+.pl-news-title {
+  margin-top: 22px;
+  font: 900 80px/1.22 var(--pl-sans);
+  color: var(--pl-ink);
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+  opacity: 0;
+}
+.pl-frame {
+  position: absolute;
+  opacity: 0;
+}
+.pl-frame-view {
+  position: absolute;
+  overflow: hidden;
+  background: #2a2d36;
+}
+.pl-frame-card {
+  background: #fff;
+  box-shadow: 0 20px 40px rgba(0, 0, 0, 0.25);
+}
+.pl-frame-card .pl-frame-view {
+  inset: 18px;
+}
+.pl-frame-browser {
+  background: #fff;
+  border: 5px solid var(--pl-ink);
+  border-radius: 18px;
+  overflow: hidden;
+}
+.pl-frame-browser .pl-frame-view {
+  left: 0;
+  right: 0;
+  top: 54px;
+  bottom: 0;
+}
+.pl-frame-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 54px;
+  border-bottom: 4px solid var(--pl-ink);
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  padding-left: 20px;
+}
+.pl-frame-bar i {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 3px solid var(--pl-ink);
+}
+.pl-frame-phone {
+  background: var(--pl-ink);
+  border-radius: 56px;
+}
+.pl-frame-phone .pl-frame-view {
+  inset: 14px;
+  border-radius: 44px;
+}
+.pl-tape {
+  position: absolute;
+  width: 150px;
+  height: 44px;
+  background: rgba(255, 214, 120, 0.85);
+  z-index: 2;
+}
+.pl-tape.a {
+  left: -30px;
+  top: 20px;
+  transform: rotate(-32deg);
+}
+.pl-tape.b {
+  right: -30px;
+  bottom: 26px;
+  transform: rotate(-30deg);
+}
+.pl-zoomer {
+  position: absolute;
+  inset: 0;
+  transform-origin: 0 0;
+}
+.pl-holder {
+  position: absolute;
+  inset: 0;
+  transform-origin: 50% 50%;
+}
+.pl-holder .lk-slot {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.pl-missing {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
+  font: 700 36px/1.3 var(--pl-sans);
+}
+.pl-frame-marks {
+  position: absolute;
+  left: 0;
+  top: 0;
+}
+.pl-marks path.pl-circle {
+  stroke: #e5484d;
+  stroke-width: 10;
+}
+.pl-cap {
+  font-size: 64px;
+}
+.pl-src {
+  position: absolute;
+  left: 60px;
+  right: 60px;
+  text-align: center;
+  font: 600 30px/1.3 var(--pl-sans);
+  color: rgba(31, 36, 48, 0.6);
+  opacity: 0;
+}
+.pl-opinion-box {
+  position: absolute;
+  inset: 0;
+}
+.pl-opinion {
+  position: absolute;
+  left: 60px;
+  right: 60px;
+  top: 1170px;
+  padding: 30px 36px 34px;
+  background: rgba(20, 22, 30, 0.82);
+  border-left: 14px solid var(--pl-accent);
+  border-radius: 14px;
+}
+.pl-opinion-label {
+  display: inline-block;
+  padding: 6px 16px;
+  border-radius: 8px;
+  background: var(--pl-accent);
+  color: #fff;
+  font: 800 32px/1.2 var(--pl-sans);
+  opacity: 0;
+}
+.pl-opinion .pl-mask {
+  margin-top: 18px;
+}
+.pl-opinion-text {
+  font: 900 72px/1.25 var(--pl-sans);
+  color: #fff;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+/* 长视频章节：只影响新增 chapter 场景与章节进度。 */
+.pl-chapter-scene {
+  top: 150px;
+  bottom: auto;
+  height: 940px;
+}
+.pl-chapter-card {
+  position: absolute;
+  left: 80px;
+  right: 80px;
+  top: 100px;
+  height: 680px;
+  padding: 48px 42px;
+  background: #fff;
+  border: 5px solid var(--pl-ink);
+  border-radius: 26px;
+  box-shadow: 12px 12px 0 var(--pl-accent);
+  text-align: center;
+}
+.pl-chapter-number {
+  font: 900 200px/1 var(--pl-sans);
+  color: var(--pl-accent);
+  transform-origin: 50% 70%;
+}
+.pl-chapter-title {
+  margin-top: 30px;
+  font: 900 64px/1.3 var(--pl-sans);
+  white-space: nowrap;
+}
+.pl-chapter-underline {
+  display: block;
+  width: 100%;
+  height: 40px;
+  margin-top: 12px;
+  overflow: visible;
+}
+.pl-chapter-underline path {
+  fill: none;
+  stroke: var(--pl-accent);
+  stroke-width: 12;
+  stroke-linecap: round;
+}
+.pl-chapter-subtitle {
+  margin-top: 28px;
+  font: 500 36px/1.4 var(--pl-sans);
+  color: rgba(31, 36, 48, 0.7);
+  white-space: nowrap;
+}
+.pl-step.pl-chapter-progress {
+  font-size: 32px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.pl-dots.pl-chapter-active,
+.pl-step.pl-chapter-active {
+  z-index: 7;
+}
+.pl-step.pl-chapter-on-video {
+  color: #fff;
+  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.8);
+}
+.pl-dots.pl-chapter-on-video .pl-dot:not(.on) {
+  border-color: #fff;
+}

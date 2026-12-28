@@ -1,0 +1,375 @@
+.local-edit-assistant {
+  display: grid;
+  gap: var(--space-3, 12px);
+  padding: var(--padding-compact, 14px);
+  border-top: 1px solid var(--line);
+  background: var(--paper);
+}
+.local-edit-assistant-toolbar,
+.local-edit-provider-actions,
+.local-edit-composer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.local-edit-assistant-toolbar {
+  justify-content: space-between;
+}
+.local-edit-toolbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.local-edit-reference-count {
+  border: 0;
+  cursor: pointer;
+  padding: 3px 7px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--primary-strong);
+  font-size: 11px;
+}
+.local-edit-assistant-toolbar::before {
+  content: 'AI 剪辑助手';
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 700;
+}
+.local-edit-assistant-toolbar label,
+.local-edit-provider-form label {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  font-size: 12px;
+}
+.local-edit-assistant-toolbar select,
+.local-edit-provider-fields select {
+  min-width: 220px;
+  max-width: 100%;
+  padding: 7px 9px;
+  border: 1px solid var(--line-control, var(--line));
+  border-radius: var(--radius-control, 10px);
+  background: var(--paper);
+  color: inherit;
+}
+.local-edit-provider-form {
+  display: grid;
+  gap: var(--space-3, 12px);
+  padding: var(--padding-card, 18px);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-panel, 12px);
+  background: var(--raise);
+}
+.local-edit-provider-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.local-edit-provider-heading div {
+  display: grid;
+  gap: 3px;
+}
+.local-edit-provider-heading strong {
+  color: var(--ink);
+  font-size: 15px;
+}
+.local-edit-provider-heading span {
+  color: var(--muted);
+  font-size: 11px;
+}
+.local-edit-provider-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.local-edit-provider-card {
+  display: grid;
+  min-height: 80px;
+  gap: 5px;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control, 10px);
+  background: var(--paper);
+  color: var(--ink);
+  cursor: pointer;
+  text-align: left;
+  transition:
+    border-color 0.16s ease,
+    box-shadow 0.16s ease,
+    transform 0.16s ease;
+}
+.local-edit-provider-card:hover {
+  border-color: var(--primary);
+  transform: translateY(-1px);
+}
+.local-edit-provider-card.is-selected {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--primary) 20%, transparent);
+}
+.local-edit-provider-card-mark {
+  width: max-content;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--primary-strong);
+  font-size: 10px;
+}
+.local-edit-provider-card strong {
+  font-size: 13px;
+}
+.local-edit-provider-card small {
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.35;
+}
+.local-edit-provider-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.local-edit-provider-fields label {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  color: var(--hint);
+  font-size: 12px;
+  font-weight: 600;
+}
+.local-edit-provider-fields label > .ui-input,
+.local-edit-provider-fields label > select {
+  width: 100%;
+}
+.local-edit-model-select-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.local-edit-model-select-row select {
+  flex: 1;
+  min-width: 0;
+}
+.local-edit-provider-no-key {
+  display: flex;
+  align-items: center;
+  min-height: var(--control-height, 36px);
+  padding: 0 10px;
+  border: 1px dashed var(--line2);
+  border-radius: var(--radius-control, 10px);
+  color: var(--muted);
+  font-weight: 400;
+}
+.local-edit-provider-advanced {
+  border-top: 1px solid var(--line);
+  padding-top: 8px;
+}
+.local-edit-provider-advanced summary {
+  color: var(--muted);
+  cursor: pointer;
+  font-size: 12px;
+}
+.local-edit-provider-security {
+  margin: 0;
+}
+.local-edit-empty {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 6px 10px;
+  align-items: start;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-panel, 12px);
+  background: linear-gradient(135deg, var(--accent-soft), var(--paper));
+}
+.local-edit-context-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.local-edit-intent {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: baseline;
+  gap: 2px var(--space-2);
+  min-width: 0;
+  width: 100%;
+  color: var(--hint);
+  font-size: 12px;
+}
+.local-edit-intent strong {
+  color: var(--primary-strong);
+}
+.local-edit-intent > span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.local-edit-intent small,
+.local-edit-transcript small {
+  grid-column: 1 / -1;
+  color: var(--muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.local-edit-transcript {
+  display: grid;
+  gap: var(--space-2);
+}
+.local-edit-recognition {
+  color: var(--hint);
+  font-size: 12px;
+  line-height: 1.4;
+}
+.local-edit-context-chip {
+  padding: 3px 7px;
+  border: 1px solid var(--line2);
+  border-radius: 999px;
+  background: var(--paper);
+  color: var(--hint);
+  font-size: 11px;
+}
+.local-edit-empty-mark {
+  display: grid;
+  width: 30px;
+  height: 30px;
+  place-items: center;
+  border-radius: 10px;
+  background: var(--primary);
+  color: var(--on-primary);
+  font-size: 16px;
+}
+.local-edit-empty strong {
+  display: block;
+  padding-top: 2px;
+  color: var(--ink);
+  font-size: 14px;
+}
+.local-edit-empty p {
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+.local-edit-prompt-chips {
+  display: flex;
+  grid-column: 1 / -1;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.local-edit-prompt-chips button {
+  padding: 6px 9px;
+  border: 1px solid var(--line2);
+  border-radius: 999px;
+  background: var(--paper);
+  color: var(--hint);
+  cursor: pointer;
+  font: inherit;
+  font-size: 11px;
+}
+.local-edit-prompt-chips button:hover {
+  border-color: var(--primary);
+  color: var(--primary-strong);
+}
+.local-edit-provider-enabled {
+  display: flex !important;
+  align-items: center;
+  gap: 7px !important;
+}
+.local-edit-provider-actions {
+  flex-wrap: wrap;
+}
+.local-edit-assistant-turns {
+  display: grid;
+  gap: 10px;
+  max-height: 220px;
+  overflow: auto;
+}
+.local-edit-assistant-turns article,
+.local-edit-candidate {
+  padding: 10px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: var(--raise);
+}
+.local-edit-assistant-turns article p {
+  margin: 4px 0 8px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.local-edit-turn-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 11px;
+}
+.local-edit-turn-status {
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: var(--sunk);
+}
+.local-edit-turn-status.failed {
+  color: var(--err);
+  background: var(--err-soft);
+}
+.local-edit-turn-status.candidate {
+  color: var(--warn);
+  background: var(--warn-soft);
+}
+.local-edit-turn-status.applied {
+  color: var(--ok);
+  background: var(--ok-soft);
+}
+.local-edit-candidate {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.local-edit-candidate-summary {
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.45;
+}
+.local-edit-candidate-changes {
+  display: grid;
+  gap: var(--space-2);
+  max-height: 24vh;
+  overflow-y: auto;
+}
+.local-edit-candidate label {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  line-height: 1.5;
+}
+.local-edit-candidate label .ui-check {
+  flex: none;
+}
+.local-edit-candidate label span {
+  min-width: 0;
+}
+.local-edit-composer {
+  align-items: flex-end;
+}
+.local-edit-composer textarea {
+  flex: 1;
+  min-width: 0;
+  resize: vertical;
+}
+@media (max-width: 760px) {
+  .local-edit-assistant-toolbar,
+  .local-edit-composer {
+    align-items: stretch;
+    flex-direction: column;
+  }
+  .local-edit-assistant-toolbar label,
+  .local-edit-assistant-toolbar select,
+  .local-edit-composer > * {
+    width: 100%;
+  }
+  .local-edit-provider-grid,
+  .local-edit-provider-fields {
+    grid-template-columns: 1fr;
+  }
+}

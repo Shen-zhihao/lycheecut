@@ -1,0 +1,1395 @@
+{
+  "protocolVersion": "2025-11-25",
+  "contractVersion": 1,
+  "defaultTools": [
+    "get_capabilities",
+    "get_connection_status",
+    "get_edit_context",
+    "read_timeline",
+    "list_assets",
+    "inspect_asset",
+    "list_edit_workflows"
+  ],
+  "inputs": {
+    "get_capabilities": {},
+    "get_edit_context": {},
+    "read_timeline": {
+      "snapshotId": "11111111-1111-4111-8111-111111111111",
+      "startFrame": 30,
+      "endFrame": 72,
+      "limit": 1
+    },
+    "list_assets": {
+      "snapshotId": "11111111-1111-4111-8111-111111111111"
+    },
+    "inspect_asset": {
+      "snapshotId": "11111111-1111-4111-8111-111111111111",
+      "assetId": "22222222-2222-4222-8222-222222222222"
+    },
+    "transcribe_media": {
+      "snapshotId": "11111111-1111-4111-8111-111111111111",
+      "operationId": "0000000f-1111-4111-8111-111111111111"
+    },
+    "read_word_timings": {
+      "snapshotId": "11111111-1111-4111-8111-111111111111",
+      "transcriptId": "66666666-1111-4111-8111-111111111111"
+    },
+    "detect_pauses": {
+      "snapshotId": "11111111-1111-4111-8111-111111111111"
+    },
+    "preview_edits": {
+      "snapshotId": "11111111-1111-4111-8111-111111111111",
+      "operations": [
+        {
+          "type": "compress_pause",
+          "pauseId": "55555555-1111-4111-8111-111111111111"
+        }
+      ],
+      "keepMs": 400,
+      "operationId": "00000012-1111-4111-8111-111111111111"
+    },
+    "auto_edit": {
+      "snapshotId": "11111111-1111-4111-8111-111111111111",
+      "operationId": "88888888-1111-4111-8111-111111111111"
+    },
+    "review_edit": {
+      "snapshotId": "11111111-1111-4111-8111-111111111111",
+      "candidateId": "44444444-1111-4111-8111-111111111111"
+    },
+    "review_video": {
+      "snapshotId": "11111111-1111-4111-8111-111111111111"
+    },
+    "get_job": {
+      "snapshotId": "11111111-1111-4111-8111-111111111111",
+      "jobId": "77777777-1111-4111-8111-111111111111"
+    },
+    "get_operation": {
+      "snapshotId": "11111111-1111-4111-8111-111111111111",
+      "operationId": "88888888-1111-4111-8111-111111111111"
+    },
+    "list_jobs": {
+      "snapshotId": "11111111-1111-4111-8111-111111111111"
+    },
+    "cancel_job": {
+      "snapshotId": "11111111-1111-4111-8111-111111111111",
+      "jobId": "77777777-1111-4111-8111-111111111111"
+    },
+    "request_apply_edits": {
+      "snapshotId": "11111111-1111-4111-8111-111111111111",
+      "candidateId": "44444444-1111-4111-8111-111111111111",
+      "operationId": "0000001a-1111-4111-8111-111111111111"
+    },
+    "request_export": {
+      "snapshotId": "11111111-1111-4111-8111-111111111111",
+      "operationId": "0000001b-1111-4111-8111-111111111111"
+    },
+    "verify_export": {
+      "snapshotId": "11111111-1111-4111-8111-111111111111",
+      "outputId": "99999999-1111-4111-8111-111111111111",
+      "operationId": "0000001c-1111-4111-8111-111111111111"
+    },
+    "detect_scene_cuts": {
+      "snapshotId": "11111111-1111-4111-8111-111111111111",
+      "candidateId": "44444444-1111-4111-8111-111111111111"
+    },
+    "read_script": {
+      "snapshotId": "11111111-1111-4111-8111-111111111111"
+    },
+    "preview_timeline": {
+      "snapshotId": "11111111-1111-4111-8111-111111111111",
+      "changes": [
+        {
+          "type": "caption",
+          "captionId": "s1",
+          "text": "修正台词"
+        }
+      ],
+      "operationId": "0000001f-1111-4111-8111-111111111111"
+    },
+    "inspect_item": {
+      "snapshotId": "11111111-1111-4111-8111-111111111111",
+      "clipId": "33333333-1111-4111-8111-111111111111"
+    },
+    "find_transcript": {
+      "snapshotId": "11111111-1111-4111-8111-111111111111",
+      "query": "示例"
+    },
+    "preview_splits": {
+      "snapshotId": "11111111-1111-4111-8111-111111111111",
+      "clipId": "33333333-1111-4111-8111-111111111111",
+      "frames": [
+        36
+      ],
+      "operationId": "00000022-1111-4111-8111-111111111111"
+    },
+    "get_connection_status": {},
+    "get_operation_receipt": {
+      "operationId": "88888888-1111-4111-8111-111111111111"
+    },
+    "inspect_caption_settings": {
+      "snapshotId": "11111111-1111-4111-8111-111111111111"
+    },
+    "preview_caption_style": {
+      "snapshotId": "11111111-1111-4111-8111-111111111111",
+      "operationId": "00000023-1111-4111-8111-111111111111",
+      "visible": true,
+      "style": {
+        "fontSize": 56,
+        "y": 80
+      }
+    },
+    "preview_transcript_edits": {
+      "snapshotId": "11111111-1111-4111-8111-111111111111",
+      "operationId": "00000024-1111-4111-8111-111111111111",
+      "transcriptId": "66666666-1111-4111-8111-111111111111"
+    },
+    "request_import_media": {
+      "snapshotId": "11111111-1111-4111-8111-111111111111",
+      "operationId": "00000025-1111-4111-8111-111111111111"
+    },
+    "request_save_project": {
+      "snapshotId": "11111111-1111-4111-8111-111111111111",
+      "operationId": "00000026-1111-4111-8111-111111111111"
+    },
+    "get_project_status": {
+      "snapshotId": "11111111-1111-4111-8111-111111111111"
+    },
+    "request_project_action": {
+      "snapshotId": "11111111-1111-4111-8111-111111111111",
+      "operationId": "00000027-1111-4111-8111-111111111111",
+      "action": "open"
+    },
+    "request_local_media_import": {
+      "snapshotId": "11111111-1111-4111-8111-111111111111",
+      "operationId": "00000035-1111-4111-8111-111111111111",
+      "kinds": [
+        "video",
+        "image"
+      ]
+    },
+    "list_edit_workflows": {
+      "snapshotId": "11111111-1111-4111-8111-111111111111"
+    },
+    "get_candidate_summary": {
+      "snapshotId": "11111111-1111-4111-8111-111111111111",
+      "candidateId": "44444444-1111-4111-8111-111111111111"
+    }
+  },
+  "reject": [
+    {
+      "name": "read_timeline",
+      "arguments": {
+        "snapshotId": "11111111-1111-4111-8111-111111111111",
+        "limit": 51
+      },
+      "code": "invalid_input"
+    },
+    {
+      "name": "list_assets",
+      "arguments": {
+        "snapshotId": "33333333-3333-4333-8333-333333333333"
+      },
+      "code": "snapshot_stale"
+    },
+    {
+      "name": "inspect_asset",
+      "arguments": {
+        "snapshotId": "11111111-1111-4111-8111-111111111111",
+        "assetId": "33333333-3333-4333-8333-333333333333"
+      },
+      "code": "permission_denied"
+    }
+  ],
+  "outputs": {
+    "get_capabilities": [
+      {
+        "contractVersion": 1,
+        "actions": [
+          {
+            "name": "get_capabilities",
+            "version": 1
+          },
+          {
+            "name": "get_edit_context",
+            "version": 1
+          },
+          {
+            "name": "read_timeline",
+            "version": 1
+          },
+          {
+            "name": "list_assets",
+            "version": 1
+          },
+          {
+            "name": "inspect_asset",
+            "version": 1
+          },
+          {
+            "name": "transcribe_media",
+            "version": 1
+          },
+          {
+            "name": "read_word_timings",
+            "version": 1
+          },
+          {
+            "name": "detect_pauses",
+            "version": 1
+          },
+          {
+            "name": "preview_edits",
+            "version": 1
+          },
+          {
+            "name": "auto_edit",
+            "version": 1
+          },
+          {
+            "name": "review_edit",
+            "version": 1
+          },
+          {
+            "name": "review_video",
+            "version": 1
+          },
+          {
+            "name": "get_job",
+            "version": 1
+          },
+          {
+            "name": "get_operation",
+            "version": 1
+          },
+          {
+            "name": "list_jobs",
+            "version": 1
+          },
+          {
+            "name": "cancel_job",
+            "version": 1
+          },
+          {
+            "name": "request_apply_edits",
+            "version": 1
+          },
+          {
+            "name": "request_export",
+            "version": 1
+          },
+          {
+            "name": "verify_export",
+            "version": 1
+          },
+          {
+            "name": "detect_scene_cuts",
+            "version": 1
+          },
+          {
+            "name": "read_script",
+            "version": 1
+          },
+          {
+            "name": "preview_timeline",
+            "version": 1
+          },
+          {
+            "name": "inspect_item",
+            "version": 1
+          },
+          {
+            "name": "find_transcript",
+            "version": 1
+          },
+          {
+            "name": "preview_splits",
+            "version": 1
+          },
+          {
+            "name": "get_connection_status",
+            "version": 1
+          },
+          {
+            "name": "get_operation_receipt",
+            "version": 1
+          },
+          {
+            "name": "inspect_caption_settings",
+            "version": 1
+          },
+          {
+            "name": "preview_caption_style",
+            "version": 1
+          },
+          {
+            "name": "preview_transcript_edits",
+            "version": 1
+          },
+          {
+            "name": "request_import_media",
+            "version": 1
+          },
+          {
+            "name": "request_save_project",
+            "version": 1
+          },
+          {
+            "name": "get_project_status",
+            "version": 1
+          },
+          {
+            "name": "request_project_action",
+            "version": 1
+          },
+          {
+            "name": "request_local_media_import",
+            "version": 1
+          },
+          {
+            "name": "list_edit_workflows",
+            "version": 1
+          },
+          {
+            "name": "get_candidate_summary",
+            "version": 1
+          }
+        ],
+        "projectMode": "timeline",
+        "expiresAt": "2026-12-16T12:00:00Z",
+        "limits": {
+          "defaultLimit": 20,
+          "maxLimit": 50,
+          "maxBytes": 65536
+        }
+      }
+    ],
+    "get_edit_context": [
+      {
+        "snapshotId": "11111111-1111-4111-8111-111111111111",
+        "revision": "22222222-1111-4111-8111-111111111111",
+        "kind": "all",
+        "ranges": [
+          {
+            "startFrame": 0,
+            "endFrame": 96
+          }
+        ],
+        "fps": 30,
+        "durationFrames": 96
+      },
+      {
+        "snapshotId": "11111111-1111-4111-8111-111111111112",
+        "revision": "22222222-1111-4111-8111-111111111112",
+        "kind": "all",
+        "ranges": [],
+        "fps": 30,
+        "durationFrames": 0
+      }
+    ],
+    "read_timeline": [
+      {
+        "items": [
+          {
+            "clipId": "33333333-1111-4111-8111-111111111111",
+            "assetId": "22222222-2222-4222-8222-222222222222",
+            "track": 1,
+            "trackKind": "video",
+            "muted": false,
+            "startFrame": 30,
+            "endFrame": 72,
+            "sourceStartFrame": 40
+          }
+        ],
+        "nextCursor": null
+      }
+    ],
+    "list_assets": [
+      {
+        "items": [
+          {
+            "assetId": "22222222-2222-4222-8222-222222222222",
+            "kind": "video",
+            "durationFrames": 180,
+            "hasAudio": true
+          }
+        ],
+        "nextCursor": null
+      }
+    ],
+    "inspect_asset": [
+      {
+        "assetId": "22222222-2222-4222-8222-222222222222",
+        "kind": "video",
+        "durationFrames": 180,
+        "hasAudio": true
+      }
+    ],
+    "inspect_item": [
+      {
+        "status": "succeeded",
+        "clipId": "33333333-1111-4111-8111-111111111111",
+        "assetId": "22222222-2222-4222-8222-222222222222",
+        "startFrame": 0,
+        "endFrame": 96,
+        "sourceStartFrame": 10,
+        "sourceEndFrame": 106,
+        "volumeDb": 0,
+        "fadeIn": 0,
+        "fadeOut": 0
+      }
+    ],
+    "read_script": [
+      {
+        "status": "succeeded",
+        "items": [
+          {
+            "captionId": "s1",
+            "startFrame": 0,
+            "endFrame": 30,
+            "text": "示例台词"
+          }
+        ],
+        "total": 1,
+        "nextOffset": null
+      }
+    ],
+    "find_transcript": [
+      {
+        "status": "succeeded",
+        "items": [
+          {
+            "captionId": "s1",
+            "startFrame": 0,
+            "endFrame": 30
+          }
+        ],
+        "total": 1,
+        "nextOffset": null
+      }
+    ],
+    "read_word_timings": [
+      {
+        "status": "succeeded",
+        "items": [
+          {
+            "wordId": "w1",
+            "startFrame": 0,
+            "endFrame": 30,
+            "level": "segment"
+          }
+        ],
+        "total": 1,
+        "nextOffset": null
+      },
+      {
+        "status": "succeeded",
+        "items": [
+          {
+            "wordId": "w2",
+            "captionId": "s1",
+            "startFrame": 30,
+            "endFrame": 45,
+            "level": "token",
+            "text": "三万元",
+            "protected": "amount"
+          },
+          {
+            "wordId": "w3",
+            "captionId": "s1",
+            "startFrame": 45,
+            "endFrame": 60,
+            "level": "token",
+            "text": "不要",
+            "protected": "negation"
+          }
+        ],
+        "total": 2,
+        "nextOffset": null
+      }
+    ],
+    "detect_pauses": [
+      {
+        "status": "succeeded",
+        "items": [
+          {
+            "startFrame": 30,
+            "endFrame": 66,
+            "pauseId": "55555555-1111-4111-8111-111111111111"
+          }
+        ],
+        "total": 1,
+        "nextOffset": null
+      }
+    ],
+    "review_video": [
+      {
+        "status": "succeeded",
+        "items": [
+          {
+            "kind": "alignment_unchecked",
+            "startFrame": 15,
+            "endFrame": 75
+          }
+        ],
+        "total": 1,
+        "nextOffset": null,
+        "checks": [
+          "overlap"
+        ],
+        "compared": 0,
+        "unchecked": [
+          "number_difference",
+          "wording_difference"
+        ]
+      }
+    ],
+    "review_edit": [
+      {
+        "status": "succeeded",
+        "items": [
+          {
+            "index": 0,
+            "status": "passed",
+            "start": 30,
+            "end": 66,
+            "outputFrame": 36,
+            "attempts": [
+              {
+                "start": 36,
+                "end": 60,
+                "tail": "clear",
+                "head": "clear"
+              }
+            ]
+          }
+        ],
+        "total": 1,
+        "nextOffset": null,
+        "candidateId": "44444444-1111-4111-8111-111111111111",
+        "sourceFrames": 96,
+        "frames": 72,
+        "canRequestApply": true,
+        "skipped": 0,
+        "aligned": false,
+        "visualFindings": 1,
+        "music": "absent",
+        "expiresAt": "2026-12-16T12:00:00Z"
+      },
+      {
+        "status": "succeeded",
+        "items": [
+          {
+            "kind": "caption",
+            "frame": 0
+          }
+        ],
+        "total": 1,
+        "nextOffset": null,
+        "candidateId": "44444444-1111-4111-8111-111111111111",
+        "sourceFrames": 96,
+        "frames": 96,
+        "canRequestApply": true,
+        "review": "requires_human_review"
+      }
+    ],
+    "detect_scene_cuts": [
+      {
+        "status": "succeeded",
+        "items": [
+          {
+            "kind": "scene_change",
+            "startFrame": 36,
+            "endFrame": 37
+          }
+        ],
+        "total": 1,
+        "nextOffset": null,
+        "candidateId": "44444444-1111-4111-8111-111111111111",
+        "frames": 72,
+        "limitReached": false
+      },
+      {
+        "status": "succeeded",
+        "items": [
+          {
+            "kind": "cut_jump",
+            "startFrame": 35,
+            "endFrame": 37
+          },
+          {
+            "kind": "short_frame",
+            "startFrame": 36,
+            "endFrame": 37
+          }
+        ],
+        "total": 2,
+        "nextOffset": null,
+        "candidateId": "44444444-1111-4111-8111-111111111111",
+        "frames": 72,
+        "limitReached": false
+      }
+    ],
+    "get_job": [
+      {
+        "name": "auto_edit",
+        "jobId": "77777777-1111-4111-8111-111111111111",
+        "operationId": "88888888-1111-4111-8111-111111111111",
+        "status": "running",
+        "stage": "整片复核"
+      },
+      {
+        "name": "auto_edit",
+        "jobId": "77777777-1111-4111-8111-111111111111",
+        "operationId": "88888888-1111-4111-8111-111111111111",
+        "status": "failed",
+        "stage": "failed",
+        "reason": "preview_failed"
+      },
+      {
+        "name": "request_local_media_import",
+        "operationId": "00000035-1111-4111-8111-111111111111",
+        "jobId": "00000036-1111-4111-8111-111111111111",
+        "status": "succeeded",
+        "summary": {
+          "added": 2,
+          "duplicates": 1,
+          "skipped": 0,
+          "failed": 0
+        },
+        "stage": "succeeded"
+      }
+    ],
+    "get_operation": [
+      {
+        "name": "auto_edit",
+        "jobId": "77777777-1111-4111-8111-111111111111",
+        "operationId": "88888888-1111-4111-8111-111111111111",
+        "status": "running"
+      },
+      {
+        "operationId": "88888888-1111-4111-8111-111111111111",
+        "name": "request_apply_edits",
+        "historical": true,
+        "status": "needs_reconciliation"
+      },
+      {
+        "name": "request_local_media_import",
+        "operationId": "00000035-1111-4111-8111-111111111111",
+        "jobId": "00000036-1111-4111-8111-111111111111",
+        "status": "succeeded",
+        "summary": {
+          "added": 2,
+          "duplicates": 1,
+          "skipped": 0,
+          "failed": 0
+        }
+      },
+      {
+        "name": "request_local_media_import",
+        "operationId": "00000035-1111-4111-8111-111111111111",
+        "historical": true,
+        "status": "succeeded"
+      }
+    ],
+    "list_jobs": [
+      {
+        "status": "succeeded",
+        "items": [
+          {
+            "name": "auto_edit",
+            "jobId": "77777777-1111-4111-8111-111111111111",
+            "operationId": "88888888-1111-4111-8111-111111111111",
+            "status": "running"
+          }
+        ],
+        "total": 1,
+        "nextOffset": null
+      },
+      {
+        "status": "succeeded",
+        "items": [
+          {
+            "name": "request_local_media_import",
+            "operationId": "00000035-1111-4111-8111-111111111111",
+            "jobId": "00000036-1111-4111-8111-111111111111",
+            "status": "succeeded",
+            "summary": {
+              "added": 2,
+              "duplicates": 1,
+              "skipped": 0,
+              "failed": 0
+            }
+          }
+        ],
+        "total": 1,
+        "nextOffset": null
+      }
+    ],
+    "cancel_job": [
+      {
+        "name": "auto_edit",
+        "jobId": "77777777-1111-4111-8111-111111111111",
+        "operationId": "88888888-1111-4111-8111-111111111111",
+        "status": "cancelling",
+        "stage": "cancelling"
+      }
+    ],
+    "transcribe_media": [
+      {
+        "name": "transcribe_media",
+        "jobId": "0000000f-1111-4111-8111-111111111111",
+        "operationId": "0000000f-1111-4111-8111-111111111111",
+        "status": "running"
+      },
+      {
+        "name": "transcribe_media",
+        "jobId": "0000000f-1111-4111-8111-111111111111",
+        "operationId": "0000000f-1111-4111-8111-111111111111",
+        "status": "succeeded",
+        "transcriptId": "66666666-1111-4111-8111-111111111111"
+      }
+    ],
+    "preview_edits": [
+      {
+        "name": "preview_edits",
+        "jobId": "00000012-1111-4111-8111-111111111111",
+        "operationId": "00000012-1111-4111-8111-111111111111",
+        "status": "running"
+      },
+      {
+        "name": "preview_edits",
+        "jobId": "00000012-1111-4111-8111-111111111111",
+        "operationId": "00000012-1111-4111-8111-111111111111",
+        "status": "succeeded",
+        "candidateId": "44444444-1111-4111-8111-111111111111",
+        "frames": 72,
+        "preserved": 0
+      }
+    ],
+    "auto_edit": [
+      {
+        "name": "auto_edit",
+        "jobId": "77777777-1111-4111-8111-111111111111",
+        "operationId": "88888888-1111-4111-8111-111111111111",
+        "status": "running"
+      },
+      {
+        "name": "auto_edit",
+        "jobId": "77777777-1111-4111-8111-111111111111",
+        "operationId": "88888888-1111-4111-8111-111111111111",
+        "status": "succeeded",
+        "candidateId": "44444444-1111-4111-8111-111111111111",
+        "frames": 72,
+        "preserved": 0
+      }
+    ],
+    "request_apply_edits": [
+      {
+        "name": "request_apply_edits",
+        "jobId": "0000001a-1111-4111-8111-111111111111",
+        "operationId": "0000001a-1111-4111-8111-111111111111",
+        "status": "awaiting_confirmation"
+      },
+      {
+        "name": "request_apply_edits",
+        "jobId": "0000001a-1111-4111-8111-111111111111",
+        "operationId": "0000001a-1111-4111-8111-111111111111",
+        "status": "succeeded"
+      }
+    ],
+    "request_export": [
+      {
+        "name": "request_export",
+        "jobId": "0000001b-1111-4111-8111-111111111111",
+        "operationId": "0000001b-1111-4111-8111-111111111111",
+        "status": "awaiting_confirmation"
+      },
+      {
+        "name": "request_export",
+        "jobId": "0000001b-1111-4111-8111-111111111111",
+        "operationId": "0000001b-1111-4111-8111-111111111111",
+        "status": "succeeded",
+        "outputId": "99999999-1111-4111-8111-111111111111"
+      }
+    ],
+    "verify_export": [
+      {
+        "name": "verify_export",
+        "jobId": "0000001c-1111-4111-8111-111111111111",
+        "operationId": "0000001c-1111-4111-8111-111111111111",
+        "status": "running"
+      },
+      {
+        "name": "verify_export",
+        "jobId": "0000001c-1111-4111-8111-111111111111",
+        "operationId": "0000001c-1111-4111-8111-111111111111",
+        "status": "succeeded",
+        "frames": 72,
+        "outputId": "99999999-1111-4111-8111-111111111111",
+        "audioSamples": 115200,
+        "subtitles": true,
+        "fullDecode": true
+      }
+    ],
+    "preview_timeline": [
+      {
+        "name": "preview_timeline",
+        "jobId": "0000001f-1111-4111-8111-111111111111",
+        "operationId": "0000001f-1111-4111-8111-111111111111",
+        "status": "running"
+      },
+      {
+        "name": "preview_timeline",
+        "jobId": "0000001f-1111-4111-8111-111111111111",
+        "operationId": "0000001f-1111-4111-8111-111111111111",
+        "status": "succeeded",
+        "candidateId": "44444444-1111-4111-8111-111111111111",
+        "frames": 96,
+        "preserved": 0
+      }
+    ],
+    "preview_splits": [
+      {
+        "name": "preview_splits",
+        "jobId": "00000022-1111-4111-8111-111111111111",
+        "operationId": "00000022-1111-4111-8111-111111111111",
+        "status": "running"
+      },
+      {
+        "name": "preview_splits",
+        "jobId": "00000022-1111-4111-8111-111111111111",
+        "operationId": "00000022-1111-4111-8111-111111111111",
+        "status": "succeeded",
+        "candidateId": "44444444-1111-4111-8111-111111111111",
+        "frames": 96,
+        "preserved": 0
+      }
+    ],
+    "get_connection_status": [
+      {
+        "status": "awaiting_approval"
+      },
+      {
+        "status": "approved"
+      },
+      {
+        "status": "unavailable"
+      }
+    ],
+    "get_operation_receipt": [
+      {
+        "operationId": "88888888-1111-4111-8111-111111111111",
+        "name": "request_export",
+        "historical": true,
+        "status": "needs_reconciliation"
+      },
+      {
+        "name": "request_local_media_import",
+        "operationId": "00000035-1111-4111-8111-111111111111",
+        "historical": true,
+        "status": "succeeded"
+      }
+    ],
+    "inspect_caption_settings": [
+      {
+        "status": "succeeded",
+        "visible": true,
+        "captionCount": 2,
+        "style": {
+          "fontSize": 48,
+          "color": "#ffffff",
+          "x": 50,
+          "y": 88,
+          "outlineWidth": 3,
+          "outlineColor": "#000000",
+          "background": false
+        }
+      }
+    ],
+    "preview_caption_style": [
+      {
+        "name": "preview_caption_style",
+        "jobId": "00000023-1111-4111-8111-111111111111",
+        "operationId": "00000023-1111-4111-8111-111111111111",
+        "status": "running"
+      },
+      {
+        "name": "preview_caption_style",
+        "jobId": "00000023-1111-4111-8111-111111111111",
+        "operationId": "00000023-1111-4111-8111-111111111111",
+        "status": "succeeded",
+        "candidateId": "44444444-1111-4111-8111-111111111111",
+        "frames": 96,
+        "preserved": 0
+      }
+    ],
+    "preview_transcript_edits": [
+      {
+        "name": "preview_transcript_edits",
+        "jobId": "00000024-1111-4111-8111-111111111111",
+        "operationId": "00000024-1111-4111-8111-111111111111",
+        "status": "running"
+      },
+      {
+        "name": "preview_transcript_edits",
+        "jobId": "00000024-1111-4111-8111-111111111111",
+        "operationId": "00000024-1111-4111-8111-111111111111",
+        "status": "succeeded",
+        "candidateId": "44444444-1111-4111-8111-111111111111",
+        "frames": 96,
+        "preserved": 0
+      }
+    ],
+    "request_import_media": [
+      {
+        "name": "request_import_media",
+        "jobId": "00000025-1111-4111-8111-111111111111",
+        "operationId": "00000025-1111-4111-8111-111111111111",
+        "status": "awaiting_confirmation"
+      },
+      {
+        "name": "request_import_media",
+        "jobId": "00000025-1111-4111-8111-111111111111",
+        "operationId": "00000025-1111-4111-8111-111111111111",
+        "status": "succeeded"
+      }
+    ],
+    "request_save_project": [
+      {
+        "name": "request_save_project",
+        "jobId": "00000026-1111-4111-8111-111111111111",
+        "operationId": "00000026-1111-4111-8111-111111111111",
+        "status": "awaiting_confirmation"
+      },
+      {
+        "name": "request_save_project",
+        "jobId": "00000026-1111-4111-8111-111111111111",
+        "operationId": "00000026-1111-4111-8111-111111111111",
+        "status": "succeeded"
+      }
+    ],
+    "get_project_status": [
+      {
+        "timelineEmpty": true,
+        "saveState": "unsaved",
+        "activeJobId": null
+      },
+      {
+        "timelineEmpty": false,
+        "saveState": "saved",
+        "activeJobId": null
+      }
+    ],
+    "request_project_action": [
+      {
+        "name": "request_project_action",
+        "operationId": "00000027-1111-4111-8111-111111111111",
+        "jobId": "00000028-1111-4111-8111-111111111111",
+        "status": "awaiting_confirmation"
+      },
+      {
+        "name": "request_project_action",
+        "operationId": "00000027-1111-4111-8111-111111111111",
+        "jobId": "00000028-1111-4111-8111-111111111111",
+        "status": "succeeded"
+      },
+      {
+        "name": "request_project_action",
+        "operationId": "00000027-1111-4111-8111-111111111111",
+        "jobId": "00000028-1111-4111-8111-111111111111",
+        "status": "failed",
+        "reason": "project_action_unconfirmed"
+      }
+    ],
+    "request_local_media_import": [
+      {
+        "name": "request_local_media_import",
+        "operationId": "00000035-1111-4111-8111-111111111111",
+        "jobId": "00000036-1111-4111-8111-111111111111",
+        "status": "awaiting_confirmation"
+      },
+      {
+        "name": "request_local_media_import",
+        "operationId": "00000035-1111-4111-8111-111111111111",
+        "jobId": "00000036-1111-4111-8111-111111111111",
+        "status": "running"
+      },
+      {
+        "name": "request_local_media_import",
+        "operationId": "00000035-1111-4111-8111-111111111111",
+        "jobId": "00000036-1111-4111-8111-111111111111",
+        "status": "succeeded",
+        "summary": {
+          "added": 2,
+          "duplicates": 1,
+          "skipped": 0,
+          "failed": 0
+        }
+      },
+      {
+        "name": "request_local_media_import",
+        "operationId": "00000035-1111-4111-8111-111111111111",
+        "jobId": "00000036-1111-4111-8111-111111111111",
+        "status": "failed",
+        "reason": "import_failed"
+      },
+      {
+        "name": "request_local_media_import",
+        "operationId": "00000035-1111-4111-8111-111111111111",
+        "jobId": "00000036-1111-4111-8111-111111111111",
+        "status": "failed",
+        "reason": "import_unconfirmed"
+      },
+      {
+        "name": "request_local_media_import",
+        "operationId": "00000035-1111-4111-8111-111111111111",
+        "jobId": "00000036-1111-4111-8111-111111111111",
+        "status": "cancelled"
+      }
+    ],
+    "list_edit_workflows": [
+      {
+        "snapshotId": "11111111-1111-4111-8111-111111111111",
+        "items": [
+          {
+            "id": "cleanup-pauses",
+            "label": "清理停顿",
+            "description": "找出明显空档，先生成可试听候选。",
+            "requiredContext": "hasVideo",
+            "actions": [
+              "preview_edits",
+              "request_apply_edits"
+            ]
+          }
+        ]
+      }
+    ],
+    "get_candidate_summary": [
+      {
+        "candidateId": "44444444-1111-4111-8111-111111111111",
+        "status": "requires_human_review",
+        "frames": 300,
+        "sourceFrames": 360,
+        "changeCount": 4,
+        "visualFindings": 1,
+        "affectedTracks": [
+          "视频 1",
+          "音频 1"
+        ],
+        "expiresAt": "2026-12-26T12:00:00Z"
+      }
+    ]
+  },
+  "denied": {
+    "get_capabilities": {
+      "arguments": {
+        "path": "forbidden"
+      },
+      "code": "invalid_input"
+    },
+    "get_edit_context": {
+      "arguments": {
+        "path": "forbidden"
+      },
+      "code": "invalid_input"
+    },
+    "read_timeline": {
+      "arguments": {
+        "snapshotId": "11111111-1111-4111-8111-111111111111",
+        "startFrame": 30,
+        "endFrame": 72,
+        "limit": 1,
+        "path": "forbidden"
+      },
+      "code": "invalid_input"
+    },
+    "list_assets": {
+      "arguments": {
+        "snapshotId": "11111111-1111-4111-8111-111111111111",
+        "path": "forbidden"
+      },
+      "code": "invalid_input"
+    },
+    "inspect_asset": {
+      "arguments": {
+        "snapshotId": "11111111-1111-4111-8111-111111111111",
+        "assetId": "22222222-2222-4222-8222-222222222222",
+        "path": "forbidden"
+      },
+      "code": "invalid_input"
+    },
+    "transcribe_media": {
+      "arguments": {
+        "snapshotId": "11111111-1111-4111-8111-111111111111",
+        "operationId": "0000000f-1111-4111-8111-111111111111",
+        "path": "forbidden"
+      },
+      "code": "invalid_input"
+    },
+    "read_word_timings": {
+      "arguments": {
+        "snapshotId": "11111111-1111-4111-8111-111111111111",
+        "transcriptId": "66666666-1111-4111-8111-111111111111",
+        "path": "forbidden"
+      },
+      "code": "invalid_input"
+    },
+    "detect_pauses": {
+      "arguments": {
+        "snapshotId": "11111111-1111-4111-8111-111111111111",
+        "path": "forbidden"
+      },
+      "code": "invalid_input"
+    },
+    "preview_edits": {
+      "arguments": {
+        "snapshotId": "11111111-1111-4111-8111-111111111111",
+        "operations": [
+          {
+            "type": "compress_pause",
+            "pauseId": "55555555-1111-4111-8111-111111111111"
+          }
+        ],
+        "keepMs": 400,
+        "operationId": "00000012-1111-4111-8111-111111111111",
+        "path": "forbidden"
+      },
+      "code": "invalid_input"
+    },
+    "auto_edit": {
+      "arguments": {
+        "snapshotId": "11111111-1111-4111-8111-111111111111",
+        "operationId": "88888888-1111-4111-8111-111111111111",
+        "path": "forbidden"
+      },
+      "code": "invalid_input"
+    },
+    "review_edit": {
+      "arguments": {
+        "snapshotId": "11111111-1111-4111-8111-111111111111",
+        "candidateId": "44444444-1111-4111-8111-111111111111",
+        "path": "forbidden"
+      },
+      "code": "invalid_input"
+    },
+    "review_video": {
+      "arguments": {
+        "snapshotId": "11111111-1111-4111-8111-111111111111",
+        "path": "forbidden"
+      },
+      "code": "invalid_input"
+    },
+    "get_job": {
+      "arguments": {
+        "snapshotId": "11111111-1111-4111-8111-111111111111",
+        "jobId": "77777777-1111-4111-8111-111111111111",
+        "path": "forbidden"
+      },
+      "code": "invalid_input"
+    },
+    "get_operation": {
+      "arguments": {
+        "snapshotId": "11111111-1111-4111-8111-111111111111",
+        "operationId": "88888888-1111-4111-8111-111111111111",
+        "path": "forbidden"
+      },
+      "code": "invalid_input"
+    },
+    "list_jobs": {
+      "arguments": {
+        "snapshotId": "11111111-1111-4111-8111-111111111111",
+        "path": "forbidden"
+      },
+      "code": "invalid_input"
+    },
+    "cancel_job": {
+      "arguments": {
+        "snapshotId": "11111111-1111-4111-8111-111111111111",
+        "jobId": "77777777-1111-4111-8111-111111111111",
+        "path": "forbidden"
+      },
+      "code": "invalid_input"
+    },
+    "request_apply_edits": {
+      "arguments": {
+        "snapshotId": "11111111-1111-4111-8111-111111111111",
+        "candidateId": "44444444-1111-4111-8111-111111111111",
+        "operationId": "0000001a-1111-4111-8111-111111111111",
+        "path": "forbidden"
+      },
+      "code": "invalid_input"
+    },
+    "request_export": {
+      "arguments": {
+        "snapshotId": "11111111-1111-4111-8111-111111111111",
+        "operationId": "0000001b-1111-4111-8111-111111111111",
+        "path": "forbidden"
+      },
+      "code": "invalid_input"
+    },
+    "verify_export": {
+      "arguments": {
+        "snapshotId": "11111111-1111-4111-8111-111111111111",
+        "outputId": "99999999-1111-4111-8111-111111111111",
+        "operationId": "0000001c-1111-4111-8111-111111111111",
+        "path": "forbidden"
+      },
+      "code": "invalid_input"
+    },
+    "detect_scene_cuts": {
+      "arguments": {
+        "snapshotId": "11111111-1111-4111-8111-111111111111",
+        "candidateId": "44444444-1111-4111-8111-111111111111",
+        "path": "forbidden"
+      },
+      "code": "invalid_input"
+    },
+    "read_script": {
+      "arguments": {
+        "snapshotId": "11111111-1111-4111-8111-111111111111",
+        "path": "forbidden"
+      },
+      "code": "invalid_input"
+    },
+    "preview_timeline": {
+      "arguments": {
+        "snapshotId": "11111111-1111-4111-8111-111111111111",
+        "changes": [
+          {
+            "type": "caption",
+            "captionId": "s1",
+            "text": "修正台词"
+          }
+        ],
+        "operationId": "0000001f-1111-4111-8111-111111111111",
+        "path": "forbidden"
+      },
+      "code": "invalid_input"
+    },
+    "inspect_item": {
+      "arguments": {
+        "snapshotId": "11111111-1111-4111-8111-111111111111",
+        "clipId": "33333333-1111-4111-8111-111111111111",
+        "path": "forbidden"
+      },
+      "code": "invalid_input"
+    },
+    "find_transcript": {
+      "arguments": {
+        "snapshotId": "11111111-1111-4111-8111-111111111111",
+        "query": "示例",
+        "path": "forbidden"
+      },
+      "code": "invalid_input"
+    },
+    "preview_splits": {
+      "arguments": {
+        "snapshotId": "11111111-1111-4111-8111-111111111111",
+        "clipId": "33333333-1111-4111-8111-111111111111",
+        "frames": [
+          36
+        ],
+        "operationId": "00000022-1111-4111-8111-111111111111",
+        "path": "forbidden"
+      },
+      "code": "invalid_input"
+    },
+    "get_connection_status": {
+      "arguments": {
+        "path": "forbidden"
+      },
+      "code": "invalid_input"
+    },
+    "get_operation_receipt": {
+      "arguments": {
+        "operationId": "88888888-1111-4111-8111-111111111111",
+        "snapshotId": "11111111-1111-4111-8111-111111111111"
+      },
+      "code": "invalid_input"
+    },
+    "inspect_caption_settings": {
+      "arguments": {
+        "snapshotId": "11111111-1111-4111-8111-111111111111",
+        "path": "/tmp"
+      },
+      "code": "invalid_input"
+    },
+    "preview_caption_style": {
+      "arguments": {
+        "snapshotId": "11111111-1111-4111-8111-111111111111",
+        "operationId": "00000023-1111-4111-8111-111111111111",
+        "visible": true,
+        "path": "/tmp"
+      },
+      "code": "invalid_input"
+    },
+    "preview_transcript_edits": {
+      "arguments": {
+        "snapshotId": "11111111-1111-4111-8111-111111111111",
+        "operationId": "00000024-1111-4111-8111-111111111111",
+        "transcriptId": "66666666-1111-4111-8111-111111111111",
+        "path": "/tmp"
+      },
+      "code": "invalid_input"
+    },
+    "request_import_media": {
+      "arguments": {
+        "snapshotId": "11111111-1111-4111-8111-111111111111",
+        "operationId": "00000025-1111-4111-8111-111111111111",
+        "path": "/tmp"
+      },
+      "code": "invalid_input"
+    },
+    "request_save_project": {
+      "arguments": {
+        "snapshotId": "11111111-1111-4111-8111-111111111111",
+        "operationId": "00000026-1111-4111-8111-111111111111",
+        "path": "/tmp"
+      },
+      "code": "invalid_input"
+    },
+    "get_project_status": {
+      "arguments": {
+        "snapshotId": "11111111-1111-4111-8111-111111111111",
+        "path": "/tmp"
+      },
+      "code": "invalid_input"
+    },
+    "request_project_action": {
+      "arguments": {
+        "snapshotId": "11111111-1111-4111-8111-111111111111",
+        "operationId": "00000027-1111-4111-8111-111111111111",
+        "action": "open",
+        "projectId": "private"
+      },
+      "code": "invalid_input"
+    },
+    "request_local_media_import": {
+      "arguments": {
+        "snapshotId": "11111111-1111-4111-8111-111111111111",
+        "operationId": "00000035-1111-4111-8111-111111111111",
+        "kinds": [
+          "video",
+          "image"
+        ],
+        "path": "/tmp"
+      },
+      "code": "invalid_input"
+    },
+    "list_edit_workflows": {
+      "arguments": {
+        "snapshotId": "11111111-1111-4111-8111-111111111111",
+        "path": "/tmp"
+      },
+      "code": "invalid_input"
+    },
+    "get_candidate_summary": {
+      "arguments": {
+        "snapshotId": "11111111-1111-4111-8111-111111111111",
+        "candidateId": "44444444-1111-4111-8111-111111111111",
+        "path": "/tmp"
+      },
+      "code": "invalid_input"
+    }
+  }
+}

@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "LycheeCut（荔剪） 普通片段拼接任务 v1",
+  "type": "object",
+  "required": ["schema_version", "kind", "output"],
+  "oneOf": [{"required": ["assets"]}, {"required": ["clips"]}],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {"const": 1},
+    "kind": {"const": "talking-concat"},
+    "renderer_version": {"const": "0.1.0"},
+    "aspect_ratio": {"enum": ["3:4", "4:3", "9:16", "16:9"], "default": "3:4"},
+    "assets": {
+      "type": "object", "minProperties": 1, "maxProperties": 100, "additionalProperties": false,
+      "patternProperties": {"^clip([1-9][0-9]?|100)$": {"allOf": [{"$ref": "#/$defs/clip"}, {"required": ["kind"]}]}}
+    },
+    "clips": {"type": "array", "minItems": 1, "maxItems": 100, "items": {"$ref": "#/$defs/clip"}},
+    "output": {"type": "object", "required": ["path"], "additionalProperties": false, "properties": {"path": {"type": "string", "minLength": 1}}},
+    "options": {
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "subtitles": {"const": false},
+        "watermark": {"type": "object", "additionalProperties": false, "properties": {"display": {"const": false}, "metadata": {"const": false}}}
+      }
+    }
+  },
+  "$defs": {
+    "clip": {
+      "type": "object", "required": ["path"], "additionalProperties": false,
+      "properties": {"path": {"type": "string", "minLength": 1}, "kind": {"const": "video"}, "sha256": {"type": "string", "pattern": "^[a-fA-F0-9]{64}$"}}
+    }
+  }
+}

@@ -1,0 +1,23 @@
+.app-shell { --titlebar-height:46px; position:relative; height:100%; display:grid; grid-template-rows:var(--titlebar-height) minmax(0,1fr); overflow:clip; }
+.account-login-loading { z-index:100; }
+.account-logout-progress { display:grid; place-items:center; padding:8px 0 24px; }
+.workspace-main { position:relative; min-width:0; min-height:0; display:flex; flex-direction:column; overflow:hidden; }
+.workspace-main>main,.tab-content { flex:1; min-height:0; }
+.app-notice { position:absolute; z-index:30; top:12px; left:50%; transform:translateX(-50%); animation:notice-drop .18s ease-out; width:max-content; max-width:min(560px,calc(100% - 32px)); max-height:calc(100% - 24px); overflow:auto; margin:0; border:1px solid color-mix(in srgb,currentColor 18%,transparent); box-shadow:0 6px 24px rgb(0 0 0 / .14); }
+.app-notice>button { flex:none; padding:4px; border-radius:6px; }
+.app-notice>button:hover { background:color-mix(in srgb,currentColor 10%,transparent); }
+.page,.legacy-page { padding:var(--padding-page); }
+.page { display:flex; flex-direction:column; gap:16px; }
+.page-heading { display:flex; align-items:center; justify-content:space-between; gap:var(--space-section); margin:0; }
+.page-heading p { margin-top:5px; }
+.feature-grid { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+.feature-card { display:block; text-align:left; padding:18px; height:150px; }
+.feature-card h2 { font-size:17px; }
+.feature-icon { background:var(--primary); color:var(--on-primary); border-radius:12px; width:40px; height:40px; display:grid; place-items:center; margin-bottom:10px; }
+.settings-card { max-width:700px; padding:var(--padding-card); display:flex; flex-direction:column; gap:12px; }
+.settings-card>.form-label,.settings-card>.section-heading,.page>.section-heading { margin:0; }
+:root[data-theme="dark"] .workspace-main { margin:0 6px; }
+:root[data-theme="dark"] .card,:root[data-theme="dark"] .panel { border-color:transparent; }
+
+@keyframes notice-drop { from { opacity:0; translate:0 -12px; } to { opacity:1; translate:0 0; } }
+@media (prefers-reduced-motion:reduce) { .app-notice { animation:none; } }

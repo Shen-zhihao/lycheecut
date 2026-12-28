@@ -1,0 +1,28 @@
+{
+  "name": "lycheecut",
+  "version": "0.1.0",
+  "private": true,
+  "engines": {
+    "node": ">=24 <25"
+  },
+  "scripts": {
+    "dev": "pnpm --dir client run dev",
+    "desktop": "pnpm --dir client run desktop",
+    "desktop:mac": "PATH=\"$PWD/client/build/resources/bin:$PATH\" pnpm run desktop",
+    "build": "pnpm --dir client run build",
+    "doctor": "node scripts/doctor.cjs",
+    "sample:prepare": "node scripts/sample-job.cjs",
+    "sample:export": "node scripts/sample-job.cjs --export",
+    "check:boundary": "node scripts/check-boundary.cjs",
+    "smoke:stdio": "node scripts/smoke-generic-stdio.mjs",
+    "smoke:rebind": "node scripts/smoke-mcp-rebind.mjs",
+    "check:windows-static": "node scripts/check-windows-static.mjs",
+    "check": "pnpm --dir client run check"
+  },
+  "packageManager": "pnpm@12.15.0",
+  "devDependencies": {
+    "ajv": "^8.20.0",
+    "ajv-formats": "^3.0.1",
+    "playwright": "1.62.1"
+  }
+}

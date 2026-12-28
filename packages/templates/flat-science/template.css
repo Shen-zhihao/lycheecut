@@ -1,0 +1,8 @@
+@font-face { font-family: 'Archivo'; src: url('../_shared/fonts/Archivo-Variable.ttf') format('truetype'); font-weight: 100 900; font-stretch: 62% 125%; }
+@font-face { font-family: 'Noto Sans SC'; src: url('../_shared/fonts/NotoSansSC-Variable.ttf') format('truetype'); font-weight: 100 900; }
+.fs { position: absolute; inset: 0; overflow: hidden; font-family: 'Archivo', 'Noto Sans SC', sans-serif; font-synthesis: none; }
+.fs-world { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; transform-origin: 50% 50%; }
+.fs svg { position: absolute; inset: 0; width: 1920px; height: 1080px; overflow: visible; }
+.fs-chip { position: absolute; white-space: nowrap; background: #120A3C; color: #fff; font-weight: 700; font-size: 30px; padding: 7px 24px; border-radius: 99px; border: 4px solid var(--a); transform-origin: 50% 50%; }
+.fs-title { position: absolute; left: 0; right: 0; top: 120px; text-align: center; color: #fff; font-weight: 800; font-size: 72px; letter-spacing: .12em; }
+.fs-bar { position: absolute; color: #fff; font-weight: 700; font-size: 30px; white-space: nowrap; transform: translateX(-50%); }

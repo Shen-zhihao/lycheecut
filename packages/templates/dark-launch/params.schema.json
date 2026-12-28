@@ -1,0 +1,51 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "brand": {
+      "type": "string"
+    },
+    "nav": {
+      "type": "string"
+    },
+    "list_title": {
+      "type": "string"
+    },
+    "rows": {
+      "type": "string"
+    },
+    "active_row": {
+      "type": "number"
+    },
+    "prompt": {
+      "type": "string"
+    },
+    "doc_title": {
+      "type": "string"
+    },
+    "doc_body": {
+      "type": "string"
+    },
+    "closing": {
+      "type": "string"
+    },
+    "shot_list": {
+      "type": "number"
+    },
+    "shot_prompt": {
+      "type": "number"
+    },
+    "shot_doc": {
+      "type": "number"
+    },
+    "shot_wide": {
+      "type": "number"
+    },
+    "shot_end": {
+      "type": "number"
+    },
+    "color_accent": {
+      "type": "string"
+    }
+  }
+}

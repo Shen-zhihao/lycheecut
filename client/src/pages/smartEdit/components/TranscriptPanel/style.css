@@ -1,0 +1,71 @@
+.workbench-library .workbench-scroll:has(.transcript-panel) {
+  padding: var(--space-3);
+}
+.workbench-library .transcript-panel {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  gap: var(--space-2);
+}
+.transcript-heading, .transcript-actions {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+.transcript-heading span, .transcript-line small {
+  color: var(--muted);
+  font-size: var(--font-small);
+  font-variant-numeric: tabular-nums;
+}
+.transcript-selection-summary { display:flex; align-items:center; justify-content:space-between; gap:var(--space-2); padding:9px 10px; border:1px solid var(--line); border-radius:var(--radius-control); background:var(--raise); }
+.transcript-selection-summary strong { color:var(--ink); font-size:12px; }
+.transcript-selection-summary span { color:var(--muted); font-size:11px; }
+.transcript-lines {
+  flex: 1;
+  min-height: 80px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.transcript-line {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: var(--space-2);
+  border: 1px solid transparent;
+  border-bottom-color: var(--line);
+  padding: var(--space-2);
+}
+.transcript-line:hover { background: var(--soft); }
+.transcript-line[data-active="true"] { border-color: var(--primary); border-radius: var(--radius-control); }
+.transcript-line[data-marked="true"] { background: var(--accent-soft); }
+.transcript-line[data-marked="true"] span { text-decoration: line-through; }
+.transcript-line button {
+  display: grid;
+  gap: var(--space-1);
+  justify-content: start;
+  justify-items: start;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+  padding: 0;
+}
+.transcript-actions { border-top: 1px solid var(--line); padding-top: var(--space-2); }
+.transcript-candidate {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+.transcript-candidate > div { display: flex; gap: var(--space-1); }
+@media (max-height: 720px) {
+  .workbench-library .workbench-scroll:has(.transcript-panel) { padding-block: var(--space-2); }
+  .workbench-library .transcript-panel { gap: var(--space-1); }
+  .transcript-line { padding: var(--space-1); }
+  .transcript-line button { gap: 0; }
+  .transcript-actions { padding-top: var(--space-1); }
+}

@@ -1,0 +1,55 @@
+:root {
+  --brand-ink:var(--ink);
+  color-scheme: light;
+  --primary:#B93B16; --primary-strong:#982D0E; --on-primary:#FFFAF5; --accent-soft:#FCE7DC;
+  --bg:#FFFAF5; --paper:#FFFDF9; --soft:#F4E4D8; --raise:#FFF7EF; --sunk:#F2E7DD; --stage:#101014;
+  --titlebar:#F2E8DF; --paper-mask:#FFFDF9D6; --on-primary-divider:#FFFAF561; --progress-accent:#D57454;
+  --ink:#26221E; --hint:#4C4039; --muted:#665951; --line:#E8DDD3; --line2:#D6C5B8;
+  --ok:#137343; --ok-soft:#E5F5EC; --warn:#8A5300; --warn-soft:#FFF1DC;
+  --err:#C02A2A; --err-soft:#FDE8E8; --run:#2F5FD0; --run-soft:#E8EEFD;
+  --scene:#6B4FD8; --scene-soft:#EFEBFF; --timeline-global:#556C88; --timeline-global-soft:#EAF0F6; --brand-backdrop:#FFEADB; --overlay:rgb(0 0 0 / .48);
+  --font:"PingFang SC","Microsoft YaHei UI","Microsoft YaHei",system-ui,sans-serif;
+  --mono:"Cascadia Mono",Consolas,ui-monospace,monospace;
+  --space-field:8px; --space-card:12px; --space-section:16px; --padding-card:18px; --padding-compact:14px;
+  --padding-page:22px 26px 32px;
+  --radius-input:10px; --radius-panel:12px; --radius-card:16px;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --primary:#D5F477; --primary-strong:#E3FC9D; --on-primary:#242B14; --accent-soft:#323C21;
+  --bg:#171915; --paper:#272A24; --soft:#343A2C; --raise:#33382E; --sunk:#1D2019;
+  --titlebar:#23261F; --paper-mask:#272A24D4; --on-primary-divider:#242B1461; --progress-accent:#BFD867; --brand-backdrop:#2E3426;
+  --ink:#F2F4EB; --hint:#E1E5D6; --muted:#BCC2B2; --line:#393D34; --line2:#51574A;
+  --ok:#4ACF8E; --ok-soft:#16301F; --warn:#FFB35C; --warn-soft:#3A2A16;
+  --err:#FF8A8A; --err-soft:#3D1D1F; --run:#8DB0FF; --run-soft:#1D2A4A;
+  --scene:#B6A5FF; --scene-soft:#2B2650; --timeline-global:#ABC0D9; --timeline-global-soft:#243142;
+}
+
+:root { --primary-hover:var(--primary-strong); --line-control:var(--line2); --info:var(--run); --info-soft:var(--run-soft); --font-body:13px; --font-small:12px; --font-caption:11px; --font-title:18px; --space-1:4px; --space-2:8px; --space-3:12px; --space-4:16px; --space-5:20px; --space-6:24px; --control-height:36px; --control-small:28px; --control-large:42px; --check-size:16px; --radius-control:10px; --radius-dialog:14px; --dialog-width:880px; --dialog-height:calc((100dvh - 46px)*.8); --shadow-popup:0 5px 18px rgb(18 20 26 / .13); --shadow-dialog:0 18px 70px rgb(18 20 26 / .15); }
+:root[data-theme="dark"] { --shadow-popup:0 5px 18px rgb(0 0 0 / .35); --shadow-dialog:0 18px 70px rgb(0 0 0 / .4); }
+
+/* 日出主题：取自参考图 #FFE2CE → #E78DA5，浅桃色承载表面层，主色沿同色相压深保证对比度。 */
+:root[data-theme="sunrise"] {
+  color-scheme: light;
+  --primary:#B23C58; --primary-strong:#982F49; --on-primary:#FFF7F4; --accent-soft:#FEE6E5;
+  --bg:#FFF9F5; --paper:#FFFDFB; --soft:#FCE7DE; --raise:#FFF4EE; --sunk:#F8DBD0; --stage:#131016;
+  --titlebar:#FADFD5; --paper-mask:#FFFDFBD6; --on-primary-divider:#FFF7F461; --progress-accent:#E78DA5;
+  --brand-backdrop:#FFE2CE;
+  --ink:#241B1F; --hint:#4A3B40; --muted:#6B575D; --line:#F3D9CF; --line2:#E7BFB4;
+  --ok-soft:#E7F3EA; --warn-soft:#FFEFDA; --err-soft:#FCE8E6;
+  --shadow-popup:0 5px 18px rgb(74 24 40 / .10); --shadow-dialog:0 18px 70px rgb(74 24 40 / .12);
+}
+
+/* 受控窗口的高亮色只用于边缘光带，文字沿用各主题的状态色。 */
+:root {
+  --control-brand:#FF632F; --control-companion:#E83283; --control-highlight:#FFBF54;
+  --control-blue:#1973FF; --control-violet:#8850FC; --control-cyan:#2CD1F7;
+  --control-amber:#FFAF26; --control-orange:#FF6B20; --control-gold:#FFE495;
+}
+:root[data-theme="dark"] {
+  --control-brand:var(--primary); --control-companion:#1ED6BB; --control-highlight:#A2F9FF;
+  --control-blue:#499EFF; --control-violet:#AC7DFF; --control-cyan:#62F1FF;
+}
+:root[data-theme="sunrise"] {
+  --control-brand:#FF6A83; --control-companion:#AD42E3; --control-highlight:#FFAE78;
+}

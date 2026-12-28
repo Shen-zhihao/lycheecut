@@ -1,0 +1,47 @@
+.date-field { display:flex; align-items:center; justify-content:space-between; gap:8px; text-align:left; cursor:pointer; }
+.date-field>svg { flex:none; color:var(--muted); }
+.date-field-empty { color:var(--muted); }
+.date-panel { display:grid; gap:8px; }
+/* 月历来自 react-day-picker，仅用现有 token 覆盖它的变量和少量结构。 */
+.date-panel .rdp-root {
+  --rdp-accent-color: var(--primary);
+  --rdp-accent-background-color: var(--accent-soft);
+  --rdp-day-height: 32px;
+  --rdp-day-width: 32px;
+  --rdp-day_button-height: 30px;
+  --rdp-day_button-width: 30px;
+  --rdp-day_button-border-radius: 8px;
+  --rdp-day_button-border: 0;
+  --rdp-selected-border: none;
+  --rdp-outside-opacity: .5;
+  --rdp-today-color: var(--primary);
+  --rdp-nav-height: 30px;
+  --rdp-nav_button-width: 24px;
+  --rdp-nav_button-height: 24px;
+  --rdp-months-gap: 0;
+  margin: 0;
+  color: var(--ink);
+  font-size: 12.5px;
+}
+.date-panel .rdp-months { width: 100%; justify-content: space-between; }
+.date-panel .rdp-month { width: 100%; }
+.date-panel .rdp-month_grid { width: 100%; table-layout: fixed; }
+/* 全局 th/td 的表格内边距和分隔线会撑高日期格。 */
+.date-panel .rdp-day { padding: 0; border-bottom: 0; }
+.date-panel .rdp-day_button { margin: 0 auto; }
+.date-panel .rdp-selected { font-size: 12.5px; font-weight: 600; }
+.date-panel .rdp-month_caption { padding: 0 0 6px; font-size: 13px; font-weight: 600; }
+.date-panel .rdp-dropdown { height: 28px; padding: 0 4px; border: 1px solid var(--line); border-radius: 8px; background: var(--paper); color: var(--ink); font-size: 12.5px; }
+.date-panel .rdp-weekday { padding: 2px 0; color: var(--muted); font-size: 11px; }
+.date-panel .rdp-day_button:hover { background: var(--soft); }
+.date-panel .rdp-selected .rdp-day_button { background: var(--primary); color: var(--on-primary); font-weight: 600; }
+.date-panel .rdp-today:not(.rdp-outside):not(.rdp-selected) .rdp-day_button { color: var(--primary); font-weight: 700; }
+.date-panel .rdp-button_previous,.date-panel .rdp-button_next { color: var(--muted); border-radius: 8px; }
+.date-panel .rdp-button_previous:hover,.date-panel .rdp-button_next:hover { background: var(--soft); }
+.date-panel-footer { display:flex; align-items:center; gap:4px; min-width:0; }
+.date-time-row { display:flex; align-items:center; gap:3px; flex:none; }
+.date-time-row>span:first-child { color:var(--hint); font-size:12px; }
+.date-time-row .ui-input { width:40px; height:30px; padding:0 2px; text-align:center; }
+.date-panel-actions { display:flex; align-items:center; gap:2px; margin-left:auto; }
+.date-panel-actions .ui-button { min-height:26px; padding:0 4px; font-size:12px; }
+.date-panel-actions .date-apply { padding:0 9px; }

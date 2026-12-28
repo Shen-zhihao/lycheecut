@@ -1,0 +1,24 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "chapters": {
+      "type": "string"
+    },
+    "labels": {
+      "type": "string"
+    },
+    "focus_x": {
+      "type": "number"
+    },
+    "focus_y": {
+      "type": "number"
+    },
+    "color_accent": {
+      "type": "string"
+    },
+    "color_accent_text": {
+      "type": "string"
+    }
+  }
+}

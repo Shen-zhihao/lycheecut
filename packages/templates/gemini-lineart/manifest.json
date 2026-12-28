@@ -1,0 +1,30 @@
+{
+  "id": "gemini-lineart",
+  "version": "0.1.3",
+  "name": "AI 线稿讲解 · Gemini",
+  "description": "将 Gemini 为口播内容绘制的矢量场景渲染为纸面线稿画中画。",
+  "entry": "template.js",
+  "styles": ["template.css"],
+  "canvas": { "width": 1080, "height": 1920, "fps": 30 },
+  "duration": { "mode": "slot", "slot": "main", "default_sec": 12, "max_sec": 600 },
+  "slots": [{ "id": "main", "kind": "video", "label": "口播成片", "alpha": false, "fit": "cover" }],
+  "audio": { "source": "main" },
+  "params": [
+    {
+      "key": "aspect_ratio",
+      "type": "select",
+      "label": "成片画幅",
+      "default": "3:4",
+      "options": [
+        { "value": "3:4", "label": "竖屏 3:4" },
+        { "value": "9:16", "label": "竖屏 9:16" },
+        { "value": "16:9", "label": "横屏 16:9" }
+      ]
+    },
+    { "key": "topic", "type": "text", "label": "主题", "default": "", "max_length": 20 },
+    { "key": "scenes", "type": "scenes", "label": "绘图场景", "default": [] },
+    { "key": "focus_x", "type": "number", "label": "人物横向取景", "min": 0, "max": 100, "default": 50 },
+    { "key": "focus_y", "type": "number", "label": "人物纵向取景", "min": 0, "max": 100, "default": 30 },
+    { "key": "subtitles_enabled", "type": "boolean", "label": "显示字幕", "default": false }
+  ]
+}

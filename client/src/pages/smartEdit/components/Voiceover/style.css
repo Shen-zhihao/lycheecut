@@ -1,0 +1,60 @@
+.voiceover,
+.voiceover-monitor {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-card);
+}
+
+.voiceover-target,
+.voiceover-status,
+.voiceover-status strong {
+  display: flex;
+  align-items: center;
+  gap: var(--space-field);
+}
+
+.voiceover-target,
+.voiceover-status {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+
+.voiceover-target strong,
+.voiceover-name {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.voiceover-monitor {
+  padding: var(--padding-compact);
+  border-radius: var(--radius-panel);
+  background: var(--soft);
+  gap: var(--space-field);
+}
+
+.voiceover-status strong {
+  color: var(--primary);
+}
+
+.voiceover-monitor time:first-child {
+  font-size: var(--font-title);
+  color: var(--ink);
+}
+
+.voiceover-monitor p,
+.voiceover-target span,
+.voiceover-status span {
+  font-size: var(--font-small);
+  color: var(--muted);
+}
+
+.voiceover-monitor audio,
+.voiceover-monitor progress {
+  width: 100%;
+  accent-color: var(--primary);
+}
+
+.voiceover > button {
+  justify-self: start;
+}

@@ -1,0 +1,8 @@
+@font-face { font-family: 'Noto Sans SC'; src: url('../_shared/fonts/NotoSansSC-Variable.ttf') format('truetype'); font-weight: 100 900; }
+.mc { position: absolute; inset: 0; overflow: hidden; background: #000; font-family: 'Noto Sans SC', sans-serif; font-synthesis: none; color: #fff; }
+.mc-cam { position: absolute; inset: 0; }
+.mc-card { position: absolute; inset: 0; text-shadow: 0 3px 14px rgba(0, 0, 0, .35); }
+.mc-t { position: absolute; white-space: nowrap; line-height: 1.2; }
+.mc-small { font-weight: 700; letter-spacing: .1em; }
+.mc-big { font-weight: 900; }
+.mc-sub { position: absolute; left: 60px; right: 60px; text-align: center; font-size: 38px; font-weight: 500; line-height: 1.2; white-space: nowrap; -webkit-text-stroke: 3px rgba(0, 0, 0, .75); paint-order: stroke fill; text-shadow: 0 2px 6px rgba(0, 0, 0, .55); }

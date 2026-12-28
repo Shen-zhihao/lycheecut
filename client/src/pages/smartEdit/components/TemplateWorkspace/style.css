@@ -1,0 +1,84 @@
+.editor-workbench.local-templates {
+  --properties-width: clamp(330px, 29vw, 440px);
+  grid-template-rows: auto minmax(0, 1fr);
+  max-height: calc(100dvh - 52px);
+}
+
+.local-templates .workbench-toolbar {
+  min-height: 44px;
+  overflow-x: auto;
+}
+
+.local-templates .workbench-toolbar > :first-child {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+}
+
+.local-templates .workbench-toolbar kbd {
+  font: var(--font-caption) var(--mono);
+  color: var(--muted);
+}
+
+.local-templates .workbench-panels {
+  grid-template-columns: minmax(0, 1fr) var(--properties-width);
+}
+
+.local-templates .workbench-properties {
+  position: static;
+  width: auto;
+  box-shadow: none;
+}
+
+.local-templates .workbench-properties > .ui-tabs {
+  flex: none;
+}
+
+.local-templates .workbench-properties > .ui-tabs button {
+  flex: 1;
+}
+
+.local-templates .template-gallery {
+  padding: var(--padding-card);
+  background: var(--sunk);
+}
+
+.local-templates .template-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 250px), 1fr));
+  gap: var(--space-card);
+  margin-top: var(--space-card);
+}
+
+.local-templates .template-card {
+  background: var(--paper);
+}
+
+.local-templates .template-card[aria-selected='true'] {
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1px var(--primary);
+}
+
+.local-templates .workbench-properties .template-cover {
+  width: 100%;
+  height: clamp(140px, 32vh, 340px);
+}
+
+.local-templates .template-cover img {
+  min-width: 0;
+  min-height: 0;
+}
+
+.local-templates .workbench-preview > input[type='range'] {
+  width: auto;
+  margin: var(--space-2) var(--space-card) 0;
+  padding: 0;
+  height: var(--space-4);
+}
+
+@media (max-width: 700px) {
+  .local-templates.template-flow .workbench-panels {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
+  }
+}

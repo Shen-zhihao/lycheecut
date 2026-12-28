@@ -1,0 +1,51 @@
+.headless-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+  overflow-wrap: anywhere;
+  font-size: var(--font-body);
+  line-height: 1.6;
+}
+.headless-body h3,
+.headless-body strong {
+  color: var(--ink);
+  font-size: var(--font-body);
+}
+.headless-body p {
+  margin: 0;
+}
+.headless-body summary {
+  color: var(--hint);
+  cursor: pointer;
+}
+.headless-body .headless-hint,
+.headless-body .headless-path {
+  font-size: var(--font-small);
+  color: var(--muted);
+}
+.headless-path,
+.headless-body pre {
+  user-select: text;
+}
+.headless-row,
+.headless-revoke {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--line);
+}
+.headless-row > :first-child {
+  margin-right: auto;
+}
+.headless-body .mcp-config-preview {
+  color: var(--ink);
+  background: var(--sunk);
+  font: var(--font-small) / 1.6 var(--mono);
+}
+.headless-access .ui-dialog-actions .ui-button {
+  height: auto;
+  max-width: 100%;
+  white-space: normal;
+}

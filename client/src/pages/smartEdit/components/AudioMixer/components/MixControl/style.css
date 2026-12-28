@@ -1,0 +1,97 @@
+.mix-control {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.mix-control-label {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 54px 2em;
+  align-items: center;
+  gap: var(--space-1);
+  font-size: var(--font-small);
+  color: var(--hint);
+}
+.mix-control-label > span:last-child {
+  color: var(--muted);
+  font-size: var(--font-caption);
+}
+.mix-control-label .ui-input[type='number'] {
+  appearance: textfield;
+  height: 24px;
+  border-radius: var(--space-1);
+  padding: 0 var(--space-1);
+  font: 500 var(--font-small) / 1 var(--mono);
+  text-align: right;
+  background: var(--paper);
+}
+.mix-control-label .ui-input::-webkit-inner-spin-button,
+.mix-control-label .ui-input::-webkit-outer-spin-button {
+  appearance: none;
+}
+.mix-control-error {
+  color: var(--err);
+  font-size: var(--font-caption);
+}
+.mix-control-rail {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+.mix-control-rail .ui-range[type='range'] {
+  appearance: none;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+  height: 18px;
+  border: 0;
+  background: linear-gradient(var(--line2) 0 0) center / 100% 3px no-repeat;
+  touch-action: none;
+  cursor: ew-resize;
+}
+.mix-control-rail .ui-range::-webkit-slider-thumb {
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  border: 2px solid var(--paper);
+  border-radius: 50%;
+  background: var(--primary);
+  box-shadow: 0 0 0 1px var(--line2);
+}
+.mix-control[data-vertical] {
+  flex: 1;
+  flex-direction: column-reverse;
+  gap: var(--space-1);
+}
+.mix-control[data-vertical] .mix-control-rail {
+  justify-content: space-around;
+  align-items: stretch;
+  height: clamp(116px, 38cqh, 214px);
+  flex: 1 0 auto;
+  gap: var(--space-1);
+}
+.mix-control[data-vertical] .ui-range[type='range'] {
+  writing-mode: vertical-lr;
+  direction: rtl;
+  cursor: ns-resize;
+  width: 32px;
+  height: 100%;
+  background:
+    linear-gradient(var(--muted) 0 0) center 16.67% / 100% 1px no-repeat,
+    linear-gradient(var(--line2) 0 0) center / 4px 100% no-repeat;
+}
+.mix-control[data-vertical] .ui-range::-webkit-slider-thumb {
+  width: 28px;
+  border-radius: 3px;
+  border: 1px solid var(--primary-strong);
+  background:
+    linear-gradient(var(--on-primary) 0 0) center / 100% 2px no-repeat,
+    var(--primary);
+}
+.mix-control-rail .ui-range[type='range']:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.mix-control-rail .ui-range:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
+}

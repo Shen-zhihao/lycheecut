@@ -1,0 +1,364 @@
+<!doctype html>
+<html lang="zh-CN" data-palette="sunrise">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LycheeCut（荔剪） · 白色主题改色提案 · Sunrise</title>
+<style>
+  /* ---------- 页面自身（不随主题变化） ---------- */
+  :root {
+    --page-bg:#F4EFEB; --page-paper:#FFFDFC; --page-ink:#241D1A; --page-muted:#7A6B64;
+    --page-line:#E7DCD5; --page-mono:"SF Mono",ui-monospace,"Cascadia Mono",Consolas,monospace;
+    --font:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",system-ui,sans-serif;
+  }
+  * { box-sizing:border-box; }
+  html,body { margin:0; }
+  body { background:var(--page-bg); color:var(--page-ink); font:14px/1.65 var(--font); -webkit-font-smoothing:antialiased; }
+  .wrap { max-width:1120px; margin:0 auto; padding:48px 28px 96px; }
+  h1,h2,h3,p { margin:0; }
+  .eyebrow { font:11px/1 var(--page-mono); letter-spacing:.14em; text-transform:uppercase; color:var(--page-muted); }
+  .page-head { display:flex; align-items:flex-end; justify-content:space-between; gap:24px; flex-wrap:wrap; margin-bottom:34px; }
+  .page-head h1 { font-size:30px; font-weight:700; letter-spacing:-.01em; margin-top:10px; }
+  .page-head p { color:var(--page-muted); font-size:13px; margin-top:6px; max-width:56ch; }
+  .seg { display:inline-flex; background:#E9E1DB; border-radius:12px; padding:3px; gap:2px; }
+  .seg button { appearance:none; border:0; background:transparent; font:600 12px/1 var(--font); color:#6B5B53; padding:9px 14px; border-radius:9px; cursor:pointer; }
+  .seg button.on { background:var(--page-paper); color:var(--page-ink); box-shadow:0 1px 3px rgb(40 20 10 / .12); }
+
+  section { margin-top:44px; }
+  .sec-head { display:flex; align-items:baseline; justify-content:space-between; gap:16px; flex-wrap:wrap; margin-bottom:16px; }
+  .sec-head h2 { font-size:15px; font-weight:700; }
+  .sec-head span { font-size:12px; color:var(--page-muted); }
+
+  /* ---------- 原图色带 ---------- */
+  .gradient { height:104px; border-radius:16px; background:linear-gradient(90deg,#FFE2CE 0%,#FDD2C7 33%,#FCA3A4 67%,#E78DA5 100%); box-shadow:0 1px 0 rgb(255 255 255 / .5) inset, 0 10px 30px -18px rgb(150 70 80 / .5); }
+  .stops { display:grid; grid-template-columns:repeat(4,1fr); margin-top:12px; gap:10px; }
+  .stop b { display:block; font:600 12px/1 var(--page-mono); letter-spacing:.02em; }
+  .stop small { display:block; color:var(--page-muted); font:11px/1.5 var(--page-mono); margin-top:4px; }
+  .stop .pct { font:11px/1 var(--page-mono); color:var(--page-muted); margin-top:6px; }
+
+  /* ---------- Token 表格 ---------- */
+  table { width:100%; border-collapse:collapse; background:var(--page-paper); border-radius:14px; overflow:hidden; box-shadow:0 1px 2px rgb(40 20 10 / .05); }
+  th,td { text-align:left; padding:10px 14px; border-bottom:1px solid var(--page-line); font-size:12.5px; vertical-align:middle; }
+  th { font-size:11px; font-weight:600; color:var(--page-muted); letter-spacing:.04em; background:#FBF7F4; }
+  tr:last-child td { border-bottom:0; }
+  td.token { font:600 11.5px/1 var(--page-mono); color:#5C4A42; white-space:nowrap; }
+  .chip { display:inline-block; width:18px; height:18px; border-radius:5px; vertical-align:-4px; margin-right:7px; box-shadow:inset 0 0 0 1px rgb(0 0 0 / .07); }
+  .hexv { font:11.5px/1 var(--page-mono); color:#5C4A42; }
+  .ratio { font:600 11.5px/1 var(--page-mono); }
+  .ok { color:#137343; } .warn { color:#A0661A; }
+
+  /* ---------- 窗口模拟 ---------- */
+  .app { border-radius:16px; overflow:hidden; background:var(--bg); color:var(--ink); box-shadow:0 1px 0 rgb(255 255 255 / .6) inset, 0 24px 60px -30px rgb(60 24 32 / .45), 0 0 0 1px rgb(60 24 32 / .07); font:13px/1.6 var(--font); transition:background-color .25s, color .25s; }
+  .titlebar { height:46px; display:flex; align-items:center; gap:5px; padding:0 12px; background:var(--titlebar); box-shadow:inset 0 -1px var(--line); transition:background-color .25s; }
+  .tl-dots { display:flex; gap:6px; margin-right:10px; }
+  .tl-dots i { width:10px; height:10px; border-radius:50%; background:var(--line2); opacity:.7; }
+  .tool { width:32px; height:32px; border:0; border-radius:8px; background:transparent; color:var(--muted); display:grid; place-items:center; cursor:pointer; }
+  .tool:hover { background:var(--soft); color:var(--ink); }
+  .tabs { display:flex; gap:3px; margin-left:2px; }
+  .tab { height:32px; padding:0 12px; border-radius:8px; border:1px solid transparent; background:transparent; color:var(--muted); font:500 12.5px/1 var(--font); cursor:pointer; display:inline-flex; align-items:center; gap:6px; }
+  .tab:hover { background:var(--soft); color:var(--ink); }
+  .tab.selected { background:var(--paper); color:var(--ink); border-color:var(--line); box-shadow:0 1px 2px rgb(0 0 0 / .04); }
+  .titlebar .spacer { flex:1; }
+  .account { height:32px; padding:0 10px; border:0; background:transparent; color:var(--hint); font:500 12.5px/1 var(--font); border-radius:8px; display:inline-flex; align-items:center; gap:7px; cursor:pointer; }
+  .account:hover { background:var(--soft); }
+
+  .workspace { padding:22px 26px 30px; display:flex; flex-direction:column; gap:16px; background:var(--bg); transition:background-color .25s; }
+  .wb-head { display:flex; align-items:center; justify-content:space-between; gap:16px; }
+  .wb-head h3 { font-size:22px; font-weight:700; letter-spacing:-.01em; }
+  .wb-head p { font-size:12px; color:var(--muted); margin-top:3px; }
+  .btn { height:36px; padding:0 14px; border-radius:10px; border:1px solid var(--line2); background:var(--paper); color:var(--ink); font:500 12.5px/1 var(--font); display:inline-flex; align-items:center; gap:7px; cursor:pointer; transition:background-color .12s,border-color .12s; }
+  .btn:hover { background:var(--raise); }
+  .btn.primary { background:var(--primary); border-color:var(--primary); color:var(--on-primary); }
+  .btn.primary:hover { background:var(--primary-strong); border-color:var(--primary-strong); }
+  .btn.sm { height:28px; padding:0 10px; border-radius:8px; font-size:12px; }
+  .btn.ghost { background:transparent; border-color:transparent; color:var(--hint); }
+  .btn.ghost:hover { background:var(--soft); color:var(--ink); }
+
+  .cards { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
+  .feature { text-align:left; border:1px solid var(--line); background:var(--paper); border-radius:16px; padding:16px; min-height:132px; cursor:pointer; display:flex; flex-direction:column; gap:4px; transition:border-color .12s, box-shadow .12s, background-color .25s; }
+  .feature:hover { border-color:var(--primary); box-shadow:0 5px 18px rgb(0 0 0 / .06); }
+  .ficon { width:40px; height:40px; border-radius:12px; background:var(--primary); color:var(--on-primary); display:grid; place-items:center; margin-bottom:8px; }
+  .feature h4 { font-size:15px; font-weight:700; }
+  .feature p { font-size:12px; color:var(--muted); }
+
+  .panel { border:1px solid var(--line); background:var(--paper); border-radius:16px; overflow:hidden; }
+  .panel-head { display:flex; align-items:center; gap:8px; padding:14px 18px; border-bottom:1px solid var(--line); }
+  .panel-head h4 { font-size:13px; font-weight:700; }
+  .count { font:11px/1 var(--page-mono); color:var(--muted); background:var(--soft); border-radius:999px; padding:3px 7px; }
+  .rows { list-style:none; margin:0; padding:0; }
+  .row { display:flex; align-items:center; gap:12px; padding:11px 18px; border-bottom:1px solid var(--line); }
+  .row:last-child { border-bottom:0; }
+  .row:hover { background:var(--raise); }
+  .thumb { width:44px; height:32px; border-radius:8px; background:linear-gradient(135deg,var(--soft),var(--accent-soft)); border:1px solid var(--line); flex:none; display:grid; place-items:center; color:var(--primary); }
+  .meta { min-width:0; flex:1; }
+  .meta strong { display:block; font-weight:600; font-size:12.5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .meta small { display:block; color:var(--muted); font-size:11.5px; }
+  .badge { display:inline-flex; align-items:center; height:20px; padding:0 8px; border-radius:999px; font-size:11px; font-weight:600; white-space:nowrap; }
+  .badge.info { color:#1F49A8; background:#E8EEFD; }
+  .badge.success { color:#137343; background:#E5F5EC; }
+  .badge.warning { color:#8A5300; background:#FFF1DC; }
+  .badge.neutral { color:var(--hint); background:var(--soft); }
+
+  .comp { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+  .comp .cell { border:1px solid var(--line); background:var(--paper); border-radius:16px; padding:16px; }
+  .cell h5 { margin:0 0 10px; font-size:12px; font-weight:600; color:var(--page-muted); letter-spacing:.03em; }
+  .rowline { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+  .field { display:flex; flex-direction:column; gap:6px; }
+  .field label { font-size:11.5px; color:var(--hint); font-weight:500; }
+  .field input { height:34px; border:1px solid var(--line2); border-radius:10px; background:var(--paper); color:var(--ink); padding:0 10px; font:13px/1 var(--font); outline:none; }
+  .field input:focus { border-color:var(--primary); box-shadow:0 0 0 3px var(--accent-soft); }
+  .progress { height:6px; border-radius:999px; background:var(--sunk); overflow:hidden; margin-top:6px; }
+  .progress i { display:block; height:100%; width:46%; border-radius:999px; background:var(--primary); }
+  .progress.accent i { background:var(--progress-accent); }
+  .sub { font-size:11.5px; color:var(--muted); margin-top:6px; }
+  .timeline { display:flex; gap:4px; background:var(--sunk); border-radius:10px; padding:4px; margin-top:8px; }
+  .clip { height:30px; border-radius:6px; display:flex; align-items:center; padding:0 8px; font-size:11.5px; font-weight:500; white-space:nowrap; overflow:hidden; }
+  .clip.video { background:var(--accent-soft); color:var(--primary); }
+  .clip.intro { background:var(--soft); color:var(--hint); }
+  .clip.scene { background:#EFEBFF; color:#5B3FC4; }
+  .clip.global { background:#EAF0F6; color:#41536A; }
+  .clip.selected { box-shadow:inset 0 0 0 1.5px var(--primary); }
+
+  /* ---------- 说明 ---------- */
+  .note { background:var(--page-paper); border-radius:16px; padding:20px 22px; box-shadow:0 1px 2px rgb(40 20 10 / .05); display:grid; gap:10px; }
+  .note p { font-size:13px; color:#4E403A; }
+  .note b { color:var(--page-ink); }
+  .note code { font:11.5px/1 var(--page-mono); background:#F2EBE6; padding:2px 5px; border-radius:4px; }
+  .foot { margin-top:56px; font-size:11.5px; color:var(--page-muted); display:flex; justify-content:space-between; gap:16px; flex-wrap:wrap; }
+
+  @media (max-width:760px) {
+    .comp { grid-template-columns:1fr; }
+    .stops { grid-template-columns:1fr 1fr; }
+    .wb-head { flex-direction:column; align-items:flex-start; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header class="page-head">
+    <div>
+      <div class="eyebrow">LycheeCut · Light Theme Study</div>
+      <h1>白色主题 · 日出配色</h1>
+      <p>从参考图的四个色值出发，映射到 LycheeCut 现有 token 体系：浅桃色负责表面层，玫瑰色负责主色与强调，正文改用带酒红倾向的深墨色。</p>
+    </div>
+    <div class="seg" role="group" aria-label="配色切换">
+      <button data-set-palette="current">暖柿</button>
+      <button data-set-palette="sunrise" class="on">日出</button>
+    </div>
+  </header>
+
+  <section>
+    <div class="sec-head">
+      <h2>参考图取色</h2>
+      <span>色带 0% → 100%，四段等距取样</span>
+    </div>
+    <div class="gradient"></div>
+    <div class="stops">
+      <div class="stop"><b>#FFE2CE</b><small>RGB 255 226 206</small><div class="pct">0% · 晨光</div></div>
+      <div class="stop"><b>#FDD2C7</b><small>RGB 253 210 199</small><div class="pct">33% · 暖雾</div></div>
+      <div class="stop"><b>#FCA3A4</b><small>RGB 252 163 164</small><div class="pct">67% · 霞光</div></div>
+      <div class="stop"><b>#E78DA5</b><small>RGB 232 141 165</small><div class="pct">100% · 玫瑰</div></div>
+    </div>
+  </section>
+
+  <section>
+    <div class="sec-head">
+      <h2>表面层映射</h2>
+      <span>四个原色只能直接承担浅色表面，深一档用于凹陷与边界</span>
+    </div>
+    <table>
+      <thead><tr><th style="width:20%">角色</th><th style="width:18%">Token</th><th style="width:22%">当前</th><th style="width:22%">日出</th><th>来源</th></tr></thead>
+      <tbody>
+        <tr><td>页面底色</td><td class="token">--bg</td><td class="hexv"><span class="chip" style="background:#FFFAF5"></span>#FFFAF5</td><td class="hexv"><span class="chip" style="background:#FFF9F5"></span>#FFF9F5</td><td>纸白，带 4% 桃色</td></tr>
+        <tr><td>卡片纸面</td><td class="token">--paper</td><td class="hexv"><span class="chip" style="background:#FFFDF9"></span>#FFFDF9</td><td class="hexv"><span class="chip" style="background:#FFFDFB"></span>#FFFDFB</td><td>品牌底提亮</td></tr>
+        <tr><td>柔和面</td><td class="token">--soft</td><td class="hexv"><span class="chip" style="background:#F4E4D8"></span>#F4E4D8</td><td class="hexv"><span class="chip" style="background:#FCE7DE"></span>#FCE7DE</td><td>#FFE2CE 提亮 45%</td></tr>
+        <tr><td>浮起面</td><td class="token">--raise</td><td class="hexv"><span class="chip" style="background:#FFF7EF"></span>#FFF7EF</td><td class="hexv"><span class="chip" style="background:#FFF4EE"></span>#FFF4EE</td><td>#FFE2CE 提亮 70%</td></tr>
+        <tr><td>凹陷面</td><td class="token">--sunk</td><td class="hexv"><span class="chip" style="background:#F2E7DD"></span>#F2E7DD</td><td class="hexv"><span class="chip" style="background:#F8DBD0"></span>#F8DBD0</td><td>#FDD2C7 提亮 35%</td></tr>
+        <tr><td>标题栏</td><td class="token">--titlebar</td><td class="hexv"><span class="chip" style="background:#F2E8DF"></span>#F2E8DF</td><td class="hexv"><span class="chip" style="background:#FADFD5"></span>#FADFD5</td><td>#FDD2C7 提亮 50%</td></tr>
+        <tr><td>分隔线</td><td class="token">--line</td><td class="hexv"><span class="chip" style="background:#E8DDD3"></span>#E8DDD3</td><td class="hexv"><span class="chip" style="background:#F3D9CF"></span>#F3D9CF</td><td>#FDD2C7 提亮 25%</td></tr>
+        <tr><td>强分隔</td><td class="token">--line2</td><td class="hexv"><span class="chip" style="background:#D6C5B8"></span>#D6C5B8</td><td class="hexv"><span class="chip" style="background:#E7BFB4"></span>#E7BFB4</td><td>#FCA3A4 去饱和</td></tr>
+        <tr><td>品牌底</td><td class="token">--brand-backdrop</td><td class="hexv"><span class="chip" style="background:#FFEADB"></span>#FFEADB</td><td class="hexv"><span class="chip" style="background:#FFE2CE"></span>#FFE2CE</td><td>原图 0% 精确取色</td></tr>
+        <tr><td>进度高光</td><td class="token">--progress-accent</td><td class="hexv"><span class="chip" style="background:#D57454"></span>#D57454</td><td class="hexv"><span class="chip" style="background:#E78DA5"></span>#E78DA5</td><td>原图 100% 精确取色</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section>
+    <div class="sec-head">
+      <h2>文字与主色</h2>
+      <span>括号内为 WCAG 对比度，正文需 ≥ 4.5:1</span>
+    </div>
+    <table>
+      <thead><tr><th style="width:20%">角色</th><th style="width:18%">Token</th><th style="width:22%">当前</th><th style="width:22%">日出</th><th>说明</th></tr></thead>
+      <tbody>
+        <tr><td>正文</td><td class="token">--ink</td><td class="hexv"><span class="chip" style="background:#26221E"></span>#26221E</td><td class="hexv"><span class="chip" style="background:#241B1F"></span>#241B1F</td><td>带酒红的深墨，16.1:1</td></tr>
+        <tr><td>次级文字</td><td class="token">--hint</td><td class="hexv"><span class="chip" style="background:#4C4039"></span>#4C4039</td><td class="hexv"><span class="chip" style="background:#4A3B40"></span>#4A3B40</td><td>10.1:1</td></tr>
+        <tr><td>弱文字</td><td class="token">--muted</td><td class="hexv"><span class="chip" style="background:#665951"></span>#665951</td><td class="hexv"><span class="chip" style="background:#6B575D"></span>#6B575D</td><td>6.4:1</td></tr>
+        <tr><td>主色</td><td class="token">--primary</td><td class="hexv"><span class="chip" style="background:#B93B16"></span>#B93B16</td><td class="hexv"><span class="chip" style="background:#B23C58"></span>#B23C58</td><td>#E78DA5 同色相压深至 5.4:1</td></tr>
+        <tr><td>主色悬停</td><td class="token">--primary-strong</td><td class="hexv"><span class="chip" style="background:#982D0E"></span>#982D0E</td><td class="hexv"><span class="chip" style="background:#982F49"></span>#982F49</td><td>再压深 8%</td></tr>
+        <tr><td>主色上的文字</td><td class="token">--on-primary</td><td class="hexv"><span class="chip" style="background:#FFFAF5"></span>#FFFAF5</td><td class="hexv"><span class="chip" style="background:#FFF7F4"></span>#FFF7F4</td><td>5.4:1</td></tr>
+        <tr><td>选中底色</td><td class="token">--accent-soft</td><td class="hexv"><span class="chip" style="background:#FCE7DC"></span>#FCE7DC</td><td class="hexv"><span class="chip" style="background:#FEE6E5"></span>#FEE6E5</td><td>#FCA3A4 25% 兑纸白</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section>
+    <div class="sec-head">
+      <h2>放进真实界面</h2>
+      <span id="paletteName">正在显示：日出</span>
+    </div>
+
+    <div class="app">
+      <div class="titlebar">
+        <div class="tl-dots"><i></i><i></i><i></i></div>
+        <button class="tool" aria-label="菜单">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M3 5h10M3 8h10M3 11h10"/></svg>
+        </button>
+        <nav class="tabs">
+          <button class="tab selected">
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M2.5 7 8 2.5 13.5 7v6a.5.5 0 0 1-.5.5H3a.5.5 0 0 1-.5-.5z"/></svg>
+            首页
+          </button>
+          <button class="tab">灵感</button>
+          <button class="tab">素材库</button>
+          <button class="tab">角色</button>
+        </nav>
+        <div class="spacer"></div>
+        <button class="account">
+          <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="8" cy="5.5" r="2.6"/><path d="M3 13.5c.7-2.4 2.6-3.7 5-3.7s4.3 1.3 5 3.7" stroke-linecap="round"/></svg>
+          未登录
+        </button>
+      </div>
+
+      <div class="workspace">
+        <div class="wb-head">
+          <div>
+            <h3>创作工作台</h3>
+            <p>从文案、素材到成片，一条流水线完成口播视频。</p>
+          </div>
+          <button class="btn ghost">
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M6 2.5H3.5a1 1 0 0 0-1 1v9a1 1 0 0 0 1 1h9a1 1 0 0 0 1-1V10"/><path d="M9 2.5h4.5V7M13 3 7.5 8.5" stroke-linecap="round"/></svg>
+            获取分享作品
+          </button>
+        </div>
+
+        <div class="cards">
+          <button class="feature">
+            <span class="ficon">
+              <svg width="19" height="19" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><rect x="7.4" y="2.2" width="5.2" height="9" rx="2.6"/><path d="M4.4 9.2a5.6 5.6 0 0 0 11.2 0M10 14.8v3M7.4 17.8h5.2"/></svg>
+            </span>
+            <h4>口播创作</h4>
+            <p>从文案与形象素材制作口播视频</p>
+          </button>
+          <button class="feature">
+            <span class="ficon">
+              <svg width="19" height="19" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="5.4" cy="5.4" r="2.2"/><circle cx="5.4" cy="14.6" r="2.2"/><path d="M7.2 6.9 16 15M7.2 13.1 16 5"/></svg>
+            </span>
+            <h4>智能剪辑</h4>
+            <p>模板包装与多轨编辑</p>
+          </button>
+        </div>
+
+        <section class="panel">
+          <header class="panel-head"><h4>最近项目</h4><span class="count">3</span></header>
+          <ul class="rows">
+            <li class="row">
+              <div class="thumb"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><rect x="2.5" y="4" width="15" height="12" rx="2"/><path d="m8 8 4 2-4 2z" fill="currentColor" stroke="none"/></svg></div>
+              <div class="meta"><strong>产品介绍口播 · 早间版</strong><small>草稿 · 3 段 · 昨天 18:24</small></div>
+              <span class="badge info">生成中</span>
+              <button class="btn sm">继续</button>
+            </li>
+            <li class="row">
+              <div class="thumb"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><rect x="2.5" y="4" width="15" height="12" rx="2"/><path d="m8 8 4 2-4 2z" fill="currentColor" stroke="none"/></svg></div>
+              <div class="meta"><strong>品牌周报 · 第 49 期</strong><small>已出片 · 6 段 · 12 月 2 日</small></div>
+              <span class="badge success">已出片</span>
+              <button class="btn sm">打开</button>
+            </li>
+            <li class="row">
+              <div class="thumb"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><rect x="2.5" y="4" width="15" height="12" rx="2"/><path d="m8 8 4 2-4 2z" fill="currentColor" stroke="none"/></svg></div>
+              <div class="meta"><strong>课程切片 · 第三章</strong><small>待核对 · 4 段 · 12 月 1 日</small></div>
+              <span class="badge warning">待核对</span>
+              <button class="btn sm">继续</button>
+            </li>
+          </ul>
+        </section>
+
+        <div class="comp">
+          <div class="cell">
+            <h5>按钮与输入</h5>
+            <div class="rowline">
+              <button class="btn primary">开始创作</button>
+              <button class="btn">次要操作</button>
+              <button class="btn" disabled style="opacity:.45">不可用</button>
+            </div>
+            <div class="field" style="margin-top:12px">
+              <label>项目名称</label>
+              <input value="产品介绍口播 · 早间版">
+            </div>
+            <div class="sub">聚焦时边框转为主色，阴影用 25% 霞光。</div>
+          </div>
+          <div class="cell">
+            <h5>进度与时间线</h5>
+            <div class="sub" style="margin-top:0">合成进度 · 46%</div>
+            <div class="progress"><i></i></div>
+            <div class="sub">音频分析</div>
+            <div class="progress accent"><i style="width:72%"></i></div>
+            <div class="timeline">
+              <div class="clip intro">片头</div>
+              <div class="clip video selected">口播 1</div>
+              <div class="clip scene">场景 A</div>
+              <div class="clip global">BGM</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="sec-head"><h2>为什么不能直接用 #E78DA5 当主色</h2><span>对比度实测</span></div>
+    <div class="note">
+      <p><b>原色只能当装饰。</b> <code>#E78DA5</code> 配白字只有 <b>2.27:1</b>，主按钮会看不清；配深字有 7.02:1，可以，但那会变成「粉底黑字」的另一种风格，和现在的主按钮习惯不一致。</p>
+      <p><b>压深一档即可复用。</b> 沿同一色相（约 346°）压深到 <code>#B23C58</code>，白字 5.40:1、作为文字放在底色上 5.47:1，和现在橙色主色 <code>#B93B16</code> 的 5.47:1 完全持平——换色不换可用性。</p>
+      <p><b>浅色面负责「日出」。</b> 视觉上的晨光感靠 <code>--soft / --sunk / --titlebar / --brand-backdrop</code> 四层浅桃承接，主色只在小面积出现，界面不会糖水化。</p>
+    </div>
+  </section>
+
+  <footer class="foot">
+    <span>LycheeCut · client/src/styles/tokens.css · 浅色主题</span>
+    <span>色值取自参考图 #FFE2CE → #E78DA5</span>
+  </footer>
+</div>
+
+<script>
+  const root = document.documentElement;
+  const label = document.getElementById('paletteName');
+  document.querySelectorAll('[data-set-palette]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      root.dataset.palette = btn.dataset.setPalette;
+      document.querySelectorAll('[data-set-palette]').forEach(b => b.classList.toggle('on', b === btn));
+      label.textContent = '正在显示：' + (btn.dataset.setPalette === 'sunrise' ? '日出' : '暖柿');
+    });
+  });
+</script>
+
+<style>
+  /* ---------- 两套主题变量 ---------- */
+  html[data-palette="current"] {
+    --bg:#FFFAF5; --paper:#FFFDF9; --soft:#F4E4D8; --raise:#FFF7EF; --sunk:#F2E7DD;
+    --titlebar:#F2E8DF; --line:#E8DDD3; --line2:#D6C5B8;
+    --ink:#26221E; --hint:#4C4039; --muted:#665951;
+    --primary:#B93B16; --primary-strong:#982D0E; --on-primary:#FFFAF5; --accent-soft:#FCE7DC;
+    --brand-backdrop:#FFEADB; --progress-accent:#D57454;
+  }
+  html[data-palette="sunrise"] {
+    --bg:#FFF9F5; --paper:#FFFDFB; --soft:#FCE7DE; --raise:#FFF4EE; --sunk:#F8DBD0;
+    --titlebar:#FADFD5; --line:#F3D9CF; --line2:#E7BFB4;
+    --ink:#241B1F; --hint:#4A3B40; --muted:#6B575D;
+    --primary:#B23C58; --primary-strong:#982F49; --on-primary:#FFF7F4; --accent-soft:#FEE6E5;
+    --brand-backdrop:#FFE2CE; --progress-accent:#E78DA5;
+  }
+</style>
+</body>
+</html>

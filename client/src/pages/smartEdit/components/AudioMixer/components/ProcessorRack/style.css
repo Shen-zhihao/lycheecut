@@ -1,0 +1,58 @@
+.mix-rack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-input);
+  background: var(--paper);
+}
+.mix-rack-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+.mix-rack-heading > div {
+  min-width: 0;
+}
+.mix-rack-heading strong {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--font-body);
+  color: var(--ink);
+}
+.mix-rack-heading span,
+.mix-rack p {
+  font-size: var(--font-caption);
+  color: var(--muted);
+}
+.mix-rack .mix-processor {
+  display: grid;
+  gap: var(--space-1);
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--line);
+}
+.mix-rack label.ui-switch.ui-switch {
+  position: relative;
+  flex-direction: row-reverse;
+  justify-content: space-between;
+  font-size: var(--font-small);
+}
+.mix-rack .ui-switch input {
+  right: 0;
+  z-index: 1;
+  width: 36px;
+  height: 20px;
+  margin: 0;
+  clip: auto;
+  opacity: 0;
+  cursor: pointer;
+}
+.mix-rack .ui-switch-track {
+  transform: scale(0.88);
+  transform-origin: center right;
+}

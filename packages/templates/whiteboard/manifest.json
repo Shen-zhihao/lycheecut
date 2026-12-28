@@ -1,0 +1,109 @@
+{
+  "id": "whiteboard",
+  "version": "0.1.0",
+  "name": "手绘白板讲解",
+  "description": "一支笔在横线纸上逐笔画出图形、写出要点，镜头跟随笔尖，结尾拉远看全貌。",
+  "entry": "template.js",
+  "styles": [
+    "template.css"
+  ],
+  "canvas": {
+    "width": 1080,
+    "height": 1920,
+    "fps": 30
+  },
+  "duration": {
+    "mode": "template",
+    "default_sec": 27,
+    "max_sec": 180
+  },
+  "slots": [
+    {
+      "id": "bgm",
+      "kind": "audio",
+      "label": "背景音乐",
+      "optional": true
+    }
+  ],
+  "audio": {
+    "source": "bgm"
+  },
+  "safe_area": {
+    "top": 150,
+    "bottom": 320,
+    "right": 60
+  },
+  "params": [
+    {
+      "key": "title",
+      "group": "内容",
+      "type": "text",
+      "label": "标题",
+      "default": ""
+    },
+    {
+      "key": "steps",
+      "group": "内容",
+      "type": "textarea",
+      "rows": 14,
+      "label": "步骤（JSON 数组）",
+      "hint": "每项：text、icon、note、mark（ring/highlight）、fill、color。icon 取自 icons.js。",
+      "default": "[]",
+      "editor_schema": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "text": {
+              "type": "string"
+            },
+            "icon": {
+              "type": "string"
+            },
+            "note": {
+              "type": "string"
+            },
+            "mark": {
+              "type": "string"
+            },
+            "fill": {
+              "type": "boolean",
+              "default": true
+            },
+            "color": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    {
+      "key": "color_paper",
+      "group": "样式",
+      "type": "color",
+      "label": "纸色",
+      "default": "#FBF7EC"
+    },
+    {
+      "key": "color_pen",
+      "group": "样式",
+      "type": "color",
+      "label": "笔色",
+      "default": "#3A3A3A"
+    },
+    {
+      "key": "color_accent",
+      "group": "样式",
+      "type": "color",
+      "label": "红笔色",
+      "default": "#D9534F"
+    },
+    {
+      "key": "color_marker",
+      "group": "样式",
+      "type": "color",
+      "label": "荧光笔色",
+      "default": "#FFE27A"
+    }
+  ]
+}

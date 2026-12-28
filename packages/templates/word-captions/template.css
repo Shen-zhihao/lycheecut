@@ -1,0 +1,9 @@
+@font-face { font-family: 'Archivo'; src: url('../_shared/fonts/Archivo-Variable.ttf') format('truetype'); font-weight: 100 900; font-stretch: 62% 125%; }
+@font-face { font-family: 'Noto Sans SC'; src: url('../_shared/fonts/NotoSansSC-Variable.ttf') format('truetype'); font-weight: 100 900; }
+.wc { position: absolute; inset: 0; overflow: hidden; background: #000; font-family: 'Archivo', 'Noto Sans SC', sans-serif; font-synthesis: none; }
+.wc-video { position: absolute; inset: 0; }
+.wc-group { position: absolute; left: 50%; display: inline-block; white-space: nowrap; font-weight: 900; line-height: 1.12; letter-spacing: .01em; transform: translate(-50%, -50%); text-align: center; }
+.wc-word { display: inline-block; -webkit-text-stroke: 10px #000; paint-order: stroke fill; text-shadow: 0 6px 0 rgba(0, 0, 0, .55); margin: 0 .13em; }
+.wc-card { position: absolute; left: 0; top: 1190px; width: 860px; background: #fff; color: #111; padding: 18px 34px 26px 40px; border-radius: 0 16px 16px 0; font-family: 'Archivo', 'Noto Sans SC', sans-serif; }
+.wc-card small { display: block; font-size: 30px; font-weight: 600; color: #2F6FDB; }
+.wc-card b { display: block; font-size: 48px; font-weight: 800; line-height: 1.22; margin-top: 2px; }

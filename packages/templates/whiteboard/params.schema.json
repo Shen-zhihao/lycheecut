@@ -1,0 +1,52 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "title": {
+      "type": "string"
+    },
+    "steps": {
+      "type": "string",
+      "contentMediaType": "application/json",
+      "contentSchema": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "text": {
+              "type": "string"
+            },
+            "icon": {
+              "type": "string"
+            },
+            "note": {
+              "type": "string"
+            },
+            "mark": {
+              "type": "string"
+            },
+            "fill": {
+              "type": "boolean",
+              "default": true
+            },
+            "color": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "color_paper": {
+      "type": "string"
+    },
+    "color_pen": {
+      "type": "string"
+    },
+    "color_accent": {
+      "type": "string"
+    },
+    "color_marker": {
+      "type": "string"
+    }
+  }
+}

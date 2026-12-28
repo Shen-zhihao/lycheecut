@@ -1,0 +1,69 @@
+.camera-tone {
+  display: grid;
+  justify-items: center;
+  min-width: 0;
+  gap: 4px;
+}
+.camera-wheel {
+  position: relative;
+  width: min(86%, 74px);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: conic-gradient(
+    from 90deg,
+    hsl(0 74% 60%),
+    hsl(60 66% 57%),
+    hsl(120 46% 55%),
+    hsl(180 62% 52%),
+    hsl(240 87% 68%),
+    hsl(300 72% 63%),
+    hsl(360 74% 60%)
+  );
+  cursor: crosshair;
+  user-select: none;
+  touch-action: none;
+}
+.camera-wheel::before {
+  content: '';
+  position: absolute;
+  inset: 2px;
+  border-radius: inherit;
+  background:
+    linear-gradient(var(--line) 0 0) center / 1px 100% no-repeat,
+    linear-gradient(var(--line) 0 0) center / 100% 1px no-repeat,
+    var(--paper);
+}
+.camera-wheel[aria-disabled='true'] {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+.camera-wheel-point {
+  position: absolute;
+  width: 8px;
+  height: 8px;
+  border: 1px solid var(--ink);
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  background: var(--ink);
+  outline: 1px solid var(--paper);
+  pointer-events: none;
+}
+.camera-wheel:is([data-dragging], :focus-visible) .camera-wheel-point {
+  width: 10px;
+  height: 10px;
+}
+.camera-tone .camera-tone-label {
+  display: inline-flex;
+  gap: 3px;
+  min-height: 21px;
+  padding: 0;
+  color: var(--muted);
+  font-size: var(--font-caption);
+}
+.camera-tone .camera-tone-label:disabled {
+  opacity: 1;
+  cursor: default;
+}
+.camera-tone .camera-tone-label:hover:enabled {
+  color: var(--ink);
+}

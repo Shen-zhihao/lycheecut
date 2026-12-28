@@ -1,0 +1,67 @@
+.recent-list-panel {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-height: 190px;
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-panel);
+  background: var(--paper);
+}
+
+.recent-list-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  flex: none;
+  padding: var(--space-3) var(--space-4);
+  border-bottom: 1px solid var(--line);
+}
+
+.recent-list-viewport {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+
+.recent-list-viewport:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: -2px;
+}
+
+.recent-list-viewport > .notice {
+  margin: var(--space-3) var(--space-4);
+}
+
+.recent-list-items {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.recent-list-empty {
+  display: grid;
+  place-items: center;
+  min-height: 120px;
+  padding: var(--space-6) var(--space-4);
+  color: var(--muted);
+  font-size: var(--font-small);
+  text-align: center;
+}
+
+.recent-list-footer {
+  flex: none;
+  padding: var(--space-2) var(--space-4);
+  border-top: 1px solid var(--line);
+}
+
+.recent-list-footer > .pagination {
+  margin: 0;
+  padding: 0;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}

@@ -1,0 +1,27 @@
+.workbench-layout.page {
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  gap: var(--space-section);
+  overflow: auto;
+}
+
+.workbench-heading {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3) var(--space-section);
+}
+
+.workbench-heading h1 {
+  overflow-wrap: anywhere;
+}
+
+.workbench-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}

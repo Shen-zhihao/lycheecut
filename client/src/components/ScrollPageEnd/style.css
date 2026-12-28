@@ -1,0 +1,18 @@
+.scroll-page-end {
+  min-height: 1px;
+}
+
+.scroll-page-status {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-4);
+  color: var(--muted);
+  font-size: var(--font-small);
+}
+
+.scroll-page-status [role='alert'] {
+  color: var(--err);
+  overflow-wrap: anywhere;
+}

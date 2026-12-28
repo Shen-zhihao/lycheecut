@@ -1,0 +1,92 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "topic": {
+      "type": "string"
+    },
+    "materials": {
+      "type": "string"
+    },
+    "scenes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "start": {
+            "type": "number",
+            "default": 2.4
+          },
+          "end": {
+            "type": "number",
+            "default": 8.6
+          },
+          "type": {
+            "type": "string",
+            "default": "headline"
+          },
+          "source": {
+            "type": "string"
+          },
+          "tag": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "media": {
+            "type": "string"
+          },
+          "focus": {
+            "type": "object",
+            "properties": {
+              "x": {
+                "type": "number",
+                "default": 8
+              },
+              "y": {
+                "type": "number",
+                "default": 30
+              },
+              "w": {
+                "type": "number",
+                "default": 70
+              },
+              "h": {
+                "type": "number",
+                "default": 22
+              }
+            }
+          }
+        }
+      }
+    },
+    "subtitles_enabled": {
+      "type": "boolean"
+    },
+    "cues": {
+      "type": "string"
+    },
+    "intro_sec": {
+      "type": "number"
+    },
+    "pip_side": {
+      "type": "string"
+    },
+    "focus_x": {
+      "type": "number"
+    },
+    "focus_y": {
+      "type": "number"
+    },
+    "color_accent": {
+      "type": "string"
+    },
+    "color_ink": {
+      "type": "string"
+    },
+    "color_paper": {
+      "type": "string"
+    }
+  }
+}

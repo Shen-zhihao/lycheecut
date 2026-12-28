@@ -1,0 +1,4 @@
+/* SVG 内容更新时，悬浮事件仍指向稳定的按钮。 */
+.ui-help-trigger > svg {
+  pointer-events: none;
+}

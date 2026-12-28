@@ -1,0 +1,631 @@
+// 使用合成参数和回执验证独立无界面契约，不启动服务或访问真实工程。
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import Ajv from 'ajv';
+import addFormats from 'ajv-formats';
+import catalog from '../../contracts/mcp/headless/v1/tools.json' with { type: 'json' };
+import examples from '../../contracts/mcp/headless/v1/examples.json' with { type: 'json' };
+import desktop from '../../contracts/mcp/v1/tools.json' with { type: 'json' };
+import desktopExamples from '../../contracts/mcp/v1/examples.json' with { type: 'json' };
+
+const validator = new Ajv({ strict: true });
+addFormats(validator);
+
+const tools = new Map(catalog.map((tool) => [tool.name, tool]));
+const inputFor = (name) => validator.compile(tools.get(name).inputSchema);
+const outputFor = (name) => validator.compile(tools.get(name).outputSchema);
+const snapshotId = examples.read_timeline.arguments.snapshotId;
+const clipId = snapshotId + '-0';
+const operationId = examples.create_project.arguments.operationId;
+const jobId = examples.get_job.arguments.jobId;
+const candidateId = examples.review_edit.arguments.candidateId;
+const queries = ['get_job', 'get_operation', 'list_jobs'];
+
+function checkJob(row, expected) {
+  for (const name of [row.name, ...queries]) {
+    const payload = name === 'list_jobs' ? { items: [row], nextOffset: null } : row;
+    const validate = outputFor(name);
+    assert.equal(
+      validate(payload),
+      expected,
+      name + ' 未正确校验 ' + row.name + ' 的 ' + row.status + ' 回执'
+    );
+  }
+}
+
+test('无界面工程工具单独声明写权限，原模式不提供工程列表', () => {
+  const writes = [
+    'inspect_source',
+    'preview_montage',
+    'review_montage',
+    'create_project',
+    'open_project',
+    'duplicate_project',
+    'save_draft_copy',
+    'request_save_project',
+    'request_import_media',
+    'cancel_job',
+    'transcribe_media',
+    'auto_edit',
+    'preview_edits',
+    'preview_caption_style',
+    'preview_transcript_edits',
+    'preview_timeline',
+    'render_preview',
+    'request_export',
+    'verify_export',
+    'request_apply_edits',
+    'open_in_desktop',
+    'preview_splits',
+    'request_local_media_import',
+    'request_project_action',
+  ];
+  assert.equal(catalog.length, 52);
+  assert.equal(tools.size, catalog.length);
+  assert.deepEqual(Object.keys(examples).sort(), [...tools.keys()].sort());
+  assert.equal(
+    desktop.some((tool) => tool.name === 'list_projects'),
+    false
+  );
+  assert.equal(desktop.length, 37);
+  for (const { name } of desktop) assert.ok(tools.has(name), name);
+  for (const tool of catalog) {
+    assert.equal(tool.annotations.readOnlyHint, !writes.includes(tool.name));
+    for (const key of ['readOnlyHint', 'destructiveHint', 'idempotentHint', 'openWorldHint'])
+      assert.equal(typeof tool.annotations[key], 'boolean', tool.name + '.' + key);
+    assert.equal(tool.annotations.idempotentHint, tool.name !== 'cancel_job');
+    assert.equal(
+      tool.annotations.destructiveHint,
+      ['request_apply_edits', 'request_save_project'].includes(tool.name)
+    );
+    assert.equal(tool.inputSchema.additionalProperties, false);
+    assert.ok(tool.description);
+    const input = validator.compile(tool.inputSchema);
+    const output = validator.compile(tool.outputSchema);
+    const sample = examples[tool.name];
+    assert.ok(input(sample.arguments), tool.name + ' ' + validator.errorsText(input.errors));
+    assert.ok(output(sample.result), tool.name + ' ' + validator.errorsText(output.errors));
+    assert.equal(input({ ...sample.arguments, owner: 'other' }), false, tool.name);
+    assert.ok(sample.rejected.length, tool.name);
+    for (const invalid of sample.rejected) assert.equal(input(invalid), false, tool.name);
+    assert.equal(output({ ...sample.result, path: '/private' }), false, tool.name);
+  }
+});
+
+test('跨集候选与取证回执在直返、查询和分页查询中执行同一校验', () => {
+  for (const task of ['inspect_source', 'preview_montage', 'review_montage']) {
+    const sample = examples[task].result;
+    const invalid = { ...sample };
+    delete invalid[task === 'preview_montage' ? 'candidateId' : 'reportId'];
+    for (const name of [task, 'get_operation', 'get_job', 'list_jobs']) {
+      const validate = validator.compile(catalog.find((tool) => tool.name === name).outputSchema);
+      const wrap = (row) => (name === 'list_jobs' ? { items: [row], nextOffset: null } : row);
+      assert.ok(validate(wrap(sample)), name);
+      assert.equal(validate(wrap(invalid)), false);
+    }
+  }
+});
+
+test('桌面交接只接收本次引用和修订，成功回执可按原操作号核对', () => {
+  const tool = catalog.find((item) => item.name === 'open_in_desktop');
+  const input = validator.compile(tool.inputSchema);
+  const receipt = validator.compile(
+    catalog.find((item) => item.name === 'get_project_operation').outputSchema
+  );
+  const sample = examples.open_in_desktop;
+  assert.ok(receipt(sample.result));
+  assert.equal(input({ ...sample.arguments, filePath: '/private' }), false);
+  assert.equal(input({ ...sample.arguments, expectedRevision: undefined }), false);
+  assert.equal(receipt({ ...sample.result, snapshotId: sample.arguments.projectId }), false);
+  assert.equal(
+    desktop.some((item) => item.name === tool.name),
+    false
+  );
+});
+
+test('直接结果和查询回执都必须有完整的导出核验证据', () => {
+  const evidence = {
+    ...examples.verify_export.result,
+    status: 'succeeded',
+    outputId: examples.verify_export.arguments.outputId,
+    frames: 60,
+    audioSamples: 96000,
+    subtitles: true,
+    fullDecode: true,
+  };
+  for (const name of ['verify_export', 'get_operation', 'get_job', 'list_jobs']) {
+    const validate = validator.compile(catalog.find((tool) => tool.name === name).outputSchema);
+    const payload = (value) => (name === 'list_jobs' ? { items: [value], nextOffset: null } : value);
+    assert.ok(validate(payload(evidence)), name);
+    for (const field of ['frames', 'audioSamples', 'outputId', 'subtitles', 'fullDecode']) {
+      const incomplete = { ...evidence };
+      delete incomplete[field];
+      assert.equal(validate(payload(incomplete)), false);
+    }
+    assert.equal(validate(payload({ ...evidence, fullDecode: false })), false);
+  }
+});
+
+test('无界面列表拒绝路径、正文、越界分页与无效引用', () => {
+  const tool = catalog.find((item) => item.name === 'list_projects');
+  const output = validator.compile(tool.outputSchema);
+  const { result } = examples.list_projects;
+  for (const field of [{ path: '/private' }, { transcript: '文字' }, { projectId: 'bad' }]) {
+    assert.equal(output({ ...result, items: [{ ...result.items[0], ...field }] }), false);
+  }
+  assert.equal(output({ ...result, items: Array(21).fill(result.items[0]) }), false);
+});
+
+test('目录查询仅按需提供两个授权目录，拒绝多余字段及非绝对路径', () => {
+  const tool = catalog.find((item) => item.name === 'get_capabilities');
+  const input = validator.compile(tool.inputSchema);
+  const output = validator.compile(tool.outputSchema);
+  assert.ok(input({}));
+  assert.ok(input({ includeDirectories: true }));
+  assert.ok(!input({ includeDirectories: 1 }));
+  assert.ok(!input({ includeDirectories: true, path: '/tmp' }));
+  const base = { contractVersion: 'headless/v1', actions: ['list_projects'] };
+  const source = { status: 'available', path: '/素材/短剧' };
+  const check = (item) =>
+    output({ ...base, directories: { source: item, output: { status: 'not_granted' } } });
+  assert.ok(output(base));
+  assert.ok(check(source));
+  assert.ok(check({ status: 'unavailable' }));
+  assert.ok(check({ status: 'legacy' }));
+  assert.ok(!check({ ...source, path: 'relative' }));
+  assert.ok(!check({ ...source, status: 'legacy' }));
+  assert.ok(!check({ ...source, owner: 'alice' }));
+});
+
+test('同一连接更新授权后可提示会话重置，拒绝时可区分授权与账号原因', () => {
+  const tool = catalog.find((item) => item.name === 'get_connection_status');
+  const output = validator.compile(tool.outputSchema);
+  assert.ok(output({ status: 'approved' }));
+  assert.ok(output({ status: 'approved', sessionReset: true }));
+  for (const reason of [
+    'grant_missing',
+    'grant_invalid',
+    'grant_storage_unavailable',
+    'login_storage_unavailable',
+    'runtime_unavailable',
+    'account_changed',
+    'workspace_changed',
+    'session_scope_changed',
+    'grant_changed',
+  ]) {
+    assert.ok(output({ status: 'unavailable', reason }));
+  }
+  assert.equal(output({ status: 'approved', sessionReset: 'yes' }), false);
+});
+
+test('能力清单覆盖全部工具且不接受桌面动作对象或重复名称', () => {
+  const schema = tools.get('get_capabilities').outputSchema;
+  const validate = outputFor('get_capabilities');
+  const actions = [...tools.keys()];
+  assert.deepEqual([...schema.properties.actions.items.enum].sort(), actions.toSorted());
+  const response = { contractVersion: 'headless/v1', actions };
+  assert.ok(validate(response));
+  for (const invalid of [
+    ['read_timeline', 'read_timeline'],
+    ['unknown'],
+    [{ name: 'open_project', version: 1 }],
+  ])
+    assert.equal(validate({ ...response, actions: invalid }), false);
+});
+
+test('只读工具沿用桌面版有效结果，保留正文与媒体处理的不同授权边界', () => {
+  for (const name of [
+    'read_word_timings',
+    'find_transcript',
+    'review_video',
+    'detect_scene_cuts',
+    'inspect_caption_settings',
+    'get_candidate_summary',
+  ]) {
+    const source = desktop.find((tool) => tool.name === name);
+    assert.deepEqual(tools.get(name).outputSchema, source.outputSchema);
+    assert.ok(inputFor(name)(desktopExamples.inputs[name]));
+    const validate = outputFor(name);
+    for (const row of desktopExamples.outputs[name]) assert.ok(validate(row), name);
+    const row = examples[name].result;
+    if (row.items) assert.equal(validate({ ...row, items: [{ ...row.items[0], path: '/private' }] }), false);
+  }
+  const settings = examples.inspect_caption_settings.result;
+  assert.equal(outputFor('inspect_caption_settings')({ ...settings, text: '正文' }), false);
+  assert.equal(
+    outputFor('inspect_caption_settings')({ ...settings, style: { ...settings.style, text: '正文' } }),
+    false
+  );
+  const match = examples.find_transcript.result;
+  assert.equal(
+    outputFor('find_transcript')({ ...match, items: [{ ...match.items[0], text: '正文' }] }),
+    false
+  );
+  const summary = examples.get_candidate_summary.result;
+  assert.equal(outputFor('get_candidate_summary')({ ...summary, expiresAt: 'later' }), false);
+});
+
+test('查询分页使用各自的上限，允许末页为空且拒绝越界、负数和小数', () => {
+  for (const [name, maxOffset, maxLimit] of [
+    ['list_jobs', 100, 20],
+    ['read_word_timings', 100000, 50],
+    ['review_video', 100000, 50],
+    ['find_transcript', 2000, 50],
+    ['detect_scene_cuts', 2000, 50],
+    ['read_script', 2000, 5],
+    ['detect_pauses', 2000, 50],
+  ]) {
+    const validate = inputFor(name);
+    const args = examples[name].arguments;
+    assert.ok(validate({ ...args, offset: 0, limit: 1 }), name);
+    assert.ok(validate({ ...args, offset: maxOffset, limit: maxLimit }), name);
+    for (const offset of [-1, 0.5, maxOffset + 1, '1'])
+      assert.equal(validate({ ...args, offset }), false, name);
+    for (const limit of [0, 1.5, maxLimit + 1, '1']) assert.equal(validate({ ...args, limit }), false, name);
+  }
+  assert.ok(inputFor('list_jobs')({ snapshotId }));
+  assert.ok(outputFor('list_jobs')({ items: [], nextOffset: null }));
+  assert.equal(outputFor('list_jobs')({ items: [], nextOffset: 101 }), false);
+  assert.equal(
+    outputFor('list_jobs')({ items: Array(21).fill(examples.get_job.result), nextOffset: null }),
+    false
+  );
+});
+
+test('临时片段与素材编号必须是快照 UUID 加序号，旧时间线字段仍有效', () => {
+  const item = {
+    clipId,
+    assetId: snapshotId + '-1',
+    track: 0,
+    startFrame: 0,
+    endFrame: 90,
+    sourceStartFrame: 108000,
+  };
+  const timeline = (changes) => outputFor('read_timeline')({ items: [{ ...item, ...changes }] });
+  assert.ok(timeline({}));
+  assert.ok(timeline({ trackKind: 'video', muted: false, sourceEndFrame: 216000, disabled: true }));
+  for (const change of [
+    { trackKind: 'subtitle' },
+    { muted: 1 },
+    { disabled: 'false' },
+    { sourceEndFrame: -1 },
+    { sourceEndFrame: 216001 },
+    { sourceEndFrame: 1.2 },
+    { path: '/private' },
+  ])
+    assert.equal(timeline(change), false);
+  const inspect = outputFor('inspect_item');
+  const detail = examples.inspect_item.result;
+  assert.ok(inspect({ ...detail, sourceStartFrame: 108000, sourceEndFrame: 216000 }));
+  assert.equal(inspect({ ...detail, sourceEndFrame: 216001 }), false);
+  for (const invalid of [snapshotId, 'clip-0', snapshotId + '--1', snapshotId + '-0.5', 'file:///private']) {
+    assert.equal(inputFor('inspect_item')({ snapshotId, clipId: invalid }), false);
+    assert.equal(inputFor('inspect_asset')({ snapshotId, assetId: invalid }), false);
+    assert.equal(inspect({ ...detail, clipId: invalid }), false);
+    assert.equal(inspect({ ...detail, assetId: invalid }), false);
+    assert.equal(timeline({ clipId: invalid }), false);
+    assert.equal(timeline({ assetId: invalid }), false);
+    assert.equal(
+      inputFor('preview_splits')({ snapshotId, operationId, clipId: invalid, frames: [1] }),
+      false
+    );
+  }
+});
+
+test('五种时间线预演与分割只接受对应参数，不能夹带路径或授权', () => {
+  const splits = inputFor('preview_splits');
+  const base = { snapshotId, operationId };
+  assert.ok(splits({ ...base, clipId, frames: [1, 107999] }));
+  for (const frames of [[], [0], [1, 1], [3.5], [108000], Array.from({ length: 21 }, (_, i) => i + 1)])
+    assert.equal(splits({ ...base, clipId, frames }), false);
+  const changes = [
+    { type: 'caption', captionId: 's1', text: '修正句' },
+    { type: 'cut', captionId: 's2' },
+    { type: 'overlay', captionId: 's3', clipId },
+    { type: 'volume', clipId, volumeDb: -60 },
+    { type: 'cut_words', transcriptId: snapshotId, reason: 'retake', wordIds: ['w1', 'w2'] },
+  ];
+  const preview = inputFor('preview_timeline');
+  assert.ok(preview({ ...base, changes: changes.slice(0, 4) }));
+  assert.ok(preview({ ...base, changes: [changes[4], { ...changes[4], wordIds: ['w3'] }] }));
+  assert.equal(preview({ ...base, changes: [changes[0], changes[4]] }), false);
+  for (const change of changes) {
+    assert.ok(preview({ ...base, changes: [change] }));
+    assert.equal(preview({ ...base, changes: [{ ...change, userConfirmed: true }] }), false);
+  }
+  for (const bad of [
+    { ...changes[0], text: '' },
+    { ...changes[0], text: '字\0句' },
+    { ...changes[1], captionId: 's2001' },
+    { ...changes[1], text: '多余字段' },
+    { ...changes[2], clipId: snapshotId },
+    { ...changes[3], volumeDb: 13 },
+    { ...changes[3], clipId: snapshotId },
+    { ...changes[4], wordIds: ['s1'] },
+    { ...changes[4], reason: 'other' },
+  ])
+    assert.equal(preview({ ...base, changes: [bad] }), false);
+  assert.equal(preview({ ...base, changes: Array(21).fill(changes[0]) }), false);
+});
+
+test('签名 Codex 的本地导入只用授权目录文件列表，不接收桌面选择器或暂存参数', () => {
+  const validate = inputFor('request_local_media_import');
+  const args = { snapshotId, operationId, filePaths: ['/素材/访谈.wav'] };
+  assert.ok(validate(args));
+  assert.ok(
+    validate({ ...args, filePaths: Array.from({ length: 100 }, (_, index) => '/素材/' + index + '.wav') })
+  );
+  for (const change of [
+    { filePaths: [] },
+    { filePaths: ['相对路径.wav'] },
+    { filePaths: Array(101).fill('/素材/访谈.wav') },
+    { filePaths: undefined },
+    { operationId: undefined },
+    { snapshotId: undefined },
+    { placement: 'sources' },
+    { kinds: ['audio'] },
+    { grantId: jobId },
+    { recursive: true },
+    { userConfirmed: true },
+  ])
+    assert.equal(validate({ ...args, ...change }), false);
+  assert.ok(inputFor('request_import_media')({ ...args, placement: 'sources' }));
+  assert.equal(validate(desktopExamples.inputs.request_local_media_import), false);
+});
+
+test('三种工程动作严格互斥，另存后原快照与副本引用分别保留', () => {
+  const { projectId, expectedRevision } = examples.open_project.arguments;
+  const name = '采访副本';
+  const validate = inputFor('request_project_action');
+  const requests = [
+    { action: 'create', operationId, name },
+    { action: 'open', operationId, projectId, expectedRevision },
+    { action: 'save_copy', operationId, snapshotId, name },
+  ];
+  for (const args of requests) {
+    assert.ok(validate(args), args.action);
+    for (const field of Object.keys(args)) {
+      const missing = { ...args };
+      delete missing[field];
+      assert.equal(validate(missing), false, args.action + ' ' + field);
+    }
+    for (const [field, value] of Object.entries({
+      name,
+      projectId,
+      expectedRevision,
+      snapshotId,
+      path: '/private',
+      userConfirmed: true,
+    })) {
+      if (!(field in args))
+        assert.equal(validate({ ...args, [field]: value }), false, args.action + ' ' + field);
+    }
+  }
+  for (const invalid of ['', '   ', '含\n控制符', '文'.repeat(121)])
+    assert.equal(validate({ ...requests[0], name: invalid }), false);
+  assert.ok(validate({ ...requests[0], name: '🎬'.repeat(120) }));
+  assert.equal(validate({ ...requests[0], action: 'duplicate' }), false);
+  assert.equal(validate(desktopExamples.inputs.request_project_action), false);
+  const { arguments: args, result } = examples.request_project_action;
+  assert.equal(args.action, 'save_copy');
+  assert.equal(result.snapshotId, args.snapshotId);
+  assert.notEqual(result.projectId, result.snapshotId);
+  for (const action of ['request_project_action', 'get_project_operation']) {
+    const receipt = outputFor(action);
+    assert.ok(receipt(result));
+    for (const key of ['operationId', 'snapshotId', 'projectId', 'revision', 'status', 'name']) {
+      const incomplete = { ...result };
+      delete incomplete[key];
+      assert.equal(receipt(incomplete), false);
+    }
+    assert.equal(receipt({ ...result, jobId }), false);
+    assert.equal(receipt({ ...result, path: '/private' }), false);
+  }
+  for (const action of ['get_job', 'get_operation', 'cancel_job'])
+    assert.equal(outputFor(action)(result), false);
+  assert.equal(outputFor('list_jobs')({ items: [result], nextOffset: null }), false);
+});
+
+test('操作核对只允许同代状态字段，拒绝历史回执、任务详情、路径与正文', () => {
+  const validate = outputFor('get_operation_receipt');
+  const base = { operationId, historical: false, name: 'preview_splits', status: 'running' };
+  for (const tool of catalog) {
+    if (!tool.inputSchema.properties.operationId) continue;
+    if (tool.annotations.readOnlyHint) {
+      assert.equal(validate({ ...base, name: tool.name }), false, tool.name + ' 不能为只读核对本身产生回执');
+      continue;
+    }
+    for (const status of ['running', 'succeeded', 'failed', 'cancelled', 'needs_reconciliation'])
+      assert.ok(validate({ ...base, status, name: tool.name }), tool.name + ' ' + status);
+  }
+  for (const change of [
+    { operationId: 'ref' },
+    { name: 'unknown' },
+    { name: 'read_timeline' },
+    { status: 'pending' },
+    { historical: true },
+    { historical: undefined },
+    { snapshotId },
+    { candidateId },
+    { jobId },
+    { text: '正文' },
+    { projectId: snapshotId },
+    { path: '/private' },
+    { reason: '私有详情' },
+    { localFile: {} },
+  ])
+    assert.equal(validate({ ...base, ...change }), false);
+  for (const result of desktopExamples.outputs.get_operation_receipt) assert.equal(validate(result), false);
+  assert.equal(inputFor('get_operation_receipt')({ operationId, snapshotId }), false);
+  assert.equal(inputFor('get_operation_receipt')({ operationId, historical: false }), false);
+});
+
+test('分割候选与仅入库任务在直返、取号、分页及取消时采用相同的完整回执', () => {
+  for (const name of ['preview_splits', 'request_local_media_import']) {
+    const success = examples[name].result;
+    const base = { operationId, jobId, name };
+    const cancelled = { ...base, status: 'cancelled' };
+    checkJob({ ...base, status: 'running' }, true);
+    checkJob(cancelled, true);
+    checkJob({ ...base, status: 'failed', reason: 'invalid_input' }, true);
+    checkJob({ ...base, status: 'failed' }, false);
+    checkJob({ ...base, status: 'awaiting_confirmation' }, false);
+    checkJob({ ...cancelled, snapshotId }, false);
+    checkJob(success, true);
+    assert.ok(outputFor('cancel_job')(cancelled));
+    assert.equal(outputFor('cancel_job')(success), false);
+    assert.equal(outputFor('get_project_operation')(success), false);
+    for (const key of Object.keys(success)) {
+      if (key === 'name') continue;
+      const incomplete = { ...success };
+      delete incomplete[key];
+      checkJob(incomplete, false);
+    }
+    checkJob({ ...success, filePaths: ['/private'] }, false);
+    checkJob(
+      { ...success, name: name === 'preview_splits' ? 'request_local_media_import' : 'preview_splits' },
+      false
+    );
+  }
+  const split = examples.preview_splits.result;
+  const cut = { startFrame: 2, endFrame: 6 };
+  checkJob({ ...split, cuts: [cut] }, true);
+  checkJob({ ...split, cuts: [{ ...cut, sourcePath: '/private' }] }, false);
+  checkJob({ ...split, cuts: Array(101).fill(cut) }, false);
+  for (const name of [
+    'request_project_action',
+    'get_operation_receipt',
+    'preview_montage',
+    'request_apply_edits',
+  ])
+    assert.equal(outputFor('cancel_job')({ operationId, jobId, name, status: 'cancelled' }), false);
+});
+
+test('本地预览的可选文件信息仅随完整预览成功回执返回，所有查询保持同样限制', () => {
+  const previewId = examples.read_preview.arguments.previewId;
+  const row = {
+    name: 'render_preview',
+    operationId,
+    jobId,
+    candidateId,
+    previewId,
+    status: 'succeeded',
+    frames: 30,
+    audioSamples: 48000,
+    subtitles: false,
+    fullDecode: true,
+  };
+  const localFile = { path: '/合成/预览.mp4', mimeType: 'video/mp4', bytes: 500, expiresInSeconds: 7200 };
+  checkJob(row, true);
+  checkJob({ ...row, localFile }, true);
+  for (const invalid of [
+    { path: 'relative.mp4' },
+    { mimeType: 'audio/wav' },
+    { bytes: 0 },
+    { expiresInSeconds: 7201 },
+    { owner: 'private' },
+    { text: '正文' },
+  ])
+    checkJob({ ...row, localFile: { ...localFile, ...invalid } }, false);
+  checkJob({ ...row, fullDecode: false, localFile }, false);
+  checkJob({ ...examples.render_preview.result, localFile }, false);
+  checkJob({ ...examples.preview_splits.result, localFile }, false);
+});
+
+test('跨集镜头数量、声音错位和叠化限制与本地检查一致', () => {
+  const validate = inputFor('preview_montage');
+  const sample = examples.preview_montage.arguments;
+  const first = sample.shots[0];
+  const shifted = { ...first, audioShift: 1 };
+  assert.ok(validate({ ...sample, shots: Array(100).fill(first) }));
+  assert.ok(validate({ ...sample, shots: [first, ...Array(49).fill(shifted)] }));
+  assert.equal(validate({ ...sample, shots: [first, ...Array(50).fill(shifted)] }), false);
+  for (const invalid of [{ end: 36001 }, { overlap: 5, fadeIn: 2 }, { overlap: 5, audioShift: 1 }])
+    assert.equal(validate({ ...sample, shots: [first, { ...first, ...invalid }] }), false);
+});
+
+test('每种任务的全部状态在直返、单查、分页和取消回执中一致', () => {
+  // 查询把结构相同的状态合并为枚举，拆开后逐项比对字段与必填约束。
+  function variants(schemas) {
+    const entries = [];
+    for (const schema of schemas) {
+      const { name, status } = schema.properties;
+      for (const action of name.enum ?? [name.const]) {
+        for (const state of status.enum ?? [status.const]) {
+          entries.push([
+            action + '/' + state,
+            {
+              ...schema,
+              properties: { ...schema.properties, name: { const: action }, status: { const: state } },
+              required: schema.required.toSorted(),
+            },
+          ]);
+        }
+      }
+    }
+    assert.equal(new Set(entries.map(([key]) => key)).size, entries.length);
+    return Object.fromEntries(entries);
+  }
+  const jobs = catalog
+    .filter((tool) => !tool.annotations.readOnlyHint && tool.inputSchema.properties.operationId)
+    .flatMap((tool) => tool.outputSchema.oneOf ?? [tool.outputSchema])
+    .filter((schema) => schema.properties.jobId);
+  const direct = variants(jobs);
+  for (const name of queries) {
+    const result = tools.get(name).outputSchema;
+    const rows = name === 'list_jobs' ? result.properties.items.items : result;
+    assert.deepEqual(variants(rows.oneOf), direct, name);
+  }
+  const cancellations = Object.entries(direct).filter(
+    ([, schema]) => schema.properties.status.const === 'cancelled'
+  );
+  assert.deepEqual(variants([tools.get('cancel_job').outputSchema]), Object.fromEntries(cancellations));
+});
+
+test('当前连接状态、复核状态与工程回执不能声明矛盾信息', () => {
+  const status = outputFor('get_connection_status');
+  assert.equal(status({ status: 'approved', reason: 'permission_denied' }), false);
+  assert.equal(status({ status: 'unavailable', sessionReset: true }), false);
+  assert.equal(
+    outputFor('review_edit')({ ...examples.review_edit.result, canRequestApply: true, previewId: null }),
+    false
+  );
+  const validate = outputFor('get_project_operation');
+  for (const name of [
+    'create_project',
+    'duplicate_project',
+    'save_draft_copy',
+    'open_in_desktop',
+    'request_project_action',
+  ]) {
+    const { result } = examples[name];
+    assert.ok(validate(result), name);
+    const changed = { ...result, snapshotId };
+    if (name !== 'open_in_desktop') delete changed.snapshotId;
+    assert.equal(validate(changed), false, name);
+  }
+});
+
+test('正文查询和校字拒绝空白，停顿编号不能重复，源入点不超过 108000', () => {
+  assert.equal(inputFor('find_transcript')({ snapshotId, query: '　 ' }), false);
+  assert.ok(inputFor('find_transcript')({ snapshotId, query: '字'.repeat(120) }));
+  assert.equal(inputFor('find_transcript')({ snapshotId, query: '字'.repeat(121) }), false);
+  assert.equal(
+    inputFor('preview_timeline')({
+      snapshotId,
+      operationId,
+      changes: [{ type: 'caption', captionId: 's1', text: '  ' }],
+    }),
+    false
+  );
+  const pause = examples.preview_edits.arguments.operations[0];
+  assert.equal(inputFor('preview_edits')({ snapshotId, operationId, operations: [pause, pause] }), false);
+  const item = examples.read_timeline.result.items[0];
+  assert.equal(outputFor('read_timeline')({ items: [{ ...item, sourceStartFrame: 108001 }] }), false);
+});
+
+test('无界面工具定义均可单独装入 tools/list 的一页', () => {
+  // protocol.rs 为最大请求号的转义、外层 JSON-RPC 和分页游标预留字节。
+  const available = 65536 - 256 * 6 - 256;
+  for (const tool of catalog) assert.ok(Buffer.byteLength(JSON.stringify(tool)) + 1 <= available, tool.name);
+});

@@ -1,0 +1,70 @@
+.transcription-download {
+  position: relative;
+  min-width: 0;
+  flex: none;
+  padding: var(--space-3);
+  border: 1px solid color-mix(in srgb, var(--primary) 18%, var(--line));
+  border-radius: var(--radius-panel);
+  background: linear-gradient(115deg, color-mix(in srgb, var(--accent-soft) 55%, var(--paper)), var(--paper));
+  overflow-wrap: anywhere;
+}
+
+.transcription-download-icon {
+  position: absolute;
+  top: var(--space-3);
+  left: var(--space-3);
+  display: grid;
+  place-items: center;
+  width: var(--space-6);
+  height: var(--space-6);
+  color: var(--primary);
+  background: var(--accent-soft);
+  border-radius: var(--space-2);
+}
+
+.transcription-download .ui-progress {
+  gap: var(--space-2);
+}
+
+.transcription-download .ui-progress-caption {
+  padding-left: calc(var(--space-6) + var(--space-2));
+  min-height: var(--space-6);
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--ink);
+  font-size: var(--font-body);
+  font-weight: 600;
+}
+
+.transcription-download .ui-progress-caption span + span {
+  color: var(--primary);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.transcription-download .ui-progress progress {
+  height: var(--space-2);
+  background: var(--line);
+}
+
+.transcription-download progress::-webkit-progress-bar {
+  background: var(--line);
+}
+
+.transcription-download progress::-webkit-progress-value {
+  background: linear-gradient(90deg, var(--primary), var(--progress-accent));
+  transition: width 200ms ease-out;
+}
+
+.transcription-download-info {
+  margin-top: var(--space-2);
+  font-size: var(--font-small);
+  line-height: 1.6;
+  color: var(--muted);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .transcription-download progress::-webkit-progress-value {
+    transition: none;
+  }
+}

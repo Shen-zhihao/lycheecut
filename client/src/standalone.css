@@ -1,0 +1,98 @@
+/* 独立编辑器的中性画布，工作区与弹窗共用原设计令牌。 */
+:root[data-theme='dark'] {
+  --primary: #ff935d;
+  --primary-strong: #ffb78e;
+  --on-primary: #271208;
+  --accent-soft: #462b20;
+  --bg: #101113;
+  --paper: #1c1d20;
+  --soft: #313339;
+  --raise: #27292d;
+  --sunk: #141518;
+  --titlebar: #16171a;
+  --paper-mask: #1c1d20f2;
+  --stage: #0c0d0f;
+  --progress-accent: #ff935d;
+  --ink: #f3f3f4;
+  --hint: #d5d6d9;
+  --muted: #aaaeb6;
+  --line: #32343a;
+  --line2: #454850;
+  --brand-backdrop: #342721;
+  --timeline-global: #acbde0;
+  --timeline-global-soft: #252f40;
+}
+:root {
+  --radius-control: 7px;
+  --radius-input: 6px;
+  --radius-panel: 9px;
+  --radius-card: 10px;
+}
+.standalone-app {
+  height: 100%;
+  display: grid;
+  grid-template-rows: 38px minmax(0, 1fr);
+  background: var(--bg);
+  color: var(--ink);
+}
+.standalone-app[data-timeline='true'] {
+  grid-template-rows: minmax(0, 1fr);
+}
+.standalone-titlebar {
+  display: flex;
+  align-items: center;
+  padding: 0 var(--space-3);
+  gap: var(--space-2);
+  border-bottom: 1px solid var(--line);
+  background: var(--titlebar);
+  user-select: none;
+}
+.standalone-titlebar-main,
+.studio-chrome-actions,
+.standalone-window-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+.standalone-titlebar-main {
+  gap: var(--space-2);
+  font-weight: 600;
+  letter-spacing: 0.05em;
+}
+.studio-logo {
+  display: block;
+  flex: none;
+  width: 23px;
+  height: 23px;
+}
+.studio-chrome-actions {
+  margin-left: auto;
+}
+.standalone-window-actions .ui-button {
+  min-width: 28px;
+  padding-inline: 6px;
+  font-size: 16px;
+}
+.standalone-content {
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+}
+.standalone-status {
+  position: fixed;
+  top: 46px;
+  left: 50%;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  transform: translateX(-50%);
+  padding: 8px 14px;
+  border: 1px solid var(--line);
+  background: var(--paper);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-popup);
+}
+.standalone-failure {
+  padding: 32px;
+}

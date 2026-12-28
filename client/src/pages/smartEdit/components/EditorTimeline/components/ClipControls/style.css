@@ -1,0 +1,208 @@
+.clip-controls {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  color: var(--ed-clip-text);
+  container: clip-controls / inline-size;
+}
+
+.curve-open .clip-controls {
+  bottom: 34px;
+}
+
+.editor-track-clip .clip-controls .clip-title {
+  position: absolute;
+  container: clip-title / inline-size;
+  top: 1px;
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  max-width: 280px;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  color: var(--ed-clip-text);
+  font: 600 var(--font-caption) / 14px var(--font);
+}
+
+.clip-controls .clip-title-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+.clip-controls:not([data-audio]) .clip-title-name {
+  padding: 1px 5px;
+  background: var(--ed-clip-shade);
+  color: var(--ed-clip-text);
+  text-shadow: 0 1px 2px var(--ed-clip-shade);
+  border-radius: 2px;
+}
+
+.editor-track-row.audio .editor-track-clip .clip-controls[data-audio] .clip-title {
+  padding-left: 4px;
+  background: none;
+  color: var(--ed-clip-text);
+}
+
+.clip-controls .clip-title-volume {
+  flex: none;
+  margin-left: 2px;
+  color: var(--ed-wave);
+  font: 500 10px/14px var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.clip-controls .clip-transition {
+  position: absolute;
+  inset-block: 0;
+  left: 0;
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  color: var(--ed-clip-text);
+  background:
+    repeating-linear-gradient(
+      125deg,
+      transparent 0 4px,
+      color-mix(in srgb, currentColor 40%, transparent) 4px 5px
+    ),
+    var(--ed-clip-shade);
+  border-right: 1px solid currentColor;
+  overflow: hidden;
+  font: 600 var(--font-caption) / 14px var(--font);
+  white-space: nowrap;
+  text-shadow: 0 1px 2px var(--ed-clip-shade);
+}
+
+.clip-controls .clip-fade-area {
+  position: absolute;
+  pointer-events: none;
+  top: 6px;
+  height: calc(100% - 6px);
+  color: var(--ed-clip-text);
+  opacity: 0.82;
+}
+
+.clip-controls .clip-fade-area.head {
+  left: 0;
+}
+
+.clip-controls .clip-fade-area.tail {
+  right: 0;
+  transform: scaleX(-1);
+}
+
+.clip-controls .clip-gain {
+  position: absolute;
+  inset-inline: 5px;
+  margin-top: -4px;
+  height: 9px;
+  cursor: ns-resize;
+  touch-action: none;
+  pointer-events: auto;
+}
+
+.clip-controls .clip-gain::before {
+  content: '';
+  display: block;
+  margin-top: 4px;
+  height: 1px;
+  background: var(--ed-wave);
+  opacity: 0.26;
+}
+
+.editor-track-clip:is(:hover, .selected, :focus-within) .clip-gain::before {
+  opacity: 0.8;
+}
+
+.clip-controls .clip-gain:is(:hover, :focus-visible, :active)::before {
+  background: var(--primary);
+  opacity: 1;
+  height: 2px;
+}
+
+.clip-controls .clip-fade-handle {
+  position: absolute;
+  top: 0;
+  width: 13px;
+  height: 13px;
+  margin-inline: -6px;
+  display: grid;
+  place-items: center;
+  cursor: ew-resize;
+  touch-action: none;
+  pointer-events: auto;
+  opacity: 0;
+}
+
+.clip-controls .clip-fade-handle::before {
+  content: '';
+  box-sizing: border-box;
+  width: 7px;
+  height: 7px;
+  border: 1px solid var(--ed-clip-shade);
+  background: var(--ed-clip-text);
+  border-radius: 50%;
+}
+
+.editor-track-clip:is(:hover, :focus-within, .selected) .clip-fade-handle {
+  opacity: 1;
+}
+
+.clip-controls .clip-fade-handle:is(:hover, :focus-visible, :active)::before {
+  background: var(--primary);
+  border-color: var(--ed-clip-text);
+}
+
+.clip-controls [role='slider']:focus-visible {
+  outline: 1px solid var(--primary-strong);
+  outline-offset: -1px;
+}
+
+.clip-controls [aria-disabled='true'] {
+  pointer-events: none;
+}
+
+.clip-controls .clip-fade-handle[aria-disabled='true'] {
+  display: none;
+}
+
+.clip-controls .timeline-key {
+  position: absolute;
+  bottom: 3px;
+  width: 6px;
+  height: 6px;
+  transform: translateX(-50%) rotate(45deg);
+  background: var(--ed-clip-text);
+  border: 1px solid var(--ed-clip-shade);
+  pointer-events: none;
+  z-index: 2;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .clip-controls .clip-fade-handle,
+  .clip-controls .clip-gain::before {
+    transition: opacity 120ms ease-out;
+  }
+}
+
+@container clip-title (max-width: 96px) {
+  .clip-controls .clip-title-volume {
+    display: none;
+  }
+}
+
+@container clip-controls (max-width: 30px) {
+  .clip-controls .clip-fade-handle,
+  .editor-track-clip .clip-controls .clip-title,
+  .clip-controls .clip-gain {
+    display: none;
+  }
+}
+
+@container clip-controls (max-width: 10px) {
+  .clip-controls .timeline-key {
+    display: none;
+  }
+}

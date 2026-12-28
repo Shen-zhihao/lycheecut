@@ -1,0 +1,12 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "aspect_ratio": { "type": "string" },
+    "topic": { "type": "string" },
+    "scenes": { "type": "array" },
+    "focus_x": { "type": "number" },
+    "focus_y": { "type": "number" },
+    "subtitles_enabled": { "type": "boolean" }
+  }
+}

@@ -1,0 +1,181 @@
+.workbench-panels > .audio-mixer {
+  position: absolute;
+  z-index: 8;
+  inset-block: var(--space-2);
+  right: min(2%, var(--studio-inset, var(--space-3)));
+  max-width: min(96%, max(598px, 70%), 1024px);
+  max-height: 550px;
+  margin-block: auto;
+  container: audio-mixer / size;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  min-height: 0;
+  overflow: hidden;
+  border-radius: var(--radius-panel);
+  border: 1px solid var(--line2);
+  box-shadow: var(--studio-shadow, var(--shadow-popup));
+  background: var(--paper);
+  color: var(--ink);
+  font-size: var(--font-small);
+  font-variant-numeric: tabular-nums;
+}
+.mix-toolbar,
+.mix-footer {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  min-width: 0;
+}
+.mix-toolbar {
+  border-bottom: 1px solid var(--line);
+}
+.mix-toolbar h2 {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex: none;
+  font-size: var(--font-body);
+}
+.mix-toolbar h2 svg {
+  color: var(--primary);
+}
+.mix-toolbar .ui-field {
+  max-width: 224px;
+  margin-right: auto;
+}
+.mix-toolbar time {
+  flex: none;
+  font: var(--font-small) / 1.4 var(--mono);
+  color: var(--hint);
+}
+.mix-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 224px;
+  grid-template-rows: minmax(min-content, 1fr);
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  gap: var(--space-2);
+  padding: var(--space-2);
+  background: var(--sunk);
+  scrollbar-width: thin;
+}
+.mix-body .mix-bank {
+  align-items: stretch;
+  gap: var(--space-2);
+  min-height: min-content;
+  scrollbar-width: thin;
+  scroll-padding-inline: var(--space-1);
+}
+.mix-rack-area {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+}
+.mix-footer {
+  border-top: 1px solid var(--line);
+}
+.mix-status {
+  min-width: 0;
+  margin-right: auto;
+  color: var(--muted);
+  font-size: var(--font-caption);
+}
+.mix-status span,
+.mix-status small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mix-status small {
+  color: var(--warn);
+  font-size: inherit;
+}
+.mix-status[data-failed] {
+  color: var(--err);
+}
+@container audio-mixer (width >= 570px) {
+  .mix-body {
+    grid-template-rows: minmax(0, 1fr);
+  }
+  .mix-rack-area,
+  .mix-body .mix-bank {
+    min-height: 0;
+    overflow-y: auto;
+    scrollbar-width: thin;
+  }
+  .mix-strip .mix-control[data-vertical] .mix-control-rail {
+    flex: 1 1 auto;
+    min-height: 72px;
+  }
+  .mix-bank .mix-strip[data-master] {
+    position: sticky;
+    z-index: 1;
+    right: 0;
+    flex: 0 0 144px;
+    box-shadow: -4px 0 0 2px var(--sunk);
+  }
+  .mix-bank:has(.mix-strip:not([data-master])) {
+    scroll-padding-right: 152px;
+  }
+  .mix-bank .mix-strip[data-master]:only-child {
+    flex-grow: 1;
+  }
+}
+@container audio-mixer (width < 570px) {
+  .mix-body {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto auto;
+  }
+}
+@container audio-mixer (width < 440px) {
+  .mix-toolbar time {
+    display: none;
+  }
+  .mix-toolbar,
+  .mix-footer {
+    gap: var(--space-1);
+    padding: var(--space-1) var(--space-2);
+  }
+  .mix-footer .ui-button:not(.ui-icon-button) {
+    padding-inline: var(--space-1);
+  }
+}
+@container audio-mixer (height < 410px) {
+  .mix-toolbar,
+  .mix-footer {
+    padding-block: 3px;
+  }
+  .mix-footer .mix-status small {
+    display: inline;
+  }
+  .mix-status:has(small) span {
+    display: none;
+  }
+  .mix-body {
+    padding: var(--space-1);
+    gap: var(--space-1);
+  }
+  .mix-body .mix-bank {
+    min-height: 190px;
+    overflow-y: auto;
+  }
+}
+@container audio-mixer (height < 410px) and (width >= 448px) {
+  .mix-body {
+    grid-template-columns: minmax(0, 1fr) 204px;
+    grid-template-rows: minmax(190px, 1fr);
+  }
+  .mix-rack-area {
+    overflow-y: auto;
+    scrollbar-width: thin;
+  }
+}
+@container audio-mixer (height < 410px) and (width < 448px) {
+  .mix-body {
+    grid-template-rows: max(190px, calc(100cqh - 80px)) auto;
+  }
+}

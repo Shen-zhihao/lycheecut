@@ -1,0 +1,48 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "hook": {
+      "type": "string"
+    },
+    "product": {
+      "type": "string"
+    },
+    "tagline": {
+      "type": "string"
+    },
+    "welcome": {
+      "type": "string"
+    },
+    "command": {
+      "type": "string"
+    },
+    "log": {
+      "type": "string"
+    },
+    "result_title": {
+      "type": "string"
+    },
+    "result_sub": {
+      "type": "string"
+    },
+    "result_cards": {
+      "type": "number"
+    },
+    "grid_count": {
+      "type": "number"
+    },
+    "grid_done": {
+      "type": "string"
+    },
+    "install": {
+      "type": "string"
+    },
+    "color_bg": {
+      "type": "string"
+    },
+    "color_accent": {
+      "type": "string"
+    }
+  }
+}

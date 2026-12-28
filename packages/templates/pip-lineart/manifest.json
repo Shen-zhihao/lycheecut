@@ -1,0 +1,242 @@
+{
+  "id": "pip-lineart",
+  "version": "0.2.0",
+  "name": "口播画中画 · 线稿讲解",
+  "description": "开场口播全屏，随后人物缩成圆形画中画，并可按场景切换到左下、下半屏或全屏；主画面按讲解场景逐个呈现：新闻标题卡、用户素材（截图或视频，可圈出重点并推近）、观点、单图、对比、步骤、数据、因果、清单、金句、手绘线稿，元素可在说到对应词时出现；双语字幕。原声和时长不变。",
+  "entry": "template.js",
+  "styles": [
+    "template.css"
+  ],
+  "canvas": {
+    "width": 1080,
+    "height": 1920,
+    "fps": 30
+  },
+  "duration": {
+    "mode": "slot",
+    "slot": "main",
+    "default_sec": 51,
+    "max_sec": 600
+  },
+  "slots": [
+    {
+      "id": "main",
+      "kind": "video",
+      "label": "口播视频",
+      "alpha": false,
+      "fit": "cover"
+    },
+    {
+      "id": "m1",
+      "kind": "media",
+      "label": "素材 1（图片或视频）",
+      "fit": "cover",
+      "optional": true
+    },
+    {
+      "id": "m2",
+      "kind": "media",
+      "label": "素材 2（图片或视频）",
+      "fit": "cover",
+      "optional": true
+    },
+    {
+      "id": "m3",
+      "kind": "media",
+      "label": "素材 3（图片或视频）",
+      "fit": "cover",
+      "optional": true
+    },
+    {
+      "id": "m4",
+      "kind": "media",
+      "label": "素材 4（图片或视频）",
+      "fit": "cover",
+      "optional": true
+    },
+    {
+      "id": "m5",
+      "kind": "media",
+      "label": "素材 5（图片或视频）",
+      "fit": "cover",
+      "optional": true
+    },
+    {
+      "id": "m6",
+      "kind": "media",
+      "label": "素材 6（图片或视频）",
+      "fit": "cover",
+      "optional": true
+    }
+  ],
+  "audio": {
+    "source": "main"
+  },
+  "safe_area": {
+    "top": 120,
+    "bottom": 300,
+    "right": 140
+  },
+  "params": [
+    {
+      "key": "topic",
+      "group": "文字",
+      "type": "text",
+      "label": "主题（第一个要点出现前显示）",
+      "default": "",
+      "max_length": 17
+    },
+    {
+      "key": "materials",
+      "group": "讲解场景",
+      "type": "textarea",
+      "rows": 4,
+      "label": "素材说明（给模型看）",
+      "hint": "每行：素材ID | 内容说明 | 来源。例如：m1 | 杭州中院公众号的案件通报截图 | 杭州中院",
+      "default": ""
+    },
+    {
+      "key": "scenes",
+      "group": "讲解场景",
+      "type": "scenes",
+      "label": "讲解场景（JSON 数组）",
+      "rows": 16,
+      "hint": "每个场景一个对象：start、end（秒）、type 及该类型字段；可选 title、at（各元素出现的绝对秒数）、pip（人物布局 br/bl/split/full）。类型：single、compare、steps、stat、cause、list、quote、sketch、headline、media、opinion。；chapter 为章节卡：index 从1连续递增、title 最多12字、subtitle 可选最多20字，时长2～4秒，不填写pip。",
+      "help": "图标可选：bulb（灯泡/想法）、chart（图表）、growth（增长）、money（钱币）、clock（时钟）、target（目标）、rocket（火箭/起飞）、people（人群）、phone（手机）、heart（爱心）、check（打勾）、warning（警告）、gear（齿轮/方法）、chat（对话）、book（书本/学习）、globe（地球）、user（个人）、star（星星/亮点）、fire（火/爆款）、bolt（闪电/快）、eye（眼睛/看）、camera（相机）、video（视频）、music（音乐）、cart（购物车）、gift（礼物）、lock（锁/安全）、key（钥匙/关键）、search（搜索）、home（家）、calendar（日历）、trophy（奖杯）、like（点赞）、smile（开心）、sad（难过）、coffee（咖啡）、leaf（叶子/自然）、sun（太阳）、cloud（云）、pen（笔/写）、mail（邮件）、shield（保护）、flag（旗帜/里程碑）、puzzle（拼图/组合）、hourglass（沙漏/时间）、pin（定位）、mic（麦克风）、battery（电量/精力）、question（问号）",
+      "default": [],
+      "editor_schema": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "start": {
+              "type": "number",
+              "default": 2.4
+            },
+            "end": {
+              "type": "number",
+              "default": 8.6
+            },
+            "type": {
+              "type": "string",
+              "default": "headline"
+            },
+            "source": {
+              "type": "string"
+            },
+            "tag": {
+              "type": "string"
+            },
+            "title": {
+              "type": "string"
+            },
+            "media": {
+              "type": "string"
+            },
+            "focus": {
+              "type": "object",
+              "properties": {
+                "x": {
+                  "type": "number",
+                  "default": 8
+                },
+                "y": {
+                  "type": "number",
+                  "default": 30
+                },
+                "w": {
+                  "type": "number",
+                  "default": 70
+                },
+                "h": {
+                  "type": "number",
+                  "default": 22
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "key": "subtitles_enabled",
+      "group": "字幕",
+      "type": "boolean",
+      "label": "添加字幕",
+      "default": false,
+      "hint": "勾选后显示字幕；关闭时保留字幕内容。"
+    },
+    {
+      "key": "cues",
+      "group": "字幕",
+      "type": "cues",
+      "label": "双语字幕",
+      "hint": "中英双语字幕，每行“开始秒 结束秒 中文 | English”；最多300条，中文最多19字，英文最多33个字符（含空格/标点）。英文须为简短英文译文，不用中文、表情或换行；中文过长按给定时间轴细分。",
+      "default": ""
+    },
+    {
+      "key": "intro_sec",
+      "group": "画中画",
+      "type": "time",
+      "label": "开场全屏时长（秒）",
+      "default": 1.6,
+      "min": 0
+    },
+    {
+      "key": "pip_side",
+      "group": "画中画",
+      "type": "select",
+      "label": "画中画位置",
+      "default": "right",
+      "options": [
+        {
+          "value": "right",
+          "label": "右下"
+        },
+        {
+          "value": "left",
+          "label": "左下"
+        }
+      ]
+    },
+    {
+      "key": "focus_x",
+      "group": "画中画",
+      "type": "number",
+      "label": "人脸水平位置（%）",
+      "default": 50,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "key": "focus_y",
+      "group": "画中画",
+      "type": "number",
+      "label": "人脸垂直位置（%）",
+      "default": 30,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "key": "color_accent",
+      "group": "样式",
+      "type": "color",
+      "label": "强调色",
+      "default": "#FF7A45"
+    },
+    {
+      "key": "color_ink",
+      "group": "样式",
+      "type": "color",
+      "label": "线稿颜色",
+      "default": "#1F2430"
+    },
+    {
+      "key": "color_paper",
+      "group": "样式",
+      "type": "color",
+      "label": "纸张底色",
+      "default": "#FBF7EE"
+    }
+  ]
+}

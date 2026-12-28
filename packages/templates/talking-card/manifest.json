@@ -1,0 +1,167 @@
+{
+  "id": "talking-card",
+  "version": "0.1.0",
+  "name": "口播内容卡",
+  "description": "口播视频铺满全屏，上方纸质内容卡依次播放打字机、文字散落、节奏柱和大字高亮；中段可以切到聚焦模式（卡片放大居中、口播压暗）。",
+  "entry": "template.js",
+  "styles": [
+    "template.css"
+  ],
+  "canvas": {
+    "width": 1080,
+    "height": 1920,
+    "fps": 30
+  },
+  "duration": {
+    "mode": "slot",
+    "slot": "main",
+    "default_sec": 21,
+    "max_sec": 600
+  },
+  "slots": [
+    {
+      "id": "main",
+      "kind": "video",
+      "label": "口播视频",
+      "alpha": false,
+      "fit": "cover"
+    }
+  ],
+  "audio": {
+    "source": "main"
+  },
+  "safe_area": {
+    "top": 120,
+    "bottom": 360,
+    "right": 160
+  },
+  "params": [
+    {
+      "key": "title",
+      "group": "文字",
+      "type": "text",
+      "label": "固定标题",
+      "default": "",
+      "max_length": 31
+    },
+    {
+      "key": "typing_text",
+      "group": "文字",
+      "type": "text",
+      "label": "打字机文字（随后散落）",
+      "default": "",
+      "max_length": 56
+    },
+    {
+      "key": "hl_1",
+      "group": "文字",
+      "type": "text",
+      "label": "结尾大字 · 前半（主色）",
+      "default": "",
+      "max_length": 14
+    },
+    {
+      "key": "hl_2",
+      "group": "文字",
+      "type": "text",
+      "label": "结尾大字 · 后半（高亮）",
+      "default": "",
+      "max_length": 14
+    },
+    {
+      "key": "subtitles_enabled",
+      "group": "字幕",
+      "type": "boolean",
+      "label": "添加字幕",
+      "default": false,
+      "hint": "勾选后显示字幕；关闭时保留字幕内容。"
+    },
+    {
+      "key": "cues",
+      "group": "字幕",
+      "type": "cues",
+      "label": "字幕",
+      "hint": "逐句中文字幕，格式为“开始秒 结束秒 文字”。最多300条、每条最多80字（实际最多4行），通常请控制在20字内；长句按已有时间轴细分，连续英文或数字词不超过23字。",
+      "default": ""
+    },
+    {
+      "key": "focus_ranges",
+      "group": "时间",
+      "type": "ranges",
+      "label": "聚焦模式时间段",
+      "hint": "只选最关键的一段，格式为“开始秒 结束秒”；恰好1段，持续3～6秒，开始不早于5秒，两端对齐给定字幕/时间轴句界±0.3秒。此时卡片放大，标题和字幕会隐藏。",
+      "default": ""
+    },
+    {
+      "key": "typing_start",
+      "group": "时间",
+      "type": "time",
+      "label": "开始打字（秒）",
+      "default": 0.3,
+      "min": 0
+    },
+    {
+      "key": "typing_cps",
+      "group": "时间",
+      "type": "number",
+      "label": "打字速度（字/秒）",
+      "default": 7,
+      "min": 1,
+      "max": 30
+    },
+    {
+      "key": "fall_at",
+      "group": "时间",
+      "type": "time",
+      "label": "文字散落（秒）",
+      "default": 3.6,
+      "min": 0
+    },
+    {
+      "key": "bars_start",
+      "group": "时间",
+      "type": "time",
+      "label": "节奏柱出现（秒）",
+      "default": 5.2,
+      "min": 0
+    },
+    {
+      "key": "highlight_start",
+      "group": "时间",
+      "type": "time",
+      "label": "结尾大字出现（秒）",
+      "default": 17.2,
+      "min": 0
+    },
+    {
+      "key": "bar_count",
+      "group": "样式",
+      "type": "number",
+      "label": "节奏柱数量",
+      "default": 8,
+      "min": 3,
+      "max": 12
+    },
+    {
+      "key": "color_primary",
+      "group": "样式",
+      "type": "color",
+      "label": "主色",
+      "default": "#2448C9"
+    },
+    {
+      "key": "color_accent",
+      "group": "样式",
+      "type": "color",
+      "label": "高亮色",
+      "default": "#F4B731"
+    },
+    {
+      "key": "title_color",
+      "group": "样式",
+      "type": "color",
+      "label": "标题颜色",
+      "default": "#FFFFFF"
+    }
+  ]
+}

@@ -1,0 +1,147 @@
+{
+  "id": "dark-launch",
+  "version": "0.1.0",
+  "name": "暗黑产品发布片",
+  "description": "产品界面平放在黑暗中，镜头低角度滑过，文字逐键打出、逐行到达，黑底一句收尾。",
+  "entry": "template.js",
+  "styles": [
+    "template.css"
+  ],
+  "canvas": {
+    "width": 1920,
+    "height": 1080,
+    "fps": 30
+  },
+  "duration": {
+    "mode": "template",
+    "default_sec": 50,
+    "max_sec": 120
+  },
+  "slots": [
+    {
+      "id": "bgm",
+      "kind": "audio",
+      "label": "背景音乐",
+      "optional": true
+    }
+  ],
+  "audio": {
+    "source": "bgm"
+  },
+  "safe_area": {
+    "top": 40,
+    "bottom": 40,
+    "right": 40
+  },
+  "params": [
+    {
+      "key": "brand",
+      "group": "界面",
+      "type": "text",
+      "label": "品牌名",
+      "default": ""
+    },
+    {
+      "key": "nav",
+      "group": "界面",
+      "type": "textarea",
+      "rows": 4,
+      "label": "侧栏项（每行一项）",
+      "default": ""
+    },
+    {
+      "key": "list_title",
+      "group": "界面",
+      "type": "text",
+      "label": "列表标题",
+      "default": ""
+    },
+    {
+      "key": "rows",
+      "group": "界面",
+      "type": "textarea",
+      "rows": 8,
+      "label": "列表行（每行：编号 | 文案）",
+      "default": ""
+    },
+    {
+      "key": "active_row",
+      "group": "界面",
+      "type": "number",
+      "label": "强调行序号",
+      "default": 6,
+      "min": 1
+    },
+    {
+      "key": "prompt",
+      "group": "文案",
+      "type": "text",
+      "label": "打字文案",
+      "default": ""
+    },
+    {
+      "key": "doc_title",
+      "group": "文案",
+      "type": "text",
+      "label": "文档标题",
+      "default": ""
+    },
+    {
+      "key": "doc_body",
+      "group": "文案",
+      "type": "textarea",
+      "rows": 5,
+      "label": "文档正文（每行一段）",
+      "default": ""
+    },
+    {
+      "key": "closing",
+      "group": "文案",
+      "type": "text",
+      "label": "收尾句",
+      "default": ""
+    },
+    {
+      "key": "shot_list",
+      "group": "节奏",
+      "type": "time",
+      "label": "列表镜头（秒）",
+      "default": 14
+    },
+    {
+      "key": "shot_prompt",
+      "group": "节奏",
+      "type": "time",
+      "label": "打字镜头（秒）",
+      "default": 8
+    },
+    {
+      "key": "shot_doc",
+      "group": "节奏",
+      "type": "time",
+      "label": "文档镜头（秒）",
+      "default": 16
+    },
+    {
+      "key": "shot_wide",
+      "group": "节奏",
+      "type": "time",
+      "label": "全景镜头（秒）",
+      "default": 8
+    },
+    {
+      "key": "shot_end",
+      "group": "节奏",
+      "type": "time",
+      "label": "收尾镜头（秒）",
+      "default": 4
+    },
+    {
+      "key": "color_accent",
+      "group": "样式",
+      "type": "color",
+      "label": "强调色",
+      "default": "#E8924A"
+    }
+  ]
+}

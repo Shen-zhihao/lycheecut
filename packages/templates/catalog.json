@@ -1,0 +1,2106 @@
+{
+  "version": 1,
+  "templates": [
+    {
+      "id": "dark-launch",
+      "version": "0.1.0",
+      "name": "暗黑产品发布片",
+      "description": "产品界面平放在黑暗中，镜头低角度滑过，文字逐键打出、逐行到达，黑底一句收尾。",
+      "entry": "template.js",
+      "styles": [
+        "template.css"
+      ],
+      "canvas": {
+        "width": 1920,
+        "height": 1080,
+        "fps": 30
+      },
+      "duration": {
+        "mode": "template",
+        "default_sec": 50,
+        "max_sec": 120
+      },
+      "slots": [
+        {
+          "id": "bgm",
+          "kind": "audio",
+          "label": "背景音乐",
+          "optional": true
+        }
+      ],
+      "audio": {
+        "source": "bgm"
+      },
+      "safe_area": {
+        "top": 40,
+        "bottom": 40,
+        "right": 40
+      },
+      "params": [
+        {
+          "key": "brand",
+          "group": "界面",
+          "type": "text",
+          "label": "品牌名",
+          "default": ""
+        },
+        {
+          "key": "nav",
+          "group": "界面",
+          "type": "textarea",
+          "rows": 4,
+          "label": "侧栏项（每行一项）",
+          "default": ""
+        },
+        {
+          "key": "list_title",
+          "group": "界面",
+          "type": "text",
+          "label": "列表标题",
+          "default": ""
+        },
+        {
+          "key": "rows",
+          "group": "界面",
+          "type": "textarea",
+          "rows": 8,
+          "label": "列表行（每行：编号 | 文案）",
+          "default": ""
+        },
+        {
+          "key": "active_row",
+          "group": "界面",
+          "type": "number",
+          "label": "强调行序号",
+          "default": 6,
+          "min": 1
+        },
+        {
+          "key": "prompt",
+          "group": "文案",
+          "type": "text",
+          "label": "打字文案",
+          "default": ""
+        },
+        {
+          "key": "doc_title",
+          "group": "文案",
+          "type": "text",
+          "label": "文档标题",
+          "default": ""
+        },
+        {
+          "key": "doc_body",
+          "group": "文案",
+          "type": "textarea",
+          "rows": 5,
+          "label": "文档正文（每行一段）",
+          "default": ""
+        },
+        {
+          "key": "closing",
+          "group": "文案",
+          "type": "text",
+          "label": "收尾句",
+          "default": ""
+        },
+        {
+          "key": "shot_list",
+          "group": "节奏",
+          "type": "time",
+          "label": "列表镜头（秒）",
+          "default": 14
+        },
+        {
+          "key": "shot_prompt",
+          "group": "节奏",
+          "type": "time",
+          "label": "打字镜头（秒）",
+          "default": 8
+        },
+        {
+          "key": "shot_doc",
+          "group": "节奏",
+          "type": "time",
+          "label": "文档镜头（秒）",
+          "default": 16
+        },
+        {
+          "key": "shot_wide",
+          "group": "节奏",
+          "type": "time",
+          "label": "全景镜头（秒）",
+          "default": 8
+        },
+        {
+          "key": "shot_end",
+          "group": "节奏",
+          "type": "time",
+          "label": "收尾镜头（秒）",
+          "default": 4
+        },
+        {
+          "key": "color_accent",
+          "group": "样式",
+          "type": "color",
+          "label": "强调色",
+          "default": "#E8924A"
+        }
+      ],
+      "package_hash": "c6fbd6dc0ff9ed1c67234fc5625dd5d7e70d5238405d3ce1a591596cf7daf43c"
+    },
+    {
+      "id": "data-steps",
+      "version": "0.1.0",
+      "name": "竖屏数据阶梯",
+      "description": "一张阶梯图贯穿全片，折线匀速爬行，每个数据点瞬间上跳，结尾定格对比句。",
+      "entry": "template.js",
+      "styles": [
+        "template.css"
+      ],
+      "canvas": {
+        "width": 1080,
+        "height": 1920,
+        "fps": 30
+      },
+      "duration": {
+        "mode": "template",
+        "default_sec": 15.1,
+        "max_sec": 120
+      },
+      "slots": [
+        {
+          "id": "bgm",
+          "kind": "audio",
+          "label": "背景音乐",
+          "optional": true
+        }
+      ],
+      "audio": {
+        "source": "bgm"
+      },
+      "safe_area": {
+        "top": 150,
+        "bottom": 320,
+        "right": 60
+      },
+      "params": [
+        {
+          "key": "points",
+          "group": "数据",
+          "type": "textarea",
+          "rows": 8,
+          "label": "数据点（每行：横轴值 | 数值）",
+          "default": ""
+        },
+        {
+          "key": "speed",
+          "group": "数据",
+          "type": "number",
+          "label": "爬行速度（横轴单位/秒）",
+          "default": 28,
+          "min": 1
+        },
+        {
+          "key": "tick_step",
+          "group": "数据",
+          "type": "number",
+          "label": "横轴刻度间隔",
+          "default": 50,
+          "min": 1
+        },
+        {
+          "key": "unit_long",
+          "group": "文字",
+          "type": "text",
+          "label": "大数字单位",
+          "default": ""
+        },
+        {
+          "key": "unit_short",
+          "group": "文字",
+          "type": "text",
+          "label": "台阶数字单位",
+          "default": ""
+        },
+        {
+          "key": "gap_unit",
+          "group": "文字",
+          "type": "text",
+          "label": "台阶间隔单位",
+          "default": ""
+        },
+        {
+          "key": "label",
+          "group": "文字",
+          "type": "text",
+          "label": "爬行时的顶部标签",
+          "default": ""
+        },
+        {
+          "key": "intro_kicker",
+          "group": "文字",
+          "type": "text",
+          "label": "开场小标题",
+          "default": ""
+        },
+        {
+          "key": "intro_sub",
+          "group": "文字",
+          "type": "text",
+          "label": "开场说明",
+          "default": ""
+        },
+        {
+          "key": "footnote",
+          "group": "文字",
+          "type": "text",
+          "label": "脚注",
+          "default": ""
+        },
+        {
+          "key": "cmp_a_label",
+          "group": "收尾",
+          "type": "text",
+          "label": "对比一 标签",
+          "default": ""
+        },
+        {
+          "key": "cmp_a_value",
+          "group": "收尾",
+          "type": "text",
+          "label": "对比一 数值",
+          "default": ""
+        },
+        {
+          "key": "cmp_b_label",
+          "group": "收尾",
+          "type": "text",
+          "label": "对比二 标签",
+          "default": ""
+        },
+        {
+          "key": "cmp_b_value",
+          "group": "收尾",
+          "type": "text",
+          "label": "对比二 数值",
+          "default": ""
+        },
+        {
+          "key": "conclusion",
+          "group": "收尾",
+          "type": "text",
+          "label": "结论句",
+          "default": ""
+        },
+        {
+          "key": "color_paper",
+          "group": "样式",
+          "type": "color",
+          "label": "纸色",
+          "default": "#F2EEE6"
+        },
+        {
+          "key": "color_ink",
+          "group": "样式",
+          "type": "color",
+          "label": "墨色",
+          "default": "#1C1A18"
+        },
+        {
+          "key": "color_fill",
+          "group": "样式",
+          "type": "color",
+          "label": "面积色",
+          "default": "#DDD7C8"
+        },
+        {
+          "key": "color_accent",
+          "group": "样式",
+          "type": "color",
+          "label": "强调色",
+          "default": "#D63B2F"
+        }
+      ],
+      "package_hash": "bae0d173424161ff8d5d1d8384c877b1336846b1d222fb1001079de1651a13c2"
+    },
+    {
+      "id": "flat-science",
+      "version": "0.1.0",
+      "name": "扁平科普动画",
+      "description": "扁平几何部件依次弹入，形状涨满画面转场，镜头按比例拉远推近讲尺度。",
+      "entry": "template.js",
+      "styles": [
+        "template.css"
+      ],
+      "canvas": {
+        "width": 1920,
+        "height": 1080,
+        "fps": 30
+      },
+      "duration": {
+        "mode": "template",
+        "default_sec": 94.4,
+        "max_sec": 300
+      },
+      "slots": [
+        {
+          "id": "bgm",
+          "kind": "audio",
+          "label": "背景音乐",
+          "optional": true
+        }
+      ],
+      "audio": {
+        "source": "bgm"
+      },
+      "safe_area": {
+        "top": 40,
+        "bottom": 40,
+        "right": 40
+      },
+      "params": [
+        {
+          "key": "scenes",
+          "group": "内容",
+          "type": "textarea",
+          "rows": 18,
+          "label": "场景（JSON 数组）",
+          "hint": "每场 dur、bg、from、zoom、title、parts、scale_bar；parts 每项 kind、x、y、s、label、lx、ly。",
+          "default": "[]",
+          "editor_schema": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "dur": {
+                  "type": "number",
+                  "default": 11.8
+                },
+                "bg": {
+                  "type": "string"
+                },
+                "zoom": {
+                  "type": "array",
+                  "items": {
+                    "type": "number",
+                    "default": 1.15
+                  }
+                },
+                "parts": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "default": "cloud"
+                      },
+                      "x": {
+                        "type": "number",
+                        "default": 380
+                      },
+                      "y": {
+                        "type": "number",
+                        "default": 260
+                      },
+                      "s": {
+                        "type": "number",
+                        "default": 1.5
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "key": "scale_bar",
+          "group": "内容",
+          "type": "boolean",
+          "label": "显示比例尺",
+          "default": true
+        },
+        {
+          "key": "color_a",
+          "group": "样式",
+          "type": "color",
+          "label": "部件色 A",
+          "default": "#FFB238"
+        },
+        {
+          "key": "color_b",
+          "group": "样式",
+          "type": "color",
+          "label": "部件色 B",
+          "default": "#8C7BE6"
+        },
+        {
+          "key": "color_c",
+          "group": "样式",
+          "type": "color",
+          "label": "部件色 C",
+          "default": "#3AC7B8"
+        },
+        {
+          "key": "color_d",
+          "group": "样式",
+          "type": "color",
+          "label": "部件色 D",
+          "default": "#F2607A"
+        },
+        {
+          "key": "color_line",
+          "group": "样式",
+          "type": "color",
+          "label": "轮廓色",
+          "default": "#1B1440"
+        }
+      ],
+      "package_hash": "9eaa6b535c3f143082c0a4ad07b70a1ceb9a62d0eaeafe88fbb1e0ef76820ade"
+    },
+    {
+      "id": "kinetic-poster",
+      "version": "0.1.0",
+      "name": "竖屏动力字海报",
+      "description": "一词一拍，镜头在瑞士风海报上跳动，结尾拉远成完整海报并打出署名。",
+      "entry": "template.js",
+      "styles": [
+        "template.css"
+      ],
+      "canvas": {
+        "width": 1080,
+        "height": 1920,
+        "fps": 30
+      },
+      "duration": {
+        "mode": "template",
+        "default_sec": 12.1,
+        "max_sec": 60
+      },
+      "slots": [
+        {
+          "id": "bgm",
+          "kind": "audio",
+          "label": "背景音乐",
+          "optional": true
+        }
+      ],
+      "audio": {
+        "source": "bgm"
+      },
+      "safe_area": {
+        "top": 150,
+        "bottom": 320,
+        "right": 60
+      },
+      "params": [
+        {
+          "key": "poster",
+          "group": "文字",
+          "type": "textarea",
+          "rows": 8,
+          "label": "海报文字（每行：文字 | 样式）",
+          "hint": "样式可写 accent、outline、rule、hook，用空格分隔；中文用 / 分词。",
+          "default": ""
+        },
+        {
+          "key": "attribution",
+          "group": "文字",
+          "type": "text",
+          "label": "署名",
+          "default": ""
+        },
+        {
+          "key": "hook_glyph",
+          "group": "文字",
+          "type": "text",
+          "label": "钩子图解的符号",
+          "default": ""
+        },
+        {
+          "key": "uppercase",
+          "group": "文字",
+          "type": "boolean",
+          "label": "英文转大写",
+          "default": true
+        },
+        {
+          "key": "beat_frames",
+          "group": "节奏",
+          "type": "number",
+          "label": "每词停留帧数",
+          "default": 23,
+          "min": 15,
+          "max": 30
+        },
+        {
+          "key": "color_paper",
+          "group": "样式",
+          "type": "color",
+          "label": "纸色",
+          "default": "#EBE7DE"
+        },
+        {
+          "key": "color_ink",
+          "group": "样式",
+          "type": "color",
+          "label": "墨色",
+          "default": "#141412"
+        },
+        {
+          "key": "color_accent",
+          "group": "样式",
+          "type": "color",
+          "label": "强调色",
+          "default": "#E64124"
+        }
+      ],
+      "package_hash": "05e31f7e0edcd2918ebff7fa110f73892da1e8de42fa37db95b45584f0136a2b"
+    },
+    {
+      "id": "motion-showreel",
+      "version": "0.1.0",
+      "name": "动效技法集锦",
+      "description": "贯穿元素领着七段技法卡拍硬切：弹跳、动力字、点阵变形、网格、路径偏移、隧道、碎片拼字标。",
+      "entry": "template.js",
+      "styles": [
+        "template.css"
+      ],
+      "canvas": {
+        "width": 1920,
+        "height": 1080,
+        "fps": 30
+      },
+      "duration": {
+        "mode": "template",
+        "default_sec": 15.1,
+        "max_sec": 60
+      },
+      "slots": [
+        {
+          "id": "bgm",
+          "kind": "audio",
+          "label": "背景音乐",
+          "optional": true
+        }
+      ],
+      "audio": {
+        "source": "bgm"
+      },
+      "safe_area": {
+        "top": 40,
+        "bottom": 40,
+        "right": 40
+      },
+      "params": [
+        {
+          "key": "chapters",
+          "group": "内容",
+          "type": "textarea",
+          "rows": 8,
+          "label": "章节（每行：组件 | 章节名 | 拍数）",
+          "hint": "组件：bounce、kinetic、morph、grid、path、tunnel、shards。",
+          "default": ""
+        },
+        {
+          "key": "kinetic_word",
+          "group": "内容",
+          "type": "text",
+          "label": "动力字",
+          "default": ""
+        },
+        {
+          "key": "wordmark",
+          "group": "内容",
+          "type": "text",
+          "label": "片尾字标",
+          "default": ""
+        },
+        {
+          "key": "tagline",
+          "group": "内容",
+          "type": "text",
+          "label": "片尾副标",
+          "default": ""
+        },
+        {
+          "key": "reel_label",
+          "group": "内容",
+          "type": "text",
+          "label": "左上标签",
+          "default": ""
+        },
+        {
+          "key": "bpm",
+          "group": "节奏",
+          "type": "number",
+          "label": "BPM",
+          "default": 128,
+          "min": 60,
+          "max": 180
+        },
+        {
+          "key": "ball_shape",
+          "group": "贯穿元素",
+          "type": "select",
+          "label": "形状",
+          "default": "circle",
+          "options": [
+            {
+              "value": "circle",
+              "label": "圆形"
+            },
+            {
+              "value": "square",
+              "label": "方形"
+            }
+          ]
+        },
+        {
+          "key": "color_ink",
+          "group": "样式",
+          "type": "color",
+          "label": "墨色",
+          "default": "#111116"
+        },
+        {
+          "key": "color_cream",
+          "group": "样式",
+          "type": "color",
+          "label": "奶油色",
+          "default": "#EFEBE4"
+        },
+        {
+          "key": "color_red",
+          "group": "样式",
+          "type": "color",
+          "label": "红",
+          "default": "#FF3319"
+        },
+        {
+          "key": "color_blue",
+          "group": "样式",
+          "type": "color",
+          "label": "钴蓝",
+          "default": "#2A42FF"
+        }
+      ],
+      "package_hash": "2f2557c6b7665284f3d0b5a255c83371e0916957cfbaeb40da237b973bb4a071"
+    },
+    {
+      "id": "multicam-talk",
+      "version": "0.1.0",
+      "name": "多机位双语访谈",
+      "description": "三机位硬切的长访谈，中英双语字幕，关键句出白色大字金句，可选人物压字。",
+      "entry": "template.js",
+      "styles": [
+        "template.css"
+      ],
+      "canvas": {
+        "width": 1440,
+        "height": 1080,
+        "fps": 30
+      },
+      "duration": {
+        "mode": "slot",
+        "slot": "main",
+        "default_sec": 30,
+        "max_sec": 900
+      },
+      "slots": [
+        {
+          "id": "main",
+          "kind": "video",
+          "label": "正面机位",
+          "alpha": false,
+          "fit": "cover"
+        },
+        {
+          "id": "cam2",
+          "kind": "video",
+          "label": "特写机位（同步）",
+          "alpha": false,
+          "fit": "cover",
+          "optional": true
+        },
+        {
+          "id": "cam3",
+          "kind": "video",
+          "label": "全景机位（同步）",
+          "alpha": false,
+          "fit": "cover",
+          "optional": true
+        },
+        {
+          "id": "cutout",
+          "kind": "video",
+          "label": "人物抠像（与正面机位同步，带透明通道）",
+          "alpha": true,
+          "fit": "cover",
+          "optional": true
+        }
+      ],
+      "audio": {
+        "source": "main"
+      },
+      "safe_area": {
+        "top": 40,
+        "bottom": 40,
+        "right": 40
+      },
+      "params": [
+        {
+          "key": "cuts",
+          "group": "机位",
+          "type": "textarea",
+          "rows": 6,
+          "label": "机位切换（每行：秒 机位，机位 main/punch/close/wide，留空自动）",
+          "default": ""
+        },
+        {
+          "key": "cut_every",
+          "group": "机位",
+          "type": "number",
+          "label": "自动切换间隔（秒）",
+          "default": 8,
+          "min": 2
+        },
+        {
+          "key": "subtitles_enabled",
+          "group": "字幕",
+          "type": "boolean",
+          "label": "显示双语字幕",
+          "default": false
+        },
+        {
+          "key": "cues",
+          "group": "字幕",
+          "type": "cues",
+          "label": "双语字幕（每行：开始 结束 中文 | English）",
+          "default": ""
+        },
+        {
+          "key": "cards",
+          "group": "大字",
+          "type": "textarea",
+          "rows": 6,
+          "label": "大字（每行：开始 结束 | 版式 | 小字或副标题 | 大字）",
+          "hint": "版式 left、top，留空自动；大字用 / 换行。",
+          "default": ""
+        },
+        {
+          "key": "focus_x",
+          "group": "画面",
+          "type": "number",
+          "label": "人脸水平位置（%）",
+          "default": 50,
+          "min": 0,
+          "max": 100
+        },
+        {
+          "key": "focus_y",
+          "group": "画面",
+          "type": "number",
+          "label": "人脸垂直位置（%）",
+          "default": 32,
+          "min": 0,
+          "max": 100
+        },
+        {
+          "key": "face_left",
+          "group": "画面",
+          "type": "number",
+          "label": "人脸左缘（%，无抠像时大字不越过）",
+          "default": 38,
+          "min": 10,
+          "max": 90
+        }
+      ],
+      "package_hash": "698892941fd0956f6d526ab2febab4afe3bb28aca01c0ac5867d0f9dceb9bb2a"
+    },
+    {
+      "id": "papercut",
+      "version": "0.1.0",
+      "name": "剪纸绘本片头",
+      "description": "分层纸片按定格节奏拼成绘本画面，角色像别针连接，标题逐字落下。",
+      "entry": "template.js",
+      "styles": [
+        "template.css"
+      ],
+      "canvas": {
+        "width": 1080,
+        "height": 1920,
+        "fps": 30
+      },
+      "duration": {
+        "mode": "fixed",
+        "default_sec": 14,
+        "max_sec": 14
+      },
+      "slots": [
+        {
+          "id": "bgm",
+          "kind": "audio",
+          "label": "背景音乐",
+          "optional": true
+        }
+      ],
+      "audio": {
+        "source": "bgm"
+      },
+      "safe_area": {
+        "top": 150,
+        "bottom": 320,
+        "right": 60
+      },
+      "params": [
+        {
+          "key": "channel",
+          "group": "文字",
+          "type": "text",
+          "label": "频道名",
+          "default": ""
+        },
+        {
+          "key": "episode",
+          "group": "文字",
+          "type": "text",
+          "label": "集数",
+          "default": ""
+        },
+        {
+          "key": "title",
+          "group": "文字",
+          "type": "textarea",
+          "rows": 2,
+          "label": "标题（可换行）",
+          "default": ""
+        },
+        {
+          "key": "tag",
+          "group": "文字",
+          "type": "text",
+          "label": "底部标签",
+          "default": ""
+        },
+        {
+          "key": "hero",
+          "group": "画面",
+          "type": "select",
+          "label": "主角",
+          "default": "fox",
+          "options": [
+            {
+              "value": "fox",
+              "label": "狐狸"
+            },
+            {
+              "value": "rabbit",
+              "label": "兔子"
+            },
+            {
+              "value": "bird",
+              "label": "小鸟"
+            }
+          ]
+        },
+        {
+          "key": "hero_color",
+          "group": "画面",
+          "type": "color",
+          "label": "主角颜色",
+          "default": "#E8782A"
+        },
+        {
+          "key": "layers",
+          "group": "画面",
+          "type": "textarea",
+          "rows": 4,
+          "label": "背景层（JSON 数组，kind: sky/moon/stars/hill/cloud）",
+          "default": "[]",
+          "editor_schema": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "default": "sky"
+                }
+              }
+            }
+          }
+        },
+        {
+          "key": "color_table",
+          "group": "样式",
+          "type": "color",
+          "label": "台面色",
+          "default": "#F2F2F2"
+        },
+        {
+          "key": "color_sky",
+          "group": "样式",
+          "type": "color",
+          "label": "天空色",
+          "default": "#1E2C6B"
+        },
+        {
+          "key": "color_hill",
+          "group": "样式",
+          "type": "color",
+          "label": "草地色",
+          "default": "#3D7F36"
+        },
+        {
+          "key": "color_moon",
+          "group": "样式",
+          "type": "color",
+          "label": "月星色",
+          "default": "#F4C542"
+        },
+        {
+          "key": "color_text",
+          "group": "样式",
+          "type": "color",
+          "label": "标题色",
+          "default": "#1E2C6B"
+        },
+        {
+          "key": "color_sub",
+          "group": "样式",
+          "type": "color",
+          "label": "集数色",
+          "default": "#D9533F"
+        }
+      ],
+      "package_hash": "7da7b6714ad1a5d1f4aee27868b8b253ff030db3ab8e516daea8560c792d9b28"
+    },
+    {
+      "id": "pip-lineart",
+      "version": "0.2.0",
+      "name": "口播画中画 · 线稿讲解",
+      "description": "开场口播全屏，随后人物缩成圆形画中画，并可按场景切换到左下、下半屏或全屏；主画面按讲解场景逐个呈现：新闻标题卡、用户素材（截图或视频，可圈出重点并推近）、观点、单图、对比、步骤、数据、因果、清单、金句、手绘线稿，元素可在说到对应词时出现；双语字幕。原声和时长不变。",
+      "entry": "template.js",
+      "styles": [
+        "template.css"
+      ],
+      "canvas": {
+        "width": 1080,
+        "height": 1920,
+        "fps": 30
+      },
+      "duration": {
+        "mode": "slot",
+        "slot": "main",
+        "default_sec": 51,
+        "max_sec": 600
+      },
+      "slots": [
+        {
+          "id": "main",
+          "kind": "video",
+          "label": "口播视频",
+          "alpha": false,
+          "fit": "cover"
+        },
+        {
+          "id": "m1",
+          "kind": "media",
+          "label": "素材 1（图片或视频）",
+          "fit": "cover",
+          "optional": true
+        },
+        {
+          "id": "m2",
+          "kind": "media",
+          "label": "素材 2（图片或视频）",
+          "fit": "cover",
+          "optional": true
+        },
+        {
+          "id": "m3",
+          "kind": "media",
+          "label": "素材 3（图片或视频）",
+          "fit": "cover",
+          "optional": true
+        },
+        {
+          "id": "m4",
+          "kind": "media",
+          "label": "素材 4（图片或视频）",
+          "fit": "cover",
+          "optional": true
+        },
+        {
+          "id": "m5",
+          "kind": "media",
+          "label": "素材 5（图片或视频）",
+          "fit": "cover",
+          "optional": true
+        },
+        {
+          "id": "m6",
+          "kind": "media",
+          "label": "素材 6（图片或视频）",
+          "fit": "cover",
+          "optional": true
+        }
+      ],
+      "audio": {
+        "source": "main"
+      },
+      "safe_area": {
+        "top": 120,
+        "bottom": 300,
+        "right": 140
+      },
+      "params": [
+        {
+          "key": "topic",
+          "group": "文字",
+          "type": "text",
+          "label": "主题（第一个要点出现前显示）",
+          "default": "",
+          "max_length": 17
+        },
+        {
+          "key": "materials",
+          "group": "讲解场景",
+          "type": "textarea",
+          "rows": 4,
+          "label": "素材说明（给模型看）",
+          "hint": "每行：素材ID | 内容说明 | 来源。例如：m1 | 杭州中院公众号的案件通报截图 | 杭州中院",
+          "default": ""
+        },
+        {
+          "key": "scenes",
+          "group": "讲解场景",
+          "type": "scenes",
+          "label": "讲解场景（JSON 数组）",
+          "rows": 16,
+          "hint": "每个场景一个对象：start、end（秒）、type 及该类型字段；可选 title、at（各元素出现的绝对秒数）、pip（人物布局 br/bl/split/full）。类型：single、compare、steps、stat、cause、list、quote、sketch、headline、media、opinion。；chapter 为章节卡：index 从1连续递增、title 最多12字、subtitle 可选最多20字，时长2～4秒，不填写pip。",
+          "help": "图标可选：bulb（灯泡/想法）、chart（图表）、growth（增长）、money（钱币）、clock（时钟）、target（目标）、rocket（火箭/起飞）、people（人群）、phone（手机）、heart（爱心）、check（打勾）、warning（警告）、gear（齿轮/方法）、chat（对话）、book（书本/学习）、globe（地球）、user（个人）、star（星星/亮点）、fire（火/爆款）、bolt（闪电/快）、eye（眼睛/看）、camera（相机）、video（视频）、music（音乐）、cart（购物车）、gift（礼物）、lock（锁/安全）、key（钥匙/关键）、search（搜索）、home（家）、calendar（日历）、trophy（奖杯）、like（点赞）、smile（开心）、sad（难过）、coffee（咖啡）、leaf（叶子/自然）、sun（太阳）、cloud（云）、pen（笔/写）、mail（邮件）、shield（保护）、flag（旗帜/里程碑）、puzzle（拼图/组合）、hourglass（沙漏/时间）、pin（定位）、mic（麦克风）、battery（电量/精力）、question（问号）",
+          "default": [],
+          "editor_schema": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "start": {
+                  "type": "number",
+                  "default": 2.4
+                },
+                "end": {
+                  "type": "number",
+                  "default": 8.6
+                },
+                "type": {
+                  "type": "string",
+                  "default": "headline"
+                },
+                "source": {
+                  "type": "string"
+                },
+                "tag": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "media": {
+                  "type": "string"
+                },
+                "focus": {
+                  "type": "object",
+                  "properties": {
+                    "x": {
+                      "type": "number",
+                      "default": 8
+                    },
+                    "y": {
+                      "type": "number",
+                      "default": 30
+                    },
+                    "w": {
+                      "type": "number",
+                      "default": 70
+                    },
+                    "h": {
+                      "type": "number",
+                      "default": 22
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "key": "subtitles_enabled",
+          "group": "字幕",
+          "type": "boolean",
+          "label": "添加字幕",
+          "default": false,
+          "hint": "勾选后显示字幕；关闭时保留字幕内容。"
+        },
+        {
+          "key": "cues",
+          "group": "字幕",
+          "type": "cues",
+          "label": "双语字幕",
+          "hint": "中英双语字幕，每行“开始秒 结束秒 中文 | English”；最多300条，中文最多19字，英文最多33个字符（含空格/标点）。英文须为简短英文译文，不用中文、表情或换行；中文过长按给定时间轴细分。",
+          "default": ""
+        },
+        {
+          "key": "intro_sec",
+          "group": "画中画",
+          "type": "time",
+          "label": "开场全屏时长（秒）",
+          "default": 1.6,
+          "min": 0
+        },
+        {
+          "key": "pip_side",
+          "group": "画中画",
+          "type": "select",
+          "label": "画中画位置",
+          "default": "right",
+          "options": [
+            {
+              "value": "right",
+              "label": "右下"
+            },
+            {
+              "value": "left",
+              "label": "左下"
+            }
+          ]
+        },
+        {
+          "key": "focus_x",
+          "group": "画中画",
+          "type": "number",
+          "label": "人脸水平位置（%）",
+          "default": 50,
+          "min": 0,
+          "max": 100
+        },
+        {
+          "key": "focus_y",
+          "group": "画中画",
+          "type": "number",
+          "label": "人脸垂直位置（%）",
+          "default": 30,
+          "min": 0,
+          "max": 100
+        },
+        {
+          "key": "color_accent",
+          "group": "样式",
+          "type": "color",
+          "label": "强调色",
+          "default": "#FF7A45"
+        },
+        {
+          "key": "color_ink",
+          "group": "样式",
+          "type": "color",
+          "label": "线稿颜色",
+          "default": "#1F2430"
+        },
+        {
+          "key": "color_paper",
+          "group": "样式",
+          "type": "color",
+          "label": "纸张底色",
+          "default": "#FBF7EE"
+        }
+      ],
+      "package_hash": "f9e0005935aa0f71cdf091ee7965c02c5e64dc015b27051a91f7e26e44e48449"
+    },
+    {
+      "id": "talking-card",
+      "version": "0.1.0",
+      "name": "口播内容卡",
+      "description": "口播视频铺满全屏，上方纸质内容卡依次播放打字机、文字散落、节奏柱和大字高亮；中段可以切到聚焦模式（卡片放大居中、口播压暗）。",
+      "entry": "template.js",
+      "styles": [
+        "template.css"
+      ],
+      "canvas": {
+        "width": 1080,
+        "height": 1920,
+        "fps": 30
+      },
+      "duration": {
+        "mode": "slot",
+        "slot": "main",
+        "default_sec": 21,
+        "max_sec": 600
+      },
+      "slots": [
+        {
+          "id": "main",
+          "kind": "video",
+          "label": "口播视频",
+          "alpha": false,
+          "fit": "cover"
+        }
+      ],
+      "audio": {
+        "source": "main"
+      },
+      "safe_area": {
+        "top": 120,
+        "bottom": 360,
+        "right": 160
+      },
+      "params": [
+        {
+          "key": "title",
+          "group": "文字",
+          "type": "text",
+          "label": "固定标题",
+          "default": "",
+          "max_length": 31
+        },
+        {
+          "key": "typing_text",
+          "group": "文字",
+          "type": "text",
+          "label": "打字机文字（随后散落）",
+          "default": "",
+          "max_length": 56
+        },
+        {
+          "key": "hl_1",
+          "group": "文字",
+          "type": "text",
+          "label": "结尾大字 · 前半（主色）",
+          "default": "",
+          "max_length": 14
+        },
+        {
+          "key": "hl_2",
+          "group": "文字",
+          "type": "text",
+          "label": "结尾大字 · 后半（高亮）",
+          "default": "",
+          "max_length": 14
+        },
+        {
+          "key": "subtitles_enabled",
+          "group": "字幕",
+          "type": "boolean",
+          "label": "添加字幕",
+          "default": false,
+          "hint": "勾选后显示字幕；关闭时保留字幕内容。"
+        },
+        {
+          "key": "cues",
+          "group": "字幕",
+          "type": "cues",
+          "label": "字幕",
+          "hint": "逐句中文字幕，格式为“开始秒 结束秒 文字”。最多300条、每条最多80字（实际最多4行），通常请控制在20字内；长句按已有时间轴细分，连续英文或数字词不超过23字。",
+          "default": ""
+        },
+        {
+          "key": "focus_ranges",
+          "group": "时间",
+          "type": "ranges",
+          "label": "聚焦模式时间段",
+          "hint": "只选最关键的一段，格式为“开始秒 结束秒”；恰好1段，持续3～6秒，开始不早于5秒，两端对齐给定字幕/时间轴句界±0.3秒。此时卡片放大，标题和字幕会隐藏。",
+          "default": ""
+        },
+        {
+          "key": "typing_start",
+          "group": "时间",
+          "type": "time",
+          "label": "开始打字（秒）",
+          "default": 0.3,
+          "min": 0
+        },
+        {
+          "key": "typing_cps",
+          "group": "时间",
+          "type": "number",
+          "label": "打字速度（字/秒）",
+          "default": 7,
+          "min": 1,
+          "max": 30
+        },
+        {
+          "key": "fall_at",
+          "group": "时间",
+          "type": "time",
+          "label": "文字散落（秒）",
+          "default": 3.6,
+          "min": 0
+        },
+        {
+          "key": "bars_start",
+          "group": "时间",
+          "type": "time",
+          "label": "节奏柱出现（秒）",
+          "default": 5.2,
+          "min": 0
+        },
+        {
+          "key": "highlight_start",
+          "group": "时间",
+          "type": "time",
+          "label": "结尾大字出现（秒）",
+          "default": 17.2,
+          "min": 0
+        },
+        {
+          "key": "bar_count",
+          "group": "样式",
+          "type": "number",
+          "label": "节奏柱数量",
+          "default": 8,
+          "min": 3,
+          "max": 12
+        },
+        {
+          "key": "color_primary",
+          "group": "样式",
+          "type": "color",
+          "label": "主色",
+          "default": "#2448C9"
+        },
+        {
+          "key": "color_accent",
+          "group": "样式",
+          "type": "color",
+          "label": "高亮色",
+          "default": "#F4B731"
+        },
+        {
+          "key": "title_color",
+          "group": "样式",
+          "type": "color",
+          "label": "标题颜色",
+          "default": "#FFFFFF"
+        }
+      ],
+      "package_hash": "7db72806075567fd53e7ca6aee14de270004b512c9f78b94d65f9b2729d9a8e4"
+    },
+    {
+      "id": "talking-chapters",
+      "version": "0.1.0",
+      "name": "横屏口播章节卡",
+      "description": "横屏口播，剪切点推镜，要点配编号章节卡和手绘涂鸦，关键句压在画面底部。",
+      "entry": "template.js",
+      "styles": [
+        "template.css"
+      ],
+      "canvas": {
+        "width": 1920,
+        "height": 1080,
+        "fps": 30
+      },
+      "duration": {
+        "mode": "slot",
+        "slot": "main",
+        "default_sec": 30.6,
+        "max_sec": 600
+      },
+      "slots": [
+        {
+          "id": "main",
+          "kind": "video",
+          "label": "口播视频（横屏）",
+          "alpha": false,
+          "fit": "cover"
+        }
+      ],
+      "audio": {
+        "source": "main"
+      },
+      "safe_area": {
+        "top": 40,
+        "bottom": 40,
+        "right": 40
+      },
+      "params": [
+        {
+          "key": "chapters",
+          "group": "章节",
+          "type": "textarea",
+          "rows": 5,
+          "label": "章节卡（每行：开始秒 结束秒 | 标题 | 涂鸦图标）",
+          "default": ""
+        },
+        {
+          "key": "key_lines",
+          "group": "章节",
+          "type": "textarea",
+          "rows": 5,
+          "label": "关键句（每行：开始秒 结束秒 文字）",
+          "default": ""
+        },
+        {
+          "key": "cuts",
+          "group": "推镜",
+          "type": "textarea",
+          "rows": 2,
+          "label": "剪切点（秒，留空按间隔）",
+          "default": ""
+        },
+        {
+          "key": "cut_every",
+          "group": "推镜",
+          "type": "number",
+          "label": "默认剪切间隔（秒）",
+          "default": 3.5,
+          "min": 1
+        },
+        {
+          "key": "focus_x",
+          "group": "画面",
+          "type": "number",
+          "label": "人脸水平位置（%）",
+          "default": 50,
+          "min": 0,
+          "max": 100
+        },
+        {
+          "key": "focus_y",
+          "group": "画面",
+          "type": "number",
+          "label": "人脸垂直位置（%）",
+          "default": 34,
+          "min": 0,
+          "max": 100
+        },
+        {
+          "key": "face_bottom",
+          "group": "画面",
+          "type": "number",
+          "label": "人脸下沿（%）",
+          "default": 62,
+          "min": 0,
+          "max": 100
+        },
+        {
+          "key": "color_card",
+          "group": "样式",
+          "type": "color",
+          "label": "章节卡底色",
+          "default": "#F2F2F2"
+        },
+        {
+          "key": "color_ink",
+          "group": "样式",
+          "type": "color",
+          "label": "章节卡文字",
+          "default": "#26262B"
+        },
+        {
+          "key": "color_accent",
+          "group": "样式",
+          "type": "color",
+          "label": "强调色",
+          "default": "#D94A3D"
+        }
+      ],
+      "package_hash": "2099de7659e5e6308ecf259c06e92d87c2e094fd6ca61f887e430c72545fb388"
+    },
+    {
+      "id": "talking-notes",
+      "version": "0.1.0",
+      "name": "竖屏要点标注",
+      "description": "单机位竖屏口播，只用顶部章节标题和左下黄色要点条提示结构。",
+      "entry": "template.js",
+      "styles": [
+        "template.css"
+      ],
+      "canvas": {
+        "width": 1080,
+        "height": 1920,
+        "fps": 30
+      },
+      "duration": {
+        "mode": "slot",
+        "slot": "main",
+        "default_sec": 166,
+        "max_sec": 600
+      },
+      "slots": [
+        {
+          "id": "main",
+          "kind": "video",
+          "label": "口播视频",
+          "alpha": false,
+          "fit": "cover"
+        }
+      ],
+      "audio": {
+        "source": "main"
+      },
+      "safe_area": {
+        "top": 150,
+        "bottom": 320,
+        "right": 60
+      },
+      "params": [
+        {
+          "key": "chapters",
+          "group": "标注",
+          "type": "textarea",
+          "rows": 6,
+          "label": "章节标题（每行：开始 结束 | 序号 | 小标题 | 大标题）",
+          "default": ""
+        },
+        {
+          "key": "labels",
+          "group": "标注",
+          "type": "textarea",
+          "rows": 8,
+          "label": "要点条（每行：开始 结束 | 主文字 | 副文字）",
+          "default": ""
+        },
+        {
+          "key": "focus_x",
+          "group": "画面",
+          "type": "number",
+          "label": "人脸水平位置（%）",
+          "default": 50,
+          "min": 0,
+          "max": 100
+        },
+        {
+          "key": "focus_y",
+          "group": "画面",
+          "type": "number",
+          "label": "人脸垂直位置（%）",
+          "default": 30,
+          "min": 0,
+          "max": 100
+        },
+        {
+          "key": "color_accent",
+          "group": "样式",
+          "type": "color",
+          "label": "强调色",
+          "default": "#FBE00E"
+        },
+        {
+          "key": "color_accent_text",
+          "group": "样式",
+          "type": "color",
+          "label": "强调色上的文字",
+          "default": "#111111"
+        }
+      ],
+      "package_hash": "9b21a901c7d1f21a0b905c46df94636efc2997244693a912ca04a438b25cd723"
+    },
+    {
+      "id": "terminal-launch",
+      "version": "0.1.0",
+      "name": "终端发布片",
+      "description": "赤陶底上一个黑色终端，命令逐字打出，日志与 diff 匀速流过，结果同步搭建，多终端打勾，安装命令收尾。",
+      "entry": "template.js",
+      "styles": [
+        "template.css"
+      ],
+      "canvas": {
+        "width": 1920,
+        "height": 1080,
+        "fps": 30
+      },
+      "duration": {
+        "mode": "fixed",
+        "default_sec": 40,
+        "max_sec": 40
+      },
+      "slots": [
+        {
+          "id": "bgm",
+          "kind": "audio",
+          "label": "背景音乐",
+          "optional": true
+        }
+      ],
+      "audio": {
+        "source": "bgm"
+      },
+      "safe_area": {
+        "top": 40,
+        "bottom": 40,
+        "right": 40
+      },
+      "params": [
+        {
+          "key": "hook",
+          "group": "文案",
+          "type": "textarea",
+          "rows": 2,
+          "label": "开场句",
+          "default": ""
+        },
+        {
+          "key": "product",
+          "group": "文案",
+          "type": "text",
+          "label": "产品名",
+          "default": ""
+        },
+        {
+          "key": "tagline",
+          "group": "文案",
+          "type": "text",
+          "label": "一句话",
+          "default": ""
+        },
+        {
+          "key": "welcome",
+          "group": "终端",
+          "type": "textarea",
+          "rows": 2,
+          "label": "欢迎框说明",
+          "default": ""
+        },
+        {
+          "key": "command",
+          "group": "终端",
+          "type": "text",
+          "label": "命令",
+          "default": ""
+        },
+        {
+          "key": "log",
+          "group": "终端",
+          "type": "textarea",
+          "rows": 14,
+          "label": "日志（每行：类型 | 文本）",
+          "default": ""
+        },
+        {
+          "key": "result_title",
+          "group": "结果窗口",
+          "type": "text",
+          "label": "结果标题",
+          "default": ""
+        },
+        {
+          "key": "result_sub",
+          "group": "结果窗口",
+          "type": "text",
+          "label": "结果副标题",
+          "default": ""
+        },
+        {
+          "key": "result_cards",
+          "group": "结果窗口",
+          "type": "number",
+          "label": "结果卡片数",
+          "default": 3,
+          "min": 1,
+          "max": 4
+        },
+        {
+          "key": "grid_count",
+          "group": "终端",
+          "type": "number",
+          "label": "并排终端数",
+          "default": 4,
+          "min": 1,
+          "max": 4
+        },
+        {
+          "key": "grid_done",
+          "group": "终端",
+          "type": "text",
+          "label": "并排终端完成文字",
+          "default": ""
+        },
+        {
+          "key": "install",
+          "group": "文案",
+          "type": "text",
+          "label": "安装命令",
+          "default": ""
+        },
+        {
+          "key": "color_bg",
+          "group": "样式",
+          "type": "color",
+          "label": "底色",
+          "default": "#DD6651"
+        },
+        {
+          "key": "color_accent",
+          "group": "样式",
+          "type": "color",
+          "label": "终端强调色",
+          "default": "#E8724F"
+        }
+      ],
+      "package_hash": "7762c1712fcd3ac689355a9e228a1598df3d8b913e25f8f79588c4e3077b5f06"
+    },
+    {
+      "id": "whiteboard",
+      "version": "0.1.0",
+      "name": "手绘白板讲解",
+      "description": "一支笔在横线纸上逐笔画出图形、写出要点，镜头跟随笔尖，结尾拉远看全貌。",
+      "entry": "template.js",
+      "styles": [
+        "template.css"
+      ],
+      "canvas": {
+        "width": 1080,
+        "height": 1920,
+        "fps": 30
+      },
+      "duration": {
+        "mode": "template",
+        "default_sec": 27,
+        "max_sec": 180
+      },
+      "slots": [
+        {
+          "id": "bgm",
+          "kind": "audio",
+          "label": "背景音乐",
+          "optional": true
+        }
+      ],
+      "audio": {
+        "source": "bgm"
+      },
+      "safe_area": {
+        "top": 150,
+        "bottom": 320,
+        "right": 60
+      },
+      "params": [
+        {
+          "key": "title",
+          "group": "内容",
+          "type": "text",
+          "label": "标题",
+          "default": ""
+        },
+        {
+          "key": "steps",
+          "group": "内容",
+          "type": "textarea",
+          "rows": 14,
+          "label": "步骤（JSON 数组）",
+          "hint": "每项：text、icon、note、mark（ring/highlight）、fill、color。icon 取自 icons.js。",
+          "default": "[]",
+          "editor_schema": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "text": {
+                  "type": "string"
+                },
+                "icon": {
+                  "type": "string"
+                },
+                "note": {
+                  "type": "string"
+                },
+                "mark": {
+                  "type": "string"
+                },
+                "fill": {
+                  "type": "boolean",
+                  "default": true
+                },
+                "color": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        {
+          "key": "color_paper",
+          "group": "样式",
+          "type": "color",
+          "label": "纸色",
+          "default": "#FBF7EC"
+        },
+        {
+          "key": "color_pen",
+          "group": "样式",
+          "type": "color",
+          "label": "笔色",
+          "default": "#3A3A3A"
+        },
+        {
+          "key": "color_accent",
+          "group": "样式",
+          "type": "color",
+          "label": "红笔色",
+          "default": "#D9534F"
+        },
+        {
+          "key": "color_marker",
+          "group": "样式",
+          "type": "color",
+          "label": "荧光笔色",
+          "default": "#FFE27A"
+        }
+      ],
+      "package_hash": "02b943a20ed4f1328aa6525efde0f850f6766b2cded5ff68d33650e4e4818734"
+    },
+    {
+      "id": "word-captions",
+      "version": "0.1.0",
+      "name": "逐词字幕口播",
+      "description": "真人口播铺满全屏，念到哪个词哪个词弹出，关键词变色，强调处推镜。",
+      "entry": "template.js",
+      "styles": [
+        "template.css"
+      ],
+      "canvas": {
+        "width": 1080,
+        "height": 1920,
+        "fps": 30
+      },
+      "duration": {
+        "mode": "slot",
+        "slot": "main",
+        "default_sec": 20,
+        "max_sec": 600
+      },
+      "slots": [
+        {
+          "id": "main",
+          "kind": "video",
+          "label": "口播视频",
+          "alpha": false,
+          "fit": "cover"
+        }
+      ],
+      "audio": {
+        "source": "main"
+      },
+      "safe_area": {
+        "top": 270,
+        "bottom": 340,
+        "right": 60
+      },
+      "params": [
+        {
+          "key": "words",
+          "group": "字幕",
+          "type": "textarea",
+          "rows": 12,
+          "label": "逐词时间轴（每行：开始秒 结束秒 词，关键词行尾加 *）",
+          "default": ""
+        },
+        {
+          "key": "max_words",
+          "group": "字幕",
+          "type": "number",
+          "label": "每屏最多词数",
+          "default": 3,
+          "min": 1,
+          "max": 4
+        },
+        {
+          "key": "max_chars",
+          "group": "字幕",
+          "type": "number",
+          "label": "每屏最多字符（中文）",
+          "default": 12,
+          "min": 4,
+          "max": 20
+        },
+        {
+          "key": "uppercase",
+          "group": "字幕",
+          "type": "boolean",
+          "label": "英文转大写",
+          "default": true
+        },
+        {
+          "key": "punch_enabled",
+          "group": "推镜",
+          "type": "boolean",
+          "label": "启用推镜",
+          "default": true
+        },
+        {
+          "key": "punch_amount",
+          "group": "推镜",
+          "type": "number",
+          "label": "推镜幅度（%）",
+          "default": 10,
+          "min": 8,
+          "max": 12
+        },
+        {
+          "key": "punch_times",
+          "group": "推镜",
+          "type": "textarea",
+          "rows": 2,
+          "label": "推镜时刻（秒，留空按关键词自动）",
+          "default": ""
+        },
+        {
+          "key": "question",
+          "group": "提问卡",
+          "type": "text",
+          "label": "提问卡文字（留空不显示）",
+          "default": ""
+        },
+        {
+          "key": "question_user",
+          "group": "提问卡",
+          "type": "text",
+          "label": "提问人",
+          "default": ""
+        },
+        {
+          "key": "question_sec",
+          "group": "提问卡",
+          "type": "time",
+          "label": "提问卡持续秒数",
+          "default": 3
+        },
+        {
+          "key": "focus_x",
+          "group": "画面",
+          "type": "number",
+          "label": "人脸水平位置（%）",
+          "default": 50,
+          "min": 0,
+          "max": 100
+        },
+        {
+          "key": "focus_y",
+          "group": "画面",
+          "type": "number",
+          "label": "人脸垂直位置（%）",
+          "default": 30,
+          "min": 0,
+          "max": 100
+        },
+        {
+          "key": "color_text",
+          "group": "样式",
+          "type": "color",
+          "label": "字幕色",
+          "default": "#FFFFFF"
+        },
+        {
+          "key": "color_highlight",
+          "group": "样式",
+          "type": "color",
+          "label": "高亮色",
+          "default": "#FFD500"
+        },
+        {
+          "key": "subtitles_enabled",
+          "type": "boolean",
+          "label": "显示逐词字幕",
+          "group": "字幕",
+          "default": false
+        }
+      ],
+      "package_hash": "a46b2d2fd69cbd47492e6cc303de6074b52a9ac0916c83038ad5cf320bb642e3"
+    },
+    {
+      "id": "gemini-lineart",
+      "version": "0.1.3",
+      "name": "AI 线稿讲解 · Gemini",
+      "description": "将 Gemini 为口播内容绘制的矢量场景渲染为纸面线稿画中画。",
+      "entry": "template.js",
+      "styles": [
+        "template.css"
+      ],
+      "canvas": {
+        "width": 1080,
+        "height": 1920,
+        "fps": 30
+      },
+      "duration": {
+        "mode": "slot",
+        "slot": "main",
+        "default_sec": 12,
+        "max_sec": 600
+      },
+      "slots": [
+        {
+          "id": "main",
+          "kind": "video",
+          "label": "口播成片",
+          "alpha": false,
+          "fit": "cover"
+        }
+      ],
+      "audio": {
+        "source": "main"
+      },
+      "params": [
+        {
+          "key": "aspect_ratio",
+          "type": "select",
+          "label": "成片画幅",
+          "default": "3:4",
+          "options": [
+            {
+              "value": "3:4",
+              "label": "竖屏 3:4"
+            },
+            {
+              "value": "9:16",
+              "label": "竖屏 9:16"
+            },
+            {
+              "value": "16:9",
+              "label": "横屏 16:9"
+            }
+          ]
+        },
+        {
+          "key": "topic",
+          "type": "text",
+          "label": "主题",
+          "default": "",
+          "max_length": 20
+        },
+        {
+          "key": "scenes",
+          "type": "scenes",
+          "label": "绘图场景",
+          "default": []
+        },
+        {
+          "key": "focus_x",
+          "type": "number",
+          "label": "人物横向取景",
+          "min": 0,
+          "max": 100,
+          "default": 50
+        },
+        {
+          "key": "focus_y",
+          "type": "number",
+          "label": "人物纵向取景",
+          "min": 0,
+          "max": 100,
+          "default": 30
+        },
+        {
+          "key": "subtitles_enabled",
+          "type": "boolean",
+          "label": "显示字幕",
+          "default": false
+        }
+      ],
+      "package_hash": "2d21dbe2a6d03fb6a198ba9241ca75d103a2a2aad9d5dcd0e65afa67a88b2198"
+    }
+  ]
+}

@@ -1,0 +1,68 @@
+/* 复用时间线浮层的滚动和按钮样式，帧数与音量使用等宽数字。 */
+.edit-point-menu {
+  --control-height: var(--control-small);
+  min-width: 0;
+  font-size: var(--font-small);
+  font-variant-numeric: tabular-nums;
+}
+
+.edit-point-value {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  padding: var(--space-1) var(--space-2);
+}
+
+.edit-point-value .ui-bare {
+  color: var(--hint);
+  font-size: var(--font-small);
+}
+
+.edit-point-value .ui-bare:hover:not(:disabled),
+.edit-point-value .ui-bare:focus-visible {
+  text-decoration: underline;
+}
+
+.edit-point-value .ui-input {
+  flex: 1;
+  max-width: 92px;
+  margin-left: auto;
+  padding: var(--space-1) var(--space-2);
+  font: var(--font-small) var(--mono);
+}
+
+.edit-point-menu > p {
+  margin: 0;
+  padding: var(--space-1) var(--space-2);
+  font-size: var(--font-caption);
+  line-height: 1.5;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.edit-point-menu > .edit-point-section {
+  margin-top: var(--space-1);
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--line);
+}
+
+.edit-point-menu > p[role='alert'] {
+  color: var(--err);
+}
+
+.edit-point-menu > .ui-button {
+  display: flex;
+  width: 100%;
+  justify-content: flex-start;
+}
+
+.edit-point-menu .ui-button[aria-current='true'] {
+  color: var(--primary);
+  opacity: 1;
+}
+
+.edit-point-menu .ui-button > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

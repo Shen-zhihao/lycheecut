@@ -1,0 +1,87 @@
+.loudness-match {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+  padding: var(--space-2);
+  overflow-wrap: anywhere;
+}
+
+.loudness-presets {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-1);
+}
+
+.loudness-presets .ui-button {
+  padding-inline: var(--space-1);
+  font-size: var(--font-caption);
+}
+
+.loudness-presets .ui-button[aria-pressed='true'] {
+  color: var(--primary-strong);
+  background: var(--accent-soft);
+  border-color: var(--primary);
+}
+
+.loudness-match label,
+.loudness-match header,
+.loudness-match footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-1);
+}
+
+.loudness-match label .ui-input {
+  width: 6.5em;
+  height: var(--control-small);
+  padding: 0 var(--space-2);
+  font: var(--font-small) var(--mono);
+}
+
+.loudness-match p,
+.loudness-match ul {
+  margin: 0;
+  padding: 0;
+  color: var(--muted);
+  font-size: var(--font-caption);
+  line-height: 1.6;
+}
+
+.loudness-match ul {
+  max-height: min(30dvh, 180px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  list-style: none;
+  scrollbar-width: thin;
+}
+
+.loudness-match ul:focus-visible {
+  outline: 1px solid var(--primary);
+}
+
+.loudness-match li {
+  padding-block: var(--space-1);
+  border-top: 1px solid var(--line);
+}
+
+.loudness-match li strong {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--ink);
+  font-size: var(--font-small);
+}
+
+.loudness-match li span {
+  color: var(--warn);
+}
+
+.loudness-match footer {
+  position: sticky;
+  bottom: 0;
+  justify-content: flex-end;
+  padding-top: var(--space-1);
+  background: var(--paper);
+  border-top: 1px solid var(--line);
+}

@@ -1,0 +1,52 @@
+.account-menu-anchor {
+  display: flex;
+  flex: none;
+}
+
+.account-button {
+  height: var(--control-height);
+  min-width: 128px;
+  padding: 0 8px;
+  border-radius: 9px;
+  white-space: nowrap;
+  font-size: 12px;
+}
+
+.account-button:hover,
+.account-button[aria-expanded="true"] {
+  background: var(--soft);
+}
+
+.ui-popover.account-menu {
+  padding: var(--space-1);
+  border-radius: 9px;
+}
+
+.account-menu .ui-menu-items > .ui-button {
+  justify-content: flex-start;
+  gap: var(--space-2);
+  padding-inline: var(--space-2);
+  border: 0;
+  border-radius: 6px;
+  font-size: 12px;
+}
+
+.account-menu .ui-button[aria-current="page"] {
+  color: var(--primary);
+  background: var(--accent-soft);
+}
+
+.account-menu .ui-button:focus-visible {
+  outline-offset: -3px;
+}
+
+.account-menu-divider {
+  height: 1px;
+  margin-block: var(--space-1);
+  background: var(--line);
+}
+
+.account-menu .ui-menu-items > .account-session-action:not(:disabled):hover {
+  color: var(--err);
+  background: var(--err-soft);
+}

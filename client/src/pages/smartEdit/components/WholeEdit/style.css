@@ -1,0 +1,74 @@
+.workbench-library > .ui-tabs[data-size="sm"] {
+  gap: 0;
+}
+.workbench-library > .ui-tabs[data-size="sm"] > button {
+  flex: 1;
+  padding-inline: var(--space-1);
+}
+.workbench-panels:has(.whole-review) {
+  --library-width: clamp(260px, 24vw, 360px);
+}
+.workbench-library .whole-review {
+  flex: 0 0 auto;
+}
+.whole-review .transcript-lines {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-card);
+  flex: none;
+  max-height: 34vh;
+  padding-block: var(--space-1) var(--space-2);
+}
+.whole-review .review-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  grid-column: 2;
+}
+.whole-review .review-actions button {
+  padding-inline: var(--space-2);
+}
+.review-text {
+  border-block: 1px solid var(--line);
+  padding-block: var(--space-2);
+}
+.review-text summary {
+  cursor: pointer;
+  font-size: var(--font-small);
+  color: var(--primary);
+  font-weight: 600;
+}
+.review-text[open] {
+  overflow: auto;
+  max-height: 32vh;
+}
+.review-text > * + * {
+  margin-top: var(--space-2);
+}
+.review-phrase {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--padding-compact);
+  background: var(--soft);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-panel);
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+  font-size: var(--font-small);
+}
+.review-phrase > strong {
+  color: var(--ink);
+  font-size: var(--font-body);
+}
+.review-phrase > small {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.review-phrase .review-actions {
+  grid-column: 1;
+  gap: var(--space-2);
+}
+.review-phrase p {
+  margin: 0;
+  white-space: pre-wrap;
+}

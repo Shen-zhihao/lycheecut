@@ -1,0 +1,120 @@
+{
+  "id": "talking-chapters",
+  "version": "0.1.0",
+  "name": "横屏口播章节卡",
+  "description": "横屏口播，剪切点推镜，要点配编号章节卡和手绘涂鸦，关键句压在画面底部。",
+  "entry": "template.js",
+  "styles": [
+    "template.css"
+  ],
+  "canvas": {
+    "width": 1920,
+    "height": 1080,
+    "fps": 30
+  },
+  "duration": {
+    "mode": "slot",
+    "slot": "main",
+    "default_sec": 30.6,
+    "max_sec": 600
+  },
+  "slots": [
+    {
+      "id": "main",
+      "kind": "video",
+      "label": "口播视频（横屏）",
+      "alpha": false,
+      "fit": "cover"
+    }
+  ],
+  "audio": {
+    "source": "main"
+  },
+  "safe_area": {
+    "top": 40,
+    "bottom": 40,
+    "right": 40
+  },
+  "params": [
+    {
+      "key": "chapters",
+      "group": "章节",
+      "type": "textarea",
+      "rows": 5,
+      "label": "章节卡（每行：开始秒 结束秒 | 标题 | 涂鸦图标）",
+      "default": ""
+    },
+    {
+      "key": "key_lines",
+      "group": "章节",
+      "type": "textarea",
+      "rows": 5,
+      "label": "关键句（每行：开始秒 结束秒 文字）",
+      "default": ""
+    },
+    {
+      "key": "cuts",
+      "group": "推镜",
+      "type": "textarea",
+      "rows": 2,
+      "label": "剪切点（秒，留空按间隔）",
+      "default": ""
+    },
+    {
+      "key": "cut_every",
+      "group": "推镜",
+      "type": "number",
+      "label": "默认剪切间隔（秒）",
+      "default": 3.5,
+      "min": 1
+    },
+    {
+      "key": "focus_x",
+      "group": "画面",
+      "type": "number",
+      "label": "人脸水平位置（%）",
+      "default": 50,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "key": "focus_y",
+      "group": "画面",
+      "type": "number",
+      "label": "人脸垂直位置（%）",
+      "default": 34,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "key": "face_bottom",
+      "group": "画面",
+      "type": "number",
+      "label": "人脸下沿（%）",
+      "default": 62,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "key": "color_card",
+      "group": "样式",
+      "type": "color",
+      "label": "章节卡底色",
+      "default": "#F2F2F2"
+    },
+    {
+      "key": "color_ink",
+      "group": "样式",
+      "type": "color",
+      "label": "章节卡文字",
+      "default": "#26262B"
+    },
+    {
+      "key": "color_accent",
+      "group": "样式",
+      "type": "color",
+      "label": "强调色",
+      "default": "#D94A3D"
+    }
+  ]
+}

@@ -1,0 +1,85 @@
+.keyframe-bezier {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-2);
+  background: var(--raise);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-input);
+}
+.keyframe-bezier-heading,
+.keyframe-axis {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  color: var(--muted);
+  font-size: var(--font-caption);
+}
+.keyframe-bezier-heading .ui-button[data-size='sm'] {
+  padding-inline: var(--space-1);
+  font-size: inherit;
+}
+.keyframe-plot {
+  position: relative;
+  margin: var(--space-2) var(--space-3) var(--space-1);
+  height: clamp(92px, 48cqi, 160px);
+  background-color: var(--paper);
+  background-image:
+    linear-gradient(to right, var(--line) 1px, transparent 1px),
+    linear-gradient(var(--line) 1px, transparent 1px);
+  background-size: 25% 25%;
+  box-shadow: 0 0 0 1px var(--line2);
+}
+.keyframe-plot > svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  fill: none;
+  overflow: visible;
+  pointer-events: none;
+}
+.keyframe-plot path {
+  vector-effect: non-scaling-stroke;
+  stroke-width: 1.5;
+}
+.keyframe-diagonal {
+  stroke: var(--line2);
+  stroke-dasharray: 4 4;
+}
+.keyframe-guides {
+  stroke: var(--muted);
+}
+.keyframe-plot .keyframe-curve {
+  stroke: var(--primary);
+  stroke-width: 2.5;
+}
+.keyframe-plot .keyframe-handle {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  border: 2px solid var(--primary);
+  background: var(--paper);
+  color: var(--primary-strong);
+  font: 600 var(--font-caption) / 1 var(--mono);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+.keyframe-plot .keyframe-handle:is(:focus-visible, [data-active]) {
+  z-index: 1;
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+  color: var(--on-primary);
+  background: var(--primary);
+}
+.keyframe-plot .keyframe-handle[data-active] {
+  cursor: grabbing;
+}
+.keyframe-axis {
+  margin-inline: var(--space-2);
+}

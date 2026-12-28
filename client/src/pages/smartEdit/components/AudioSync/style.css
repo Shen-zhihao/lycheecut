@@ -1,0 +1,67 @@
+/* 参考片段列表单独滚动，长文件名和小窗口不挤走确认区。 */
+.audio-sync {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-1);
+  max-height: 62dvh;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+
+.audio-sync-references {
+  min-width: 0;
+  max-height: min(26dvh, calc(6 * var(--control-small)));
+  overflow: auto;
+  scrollbar-width: thin;
+}
+
+.audio-sync-references .ui-button {
+  width: 100%;
+  height: auto;
+  text-align: left;
+  padding: var(--space-1) var(--space-2);
+  gap: var(--space-1);
+  outline-offset: -2px;
+}
+
+.audio-sync-references .ui-button[aria-checked='true'] {
+  color: var(--primary-strong);
+  background: var(--accent-soft);
+}
+
+.audio-sync-references .ui-button > span {
+  min-width: 0;
+  flex: 1;
+}
+
+.audio-sync-references .ui-button > svg {
+  flex: none;
+}
+
+.audio-sync-references :is(strong, small) {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: inherit;
+  font-size: var(--font-small);
+  line-height: 1.5;
+}
+
+.audio-sync-references small {
+  color: var(--muted);
+  font-size: var(--font-caption);
+}
+
+.audio-sync-actions {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  padding: var(--space-2);
+  border-top: 1px solid var(--line);
+  background: var(--paper);
+}

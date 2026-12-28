@@ -1,0 +1,56 @@
+.local-media-trigger,
+.local-media-import,
+.local-media-scope,
+.local-media-results {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+  overflow-wrap: anywhere;
+}
+.local-media-trigger {
+  flex: none;
+}
+.local-media-import {
+  gap: var(--space-3);
+  line-height: 1.55;
+  color: var(--ink);
+}
+.local-media-import p {
+  margin: 0;
+}
+.local-media-import small,
+.local-media-trigger small {
+  color: var(--muted);
+  font-size: var(--font-small);
+}
+.local-media-scope,
+.local-media-results {
+  padding: var(--space-3);
+  background: var(--raise);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-panel);
+}
+.local-media-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+.local-media-options label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+dialog.ui-dialog.local-media-import-dialog[data-size='compact'][data-height='content'] {
+  width: 680px;
+  height: fit-content;
+  --import-height-limit: calc(100dvh - 46px - 2 * var(--space-5));
+  /* 预留系统选择器的进度与取消反馈，避免按钮随状态跳动。 */
+  min-height: min(380px, var(--import-height-limit));
+  max-height: var(--import-height-limit);
+}
+
+.local-media-import-dialog .local-media-options {
+  min-height: 24px;
+  align-items: center;
+}

@@ -1,0 +1,63 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "points": {
+      "type": "string"
+    },
+    "speed": {
+      "type": "number"
+    },
+    "tick_step": {
+      "type": "number"
+    },
+    "unit_long": {
+      "type": "string"
+    },
+    "unit_short": {
+      "type": "string"
+    },
+    "gap_unit": {
+      "type": "string"
+    },
+    "label": {
+      "type": "string"
+    },
+    "intro_kicker": {
+      "type": "string"
+    },
+    "intro_sub": {
+      "type": "string"
+    },
+    "footnote": {
+      "type": "string"
+    },
+    "cmp_a_label": {
+      "type": "string"
+    },
+    "cmp_a_value": {
+      "type": "string"
+    },
+    "cmp_b_label": {
+      "type": "string"
+    },
+    "cmp_b_value": {
+      "type": "string"
+    },
+    "conclusion": {
+      "type": "string"
+    },
+    "color_paper": {
+      "type": "string"
+    },
+    "color_ink": {
+      "type": "string"
+    },
+    "color_fill": {
+      "type": "string"
+    },
+    "color_accent": {
+      "type": "string"
+    }
+  }
+}

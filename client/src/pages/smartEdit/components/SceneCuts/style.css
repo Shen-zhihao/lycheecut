@@ -1,0 +1,20 @@
+/* 短菜单按页展示时码，工具按钮在窄窗口内可换行。 */
+.scene-cut-tools {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  padding: var(--space-1);
+  font-size: var(--font-caption);
+  color: var(--muted);
+}
+
+.scene-cut-tools .ui-button {
+  padding-inline: var(--space-2);
+}
+
+.scene-cuts .context-command[aria-pressed='true'] {
+  background: var(--accent-soft);
+  color: var(--primary-strong);
+}

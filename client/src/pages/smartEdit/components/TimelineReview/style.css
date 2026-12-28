@@ -1,0 +1,44 @@
+.timeline-review,
+.timeline-review-report,
+.timeline-review-issues {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+  min-width: 0;
+}
+.timeline-review {
+  flex: none;
+  border-bottom: 1px solid var(--line);
+  padding-block-end: var(--space-card);
+  font-size: var(--font-body);
+}
+.timeline-review p {
+  margin: 0;
+}
+.timeline-review small {
+  color: var(--muted);
+  font-size: var(--font-small);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.timeline-review-issues {
+  overflow: auto;
+  max-height: 30vh;
+  overscroll-behavior: contain;
+}
+.timeline-review-issues .ui-button {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: start;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  height: auto;
+  padding: var(--padding-compact);
+  background: var(--soft);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-panel);
+}
+.timeline-review-issues .ui-button:hover {
+  border-color: var(--primary);
+}

@@ -1,0 +1,270 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://likeai-talk.invalid/contracts/compose-v1",
+  "title": "LycheeCut（荔剪） 本地合成任务 v1",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "template_id",
+    "renderer_version",
+    "assets",
+    "params",
+    "output"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "template_id": {
+      "pattern": "^[a-z][a-z0-9-]{1,63}$",
+      "type": "string"
+    },
+    "renderer_version": {
+      "const": "0.1.0"
+    },
+    "assets": {
+      "patternProperties": {
+        "^[a-z][a-z0-9_]{0,31}$": {
+          "$ref": "#/$defs/asset"
+        }
+      },
+      "type": "object",
+      "additionalProperties": false,
+      "maxProperties": 16
+    },
+    "params": {
+      "type": "object",
+      "description": "仅公开渲染参数；不得包含提示词、供应商凭据或原始响应。"
+    },
+    "output": {
+      "type": "object",
+      "required": [
+        "path"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "type": "string",
+          "minLength": 1
+        },
+        "width": {
+          "maximum": 4096,
+          "type": "integer",
+          "minimum": 16,
+          "multipleOf": 2
+        },
+        "height": {
+          "maximum": 4096,
+          "type": "integer",
+          "minimum": 16,
+          "multipleOf": 2
+        },
+        "fps": {
+          "maximum": 60,
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "options": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "subtitles": {
+          "type": "boolean",
+          "default": false
+        },
+        "watermark": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "display": {
+              "type": "boolean",
+              "default": false
+            },
+            "metadata": {
+              "type": "boolean",
+              "default": false
+            }
+          }
+        },
+        "profile": {
+          "enum": [
+            "light",
+            "balanced",
+            "fast"
+          ],
+          "default": "balanced"
+        }
+      }
+    },
+    "template_hash": {
+      "pattern": "^[a-f0-9]{64}$",
+      "type": "string"
+    },
+    "editing": {
+      "type": "object",
+      "description": "可选工程级编辑。automation 控制整个原片时间轴及原声音量；params 的效果开始点与 captions 起止为原片锚点，效果自身时长保持。运行时按同一映射呈现。",
+      "additionalProperties": false,
+      "properties": {
+        "automation": {
+          "type": "object",
+          "required": [
+            "version",
+            "points"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "version": {
+              "const": 1
+            },
+            "points": {
+              "type": "array",
+              "maxItems": 1000,
+              "items": {
+                "type": "object",
+                "required": [
+                  "at",
+                  "speed",
+                  "gain"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "at": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 3600
+                  },
+                  "speed": {
+                    "type": "number",
+                    "minimum": 0.25,
+                    "maximum": 4
+                  },
+                  "gain": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 2
+                  }
+                }
+              }
+            }
+          }
+        },
+        "captions": {
+          "type": "array",
+          "maxItems": 2000,
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "start",
+              "end",
+              "text"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[a-zA-Z0-9_-]{1,100}$"
+              },
+              "start": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 3600
+              },
+              "end": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 3600
+              },
+              "text": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2000
+              }
+            }
+          }
+        },
+        "caption_style": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "font_size": {
+              "type": "number",
+              "minimum": 18,
+              "maximum": 120
+            },
+            "color": {
+              "type": "string",
+              "pattern": "^#[a-fA-F0-9]{6}$"
+            },
+            "outline_color": {
+              "type": "string",
+              "pattern": "^#[a-fA-F0-9]{6}$"
+            },
+            "outline_width": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 12
+            },
+            "background": {
+              "type": "boolean"
+            },
+            "x": {
+              "type": "number",
+              "minimum": 5,
+              "maximum": 95
+            },
+            "y": {
+              "type": "number",
+              "minimum": 5,
+              "maximum": 95
+            }
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "asset": {
+      "type": "object",
+      "required": [
+        "path",
+        "kind"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "type": "string",
+          "minLength": 1
+        },
+        "kind": {
+          "enum": [
+            "video",
+            "image",
+            "audio"
+          ]
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        }
+      }
+    },
+    "video": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/asset"
+        },
+        {
+          "properties": {
+            "kind": {
+              "const": "video"
+            }
+          }
+        }
+      ]
+    }
+  }
+}

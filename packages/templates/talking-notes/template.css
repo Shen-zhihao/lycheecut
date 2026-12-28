@@ -1,0 +1,16 @@
+@font-face { font-family: 'Archivo'; src: url('../_shared/fonts/Archivo-Variable.ttf') format('truetype'); font-weight: 100 900; font-stretch: 62% 125%; }
+@font-face { font-family: 'Noto Sans SC'; src: url('../_shared/fonts/NotoSansSC-Variable.ttf') format('truetype'); font-weight: 100 900; }
+.tn { position: absolute; inset: 0; overflow: hidden; background: #000; font-family: 'Noto Sans SC', sans-serif; font-synthesis: none; }
+.tn-h { position: absolute; inset: 0; }
+.tn-tag { position: absolute; left: 91px; top: 163px; width: 95px; height: 63px; border-radius: 8px; display: grid; place-items: center; font-family: 'Archivo', 'Noto Sans SC', sans-serif; font-weight: 800; font-size: 40px; }
+.tn-rule { position: absolute; left: 200px; top: 193px; width: 58px; height: 3px; background: #fff; transform-origin: 0 50%; }
+.tn-kick { position: absolute; left: 272px; top: 174px; color: #fff; font-size: 30px; font-weight: 700; letter-spacing: .1em; white-space: nowrap; text-shadow: 0 2px 8px rgba(0, 0, 0, .55); }
+.tn-title { position: absolute; left: 91px; top: 240px; color: #fff; font-size: 110px; font-weight: 900; line-height: 1.34; white-space: nowrap; text-shadow: 0 3px 12px rgba(0, 0, 0, .55); }
+.tn-title span { display: inline-block; white-space: pre; }
+.tn-under { position: absolute; left: 91px; top: 401px; height: 8px; transform-origin: 0 50%; }
+.tn-dot { position: absolute; left: 91px; top: 401px; width: 8px; height: 8px; background: #fff; }
+.tn-l { position: absolute; inset: 0; }
+.tn-bar { position: absolute; left: 68px; top: 1215px; height: 111px; transform-origin: 0 50%; }
+.tn-text { position: absolute; left: 96px; top: 1215px; height: 111px; line-height: 111px; font-size: 67px; font-weight: 900; white-space: nowrap; }
+.tn-sub { position: absolute; left: 68px; top: 1350px; color: #fff; font-size: 36px; font-weight: 700; white-space: nowrap; padding-left: 16px; text-shadow: 0 2px 8px rgba(0, 0, 0, .6); }
+.tn-sub::before { content: ''; position: absolute; left: 0; top: 10px; width: 4px; height: 34px; background: #fff; }

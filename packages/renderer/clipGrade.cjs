@@ -1,0 +1,150 @@
+// 生成单路 RGBA 片段滤镜。先在原色上抠像，再调色和加颗粒，保留源片透明度。
+const { writeFileSync } = require('node:fs');
+const { join } = require('node:path');
+
+const channels = ['r', 'g', 'b'];
+
+function amount(value, min, max, fallback = 0) {
+  if (value === undefined) return fallback;
+  if (!Number.isFinite(value) || value < min || value > max) throw Error('片段画面参数超出范围');
+  return value;
+}
+
+function rgb(value) {
+  if (typeof value !== 'string' || !/^#[0-9a-f]{6}$/i.test(value)) throw Error('片段颜色格式无效');
+  return [1, 3, 5].map((start) => Number.parseInt(value.slice(start, start + 2), 16));
+}
+
+function cubeFilter(lut, intensity, work, index) {
+  const { size, values } = lut ?? {};
+  if (
+    !Number.isInteger(size) ||
+    size < 2 ||
+    size > 17 ||
+    !Array.isArray(values) ||
+    values.length !== 3 * size ** 3
+  ) {
+    throw Error('片段三维 LUT 阶数或数据量无效');
+  }
+  if (!Number.isSafeInteger(index) || index < 0 || typeof work !== 'string' || !work) {
+    throw Error('片段 LUT 工作目录或编号无效');
+  }
+  // .cube 的红轴变化最快。逐项检查（包括稀疏数组），与恒等网格插值，完全忽略原文件名和路径。
+  const rows = [`LUT_3D_SIZE ${size}`];
+  for (let row = 0; row < size ** 3; row++) {
+    const input = [row % size, Math.floor(row / size) % size, Math.floor(row / (size * size))];
+    const output = input.map((position, channel) => {
+      const value = values[row * 3 + channel];
+      if (!Number.isFinite(value) || value < 0 || value > 1) throw Error('片段 LUT 颜色数值无效');
+      return (((1 - intensity) * position) / (size - 1) + intensity * value).toFixed(8);
+    });
+    rows.push(output.join(' '));
+  }
+  const filename = `clip-grade-${index}.cube`;
+  writeFileSync(join(work, filename), rows.join('\n') + '\n');
+  return `lut3d=file=${filename}:interp=trilinear`;
+}
+
+function saturationFilter(saturation) {
+  // 以 Rec.709 亮度为灰阶端点，RGB 矩阵不读写 Alpha。
+  const weights = [0.2126, 0.7152, 0.0722];
+  const matrix = channels.flatMap((output) =>
+    channels.map((input, index) => {
+      const gain = (output === input ? saturation : 0) + (1 - saturation) * weights[index];
+      return `${output}${input}=${gain.toFixed(6)}`;
+    })
+  );
+  return `colorchannelmixer=${matrix.join(':')}`;
+}
+
+function lookFilter(look, intensity) {
+  if (look === 'mono') return saturationFilter(1 - intensity);
+  if (look === 'cinema') {
+    // 冷暗部、暖高光，围绕中灰提高反差。
+    return `lutrgb=r='round(val+(val-108)*${0.24 * intensity})':g='round(val+(val-128)*${0.09 * intensity})':b='round(val+(128-val)*${0.1 * intensity})'`;
+  }
+  if (look === 'warm' || look === 'cool') {
+    const shift = 18 * intensity * (look === 'warm' ? 1 : -1);
+    return `lutrgb=r='round(val+(${shift}))':b='round(val-(${shift}))'`;
+  }
+  throw Error('片段调色预设无效');
+}
+
+function adjustmentFilter(effects) {
+  const gain = 2 ** amount(effects.exposure, -2, 2);
+  const contrast = 1 + amount(effects.contrast, -100, 100) / 100;
+  const warmth = amount(effects.temperature, -100, 100) * 0.32;
+  const tint = amount(effects.tint, -100, 100) * 0.26;
+  const offsets = [warmth, -tint, -warmth];
+  const tones = [effects.shadows, effects.midtones, effects.highlights].map((color) =>
+    rgb(color === undefined ? '#808080' : color).map((value) => (value - 128) * 0.35)
+  );
+  // 用黑、中灰、白三个控制点生成连续的通道曲线。未调整的通道沿用默认恒等映射。
+  const curves = channels.flatMap((channel, index) => {
+    const shifts = tones.flatMap((tone, point) =>
+      tone[index] ? [`(${tone[index]})*max(0,1-abs(val/127.5-${point}))`] : []
+    );
+    if (offsets[index]) shifts.push(`(${offsets[index]})`);
+    if (!shifts.length && gain === 1 && contrast === 1) return [];
+    const base = `(val*${gain}-127.5)*${contrast}+127.5`;
+    return [`${channel}='round(${[base, ...shifts].join('+')})'`];
+  });
+  if (curves.length) return `lutrgb=${curves.join(':')}`;
+}
+
+function alphaFilter(effects, width, height) {
+  const factors = ['alpha(X,Y)'];
+  if (effects.chroma !== undefined) {
+    const color = rgb(effects.chroma);
+    const distance = channels.map((channel, index) => `(${channel}(X,Y)-${color[index]})^2`).join('+');
+    const threshold = (amount(effects.similarity, 1, 100, 25) * Math.sqrt(3) * 255) / 100;
+    // 颜色距离在阈值外的窄带平滑过渡，避免 colorkey 把透明画布重新变成不透明。
+    factors.push(`clip((sqrt(${distance})-${threshold})/8,0,1)`);
+  }
+  const { mask = 'none' } = effects;
+  if (mask !== 'none') {
+    if (mask !== 'circle' && mask !== 'round') throw Error('片段蒙版类型无效');
+    if (![width, height].every((value) => Number.isSafeInteger(value) && value > 0))
+      throw Error('片段蒙版尺寸无效');
+    const short = Math.min(width, height);
+    const radius = mask === 'circle' ? short / 2 : Math.min(short / 2, Math.max(2, short / 6));
+    const axis = (coordinate, size) => {
+      const offset = `abs(${coordinate}-${(size - 1) / 2})`;
+      return mask === 'circle' ? offset : `max(0,${offset}-${size / 2 - radius})`;
+    };
+    const inside = `${radius}-hypot(${axis('X', width)},${axis('Y', height)})`;
+    const feather = (short * amount(effects.feather, 0, 100)) / 600;
+    factors.push(feather ? `clip((${inside})/${feather},0,1)` : `gt(${inside},0)`);
+  }
+  if (factors.length === 1) return;
+  // 最近邻在整数坐标原样读取末行末列。缺省双线性会重复倒数第二行或列。
+  return `geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='round(${factors.join('*')})':i=nearest`;
+}
+
+// work 是调用方提供并回收的本次渲染目录，FFmpeg 须以它为 cwd，index 为片段序号。
+function gradeFilters(effects, { work, index, width, height } = {}) {
+  if (!effects || effects.disabled === true) return [];
+  const filters = [];
+  const alpha = alphaFilter(effects, width, height);
+  if (alpha) filters.push('format=gbrap', alpha);
+
+  const { look = 'neutral' } = effects;
+  const intensity = amount(effects.intensity, 0, 100, 100) / 100;
+  const adjustment = adjustmentFilter(effects);
+  const saturation = amount(effects.saturation, -100, 100);
+  const grain = amount(effects.grain, 0, 100);
+  // 可先选“自定义”再导入。切回原色时面板会保留 LUT 数据，不能继续应用它。
+  if (look === 'custom') {
+    if (intensity && effects.lut !== undefined) filters.push(cubeFilter(effects.lut, intensity, work, index));
+  } else if (intensity && look !== 'neutral') filters.push(lookFilter(look, intensity));
+  if (adjustment) filters.push(adjustment);
+  if (saturation) filters.push(saturationFilter(1 + saturation / 100));
+  if (grain) {
+    const strength = Math.max(3, Math.round(grain * 0.32));
+    filters.push('format=gbrap', `noise=c0s=${strength}:c1s=${strength}:c2s=${strength}:c3s=0:allf=t+u`);
+  }
+  if (filters.length) filters.push('format=rgba');
+  return filters;
+}
+
+module.exports = { gradeFilters };

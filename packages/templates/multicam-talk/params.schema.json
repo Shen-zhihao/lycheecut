@@ -1,0 +1,30 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "cuts": {
+      "type": "string"
+    },
+    "cut_every": {
+      "type": "number"
+    },
+    "subtitles_enabled": {
+      "type": "boolean"
+    },
+    "cues": {
+      "type": "string"
+    },
+    "cards": {
+      "type": "string"
+    },
+    "focus_x": {
+      "type": "number"
+    },
+    "focus_y": {
+      "type": "number"
+    },
+    "face_left": {
+      "type": "number"
+    }
+  }
+}

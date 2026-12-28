@@ -1,0 +1,26 @@
+.admin-page { padding:var(--padding-page); overflow:auto; height:100%; display:flex; flex-direction:column; gap:var(--space-section); }
+.admin-page>* { flex-shrink:0; }
+.admin-tabs, .admin-actions, .admin-capabilities { display: flex; flex-wrap: wrap; gap:var(--space-card); margin:0; }
+.admin-tabs button[aria-selected="true"] { color: var(--primary); border-color: currentColor; }
+.admin-page .panel { padding:var(--padding-card); margin:0; display:flex; flex-direction:column; gap:var(--space-card); }
+.admin-page .section-heading { margin:0; }
+.admin-page label { display: flex; flex-direction: column; gap: 8px; }
+.admin-page label.check { flex-direction: row; align-items: center; }
+.admin-page input, .admin-page select { min-width: 0; }
+.admin-defaults { display: grid; gap: 16px; }
+.admin-defaults button { justify-self: start; }
+.admin-model-grid, .admin-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.admin-model-form { display: grid; gap: 16px; }
+.admin-model-form fieldset { border: 1px solid var(--line); border-radius:8px; margin:0; padding:var(--padding-compact); min-width:0; }
+.admin-table { width: 100%; text-align: left; border-collapse: collapse; }
+.admin-table th, .admin-table td { border-bottom: 1px solid var(--line); padding: 14px 8px; }
+.admin-page p { overflow-wrap: anywhere; }
+
+.admin-page .panel>button { align-self:flex-start; }
+.admin-page fieldset legend { padding:0 6px; }
+.admin-page .admin-tabs button { padding:6px 12px; border-radius:var(--radius-input); }
+.admin-page .admin-tabs button[aria-selected="true"] { background:var(--accent-soft); }
+.model-channel-field { min-width:0; display:flex; flex-direction:column; gap:8px; }
+.model-channel-help { display:flex; gap:8px; align-items:flex-start; }
+.model-channel-help small { flex:1; min-width:0; }
+.model-channel-help button { flex-shrink:0; }

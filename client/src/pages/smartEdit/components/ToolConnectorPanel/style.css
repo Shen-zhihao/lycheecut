@@ -1,0 +1,12 @@
+.tool-connector-panel { display: grid; gap: 8px; padding-top: 10px; border-top: 1px solid var(--line); }
+.tool-connector-heading { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
+.tool-connector-heading strong { font-size: 13px; }
+.tool-connector-heading span { color: var(--muted); font-size: 11px; }
+.tool-connector-list { display: grid; gap: 5px; }
+.tool-connector-row { display: flex; justify-content: space-between; gap: 8px; align-items: center; padding: 7px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--paper); }
+.tool-connector-row div { display: grid; gap: 2px; min-width: 0; }
+.tool-connector-row strong { font-size: 11px; }
+.tool-connector-row small { color: var(--muted); font-size: 10px; }
+.tool-connector-row > span { padding: 2px 6px; border-radius: 999px; background: var(--sunk); color: var(--muted); font-size: 10px; white-space: nowrap; }
+.tool-connector-row > span[data-status="ready"] { background: var(--ok-soft); color: var(--ok); }
+.tool-connector-row > span[data-status="failed"] { background: var(--err-soft); color: var(--err); }

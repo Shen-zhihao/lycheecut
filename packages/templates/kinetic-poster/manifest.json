@@ -1,0 +1,98 @@
+{
+  "id": "kinetic-poster",
+  "version": "0.1.0",
+  "name": "竖屏动力字海报",
+  "description": "一词一拍，镜头在瑞士风海报上跳动，结尾拉远成完整海报并打出署名。",
+  "entry": "template.js",
+  "styles": [
+    "template.css"
+  ],
+  "canvas": {
+    "width": 1080,
+    "height": 1920,
+    "fps": 30
+  },
+  "duration": {
+    "mode": "template",
+    "default_sec": 12.1,
+    "max_sec": 60
+  },
+  "slots": [
+    {
+      "id": "bgm",
+      "kind": "audio",
+      "label": "背景音乐",
+      "optional": true
+    }
+  ],
+  "audio": {
+    "source": "bgm"
+  },
+  "safe_area": {
+    "top": 150,
+    "bottom": 320,
+    "right": 60
+  },
+  "params": [
+    {
+      "key": "poster",
+      "group": "文字",
+      "type": "textarea",
+      "rows": 8,
+      "label": "海报文字（每行：文字 | 样式）",
+      "hint": "样式可写 accent、outline、rule、hook，用空格分隔；中文用 / 分词。",
+      "default": ""
+    },
+    {
+      "key": "attribution",
+      "group": "文字",
+      "type": "text",
+      "label": "署名",
+      "default": ""
+    },
+    {
+      "key": "hook_glyph",
+      "group": "文字",
+      "type": "text",
+      "label": "钩子图解的符号",
+      "default": ""
+    },
+    {
+      "key": "uppercase",
+      "group": "文字",
+      "type": "boolean",
+      "label": "英文转大写",
+      "default": true
+    },
+    {
+      "key": "beat_frames",
+      "group": "节奏",
+      "type": "number",
+      "label": "每词停留帧数",
+      "default": 23,
+      "min": 15,
+      "max": 30
+    },
+    {
+      "key": "color_paper",
+      "group": "样式",
+      "type": "color",
+      "label": "纸色",
+      "default": "#EBE7DE"
+    },
+    {
+      "key": "color_ink",
+      "group": "样式",
+      "type": "color",
+      "label": "墨色",
+      "default": "#141412"
+    },
+    {
+      "key": "color_accent",
+      "group": "样式",
+      "type": "color",
+      "label": "强调色",
+      "default": "#E64124"
+    }
+  ]
+}

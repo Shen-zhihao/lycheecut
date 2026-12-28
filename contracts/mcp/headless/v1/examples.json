@@ -1,0 +1,1560 @@
+{
+  "get_connection_status": {
+    "arguments": {},
+    "result": {
+      "status": "unavailable",
+      "reason": "permission_denied"
+    },
+    "rejected": [
+      {
+        "waitMs": 1
+      }
+    ]
+  },
+  "get_capabilities": {
+    "arguments": {},
+    "result": {
+      "contractVersion": "headless/v1",
+      "actions": [
+        "list_projects"
+      ]
+    },
+    "rejected": [
+      {
+        "owner": "test"
+      }
+    ]
+  },
+  "list_projects": {
+    "arguments": {
+      "limit": 1
+    },
+    "result": {
+      "items": [
+        {
+          "projectId": "694027ff-0000-4000-9000-000000000001",
+          "name": "采访",
+          "revision": "694027ff-0000-4000-9000-000000000002",
+          "updatedAt": 100
+        }
+      ],
+      "partial": false,
+      "nextCursor": null
+    },
+    "rejected": [
+      {
+        "limit": 0
+      },
+      {
+        "limit": 21
+      },
+      {
+        "cursor": "x"
+      },
+      {
+        "path": "/tmp"
+      },
+      {
+        "owner": "test"
+      }
+    ]
+  },
+  "create_project": {
+    "arguments": {
+      "name": "采访",
+      "operationId": "22222222-2222-4222-8222-222222222222"
+    },
+    "result": {
+      "projectId": "11111111-1111-4111-8111-111111111111",
+      "revision": "33333333-3333-4333-8333-333333333333",
+      "snapshotId": "44444444-4444-4444-8444-444444444444",
+      "operationId": "22222222-2222-4222-8222-222222222222",
+      "name": "create_project",
+      "status": "succeeded"
+    },
+    "rejected": [
+      {
+        "name": "采访",
+        "operationId": "22222222-2222-4222-8222-222222222222",
+        "owner": "test"
+      },
+      {}
+    ]
+  },
+  "duplicate_project": {
+    "arguments": {
+      "projectId": "11111111-1111-4111-8111-111111111111",
+      "expectedRevision": "33333333-3333-4333-8333-333333333333",
+      "name": "采访副本",
+      "operationId": "22222222-2222-4222-8222-222222222222"
+    },
+    "result": {
+      "projectId": "11111111-1111-4111-8111-111111111111",
+      "revision": "33333333-3333-4333-8333-333333333333",
+      "snapshotId": "44444444-4444-4444-8444-444444444444",
+      "operationId": "22222222-2222-4222-8222-222222222222",
+      "name": "duplicate_project",
+      "status": "succeeded"
+    },
+    "rejected": [
+      {
+        "projectId": "11111111-1111-4111-8111-111111111111",
+        "expectedRevision": "33333333-3333-4333-8333-333333333333",
+        "name": "采访副本",
+        "operationId": "22222222-2222-4222-8222-222222222222",
+        "owner": "test"
+      },
+      {}
+    ]
+  },
+  "save_draft_copy": {
+    "arguments": {
+      "draftRef": "11111111-1111-4111-8111-111111111111",
+      "name": "冲突副本",
+      "operationId": "22222222-2222-4222-8222-222222222222"
+    },
+    "result": {
+      "projectId": "11111111-1111-4111-8111-111111111111",
+      "revision": "33333333-3333-4333-8333-333333333333",
+      "snapshotId": "44444444-4444-4444-8444-444444444444",
+      "operationId": "22222222-2222-4222-8222-222222222222",
+      "name": "save_draft_copy",
+      "status": "succeeded"
+    },
+    "rejected": [
+      {
+        "draftRef": "11111111-1111-4111-8111-111111111111",
+        "name": "冲突副本",
+        "operationId": "22222222-2222-4222-8222-222222222222",
+        "owner": "test"
+      },
+      {}
+    ]
+  },
+  "open_project": {
+    "arguments": {
+      "projectId": "11111111-1111-4111-8111-111111111111",
+      "expectedRevision": "33333333-3333-4333-8333-333333333333"
+    },
+    "result": {
+      "projectId": "11111111-1111-4111-8111-111111111111",
+      "revision": "33333333-3333-4333-8333-333333333333",
+      "snapshotId": "44444444-4444-4444-8444-444444444444"
+    },
+    "rejected": [
+      {
+        "projectId": "11111111-1111-4111-8111-111111111111",
+        "expectedRevision": "33333333-3333-4333-8333-333333333333",
+        "owner": "test"
+      },
+      {}
+    ]
+  },
+  "open_in_desktop": {
+    "arguments": {
+      "projectId": "11111111-1111-4111-8111-111111111111",
+      "expectedRevision": "33333333-3333-4333-8333-333333333333",
+      "operationId": "55555555-5555-4555-8555-555555555555"
+    },
+    "result": {
+      "name": "open_in_desktop",
+      "status": "succeeded",
+      "projectId": "11111111-1111-4111-8111-111111111111",
+      "revision": "33333333-3333-4333-8333-333333333333",
+      "operationId": "55555555-5555-4555-8555-555555555555"
+    },
+    "rejected": [
+      {},
+      {
+        "path": "/tmp/test"
+      },
+      {
+        "projectId": "wrong"
+      }
+    ]
+  },
+  "get_project_operation": {
+    "arguments": {
+      "operationId": "22222222-2222-4222-8222-222222222222"
+    },
+    "result": {
+      "projectId": "11111111-1111-4111-8111-111111111111",
+      "revision": "33333333-3333-4333-8333-333333333333",
+      "snapshotId": "44444444-4444-4444-8444-444444444444",
+      "operationId": "22222222-2222-4222-8222-222222222222",
+      "name": "create_project",
+      "status": "succeeded"
+    },
+    "rejected": [
+      {
+        "operationId": "22222222-2222-4222-8222-222222222222",
+        "owner": "test"
+      },
+      {}
+    ]
+  },
+  "get_edit_context": {
+    "arguments": {},
+    "result": {
+      "projectId": "11111111-1111-4111-8111-111111111111",
+      "revision": "33333333-3333-4333-8333-333333333333",
+      "snapshotId": "44444444-4444-4444-8444-444444444444",
+      "fps": 30,
+      "durationFrames": 0,
+      "timelineEmpty": true,
+      "saveState": "saved",
+      "activeJobId": null,
+      "draftRef": null
+    },
+    "rejected": [
+      {
+        "owner": "test"
+      }
+    ]
+  },
+  "get_project_status": {
+    "arguments": {
+      "snapshotId": "44444444-4444-4444-8444-444444444444"
+    },
+    "result": {
+      "projectId": "11111111-1111-4111-8111-111111111111",
+      "revision": "33333333-3333-4333-8333-333333333333",
+      "snapshotId": "44444444-4444-4444-8444-444444444444",
+      "fps": 30,
+      "durationFrames": 0,
+      "timelineEmpty": true,
+      "saveState": "saved",
+      "activeJobId": null,
+      "draftRef": null
+    },
+    "rejected": [
+      {
+        "snapshotId": "44444444-4444-4444-8444-444444444444",
+        "owner": "test"
+      },
+      {}
+    ]
+  },
+  "request_save_project": {
+    "arguments": {
+      "snapshotId": "44444444-4444-4444-8444-444444444444",
+      "operationId": "22222222-2222-4222-8222-222222222222"
+    },
+    "result": {
+      "projectId": "11111111-1111-4111-8111-111111111111",
+      "revision": "33333333-3333-4333-8333-333333333333",
+      "snapshotId": "44444444-4444-4444-8444-444444444444",
+      "operationId": "22222222-2222-4222-8222-222222222222",
+      "jobId": "55555555-5555-4555-8555-555555555555",
+      "name": "request_save_project",
+      "status": "succeeded"
+    },
+    "rejected": [
+      {
+        "snapshotId": "44444444-4444-4444-8444-444444444444",
+        "operationId": "22222222-2222-4222-8222-222222222222",
+        "owner": "test"
+      },
+      {}
+    ]
+  },
+  "request_import_media": {
+    "arguments": {
+      "snapshotId": "44444444-4444-4444-8444-444444444444",
+      "operationId": "22222222-2222-4222-8222-222222222222",
+      "filePaths": [
+        "/素材/采访.mp4"
+      ]
+    },
+    "result": {
+      "operationId": "22222222-2222-4222-8222-222222222222",
+      "jobId": "55555555-5555-4555-8555-555555555555",
+      "name": "request_import_media",
+      "status": "running"
+    },
+    "rejected": [
+      {
+        "snapshotId": "44444444-4444-4444-8444-444444444444",
+        "operationId": "22222222-2222-4222-8222-222222222222",
+        "filePaths": [
+          "/素材/采访.mp4"
+        ],
+        "owner": "test"
+      },
+      {}
+    ]
+  },
+  "get_job": {
+    "arguments": {
+      "snapshotId": "44444444-4444-4444-8444-444444444444",
+      "jobId": "55555555-5555-4555-8555-555555555555"
+    },
+    "result": {
+      "operationId": "22222222-2222-4222-8222-222222222222",
+      "jobId": "55555555-5555-4555-8555-555555555555",
+      "name": "request_import_media",
+      "status": "running"
+    },
+    "rejected": [
+      {
+        "snapshotId": "44444444-4444-4444-8444-444444444444",
+        "jobId": "55555555-5555-4555-8555-555555555555",
+        "owner": "test"
+      },
+      {}
+    ]
+  },
+  "get_operation": {
+    "arguments": {
+      "snapshotId": "44444444-4444-4444-8444-444444444444",
+      "operationId": "22222222-2222-4222-8222-222222222222"
+    },
+    "result": {
+      "operationId": "22222222-2222-4222-8222-222222222222",
+      "jobId": "55555555-5555-4555-8555-555555555555",
+      "name": "request_import_media",
+      "status": "running"
+    },
+    "rejected": [
+      {
+        "snapshotId": "44444444-4444-4444-8444-444444444444",
+        "operationId": "22222222-2222-4222-8222-222222222222",
+        "owner": "test"
+      },
+      {}
+    ]
+  },
+  "cancel_job": {
+    "arguments": {
+      "snapshotId": "44444444-4444-4444-8444-444444444444",
+      "jobId": "55555555-5555-4555-8555-555555555555"
+    },
+    "result": {
+      "operationId": "22222222-2222-4222-8222-222222222222",
+      "jobId": "55555555-5555-4555-8555-555555555555",
+      "name": "request_import_media",
+      "status": "cancelled"
+    },
+    "rejected": [
+      {
+        "snapshotId": "44444444-4444-4444-8444-444444444444",
+        "jobId": "55555555-5555-4555-8555-555555555555",
+        "owner": "test"
+      },
+      {}
+    ]
+  },
+  "list_jobs": {
+    "arguments": {
+      "snapshotId": "44444444-4444-4444-8444-444444444444",
+      "limit": 10,
+      "offset": 0
+    },
+    "result": {
+      "items": [
+        {
+          "operationId": "22222222-2222-4222-8222-222222222222",
+          "jobId": "55555555-5555-4555-8555-555555555555",
+          "name": "request_import_media",
+          "status": "running"
+        }
+      ],
+      "nextOffset": null
+    },
+    "rejected": [
+      {
+        "snapshotId": "44444444-4444-4444-8444-444444444444",
+        "owner": "test"
+      },
+      {},
+      {
+        "snapshotId": "44444444-4444-4444-8444-444444444444",
+        "offset": 101
+      },
+      {
+        "snapshotId": "44444444-4444-4444-8444-444444444444",
+        "limit": 21
+      }
+    ]
+  },
+  "list_assets": {
+    "arguments": {
+      "snapshotId": "44444444-4444-4444-8444-444444444444"
+    },
+    "result": {
+      "items": [
+        {
+          "assetId": "44444444-4444-4444-8444-444444444444-0",
+          "kind": "video",
+          "duration": 1,
+          "hasAudio": true,
+          "missing": false
+        }
+      ]
+    },
+    "rejected": [
+      {
+        "snapshotId": "44444444-4444-4444-8444-444444444444",
+        "owner": "test"
+      },
+      {}
+    ]
+  },
+  "inspect_asset": {
+    "arguments": {
+      "snapshotId": "44444444-4444-4444-8444-444444444444",
+      "assetId": "44444444-4444-4444-8444-444444444444-0"
+    },
+    "result": {
+      "assetId": "44444444-4444-4444-8444-444444444444-0",
+      "kind": "video",
+      "duration": 1,
+      "hasAudio": true,
+      "missing": false
+    },
+    "rejected": [
+      {
+        "snapshotId": "44444444-4444-4444-8444-444444444444",
+        "assetId": "44444444-4444-4444-8444-444444444444-0",
+        "owner": "test"
+      },
+      {},
+      {
+        "snapshotId": "44444444-4444-4444-8444-444444444444",
+        "assetId": "44444444-4444-4444-8444-444444444444"
+      }
+    ]
+  },
+  "read_timeline": {
+    "arguments": {
+      "snapshotId": "44444444-4444-4444-8444-444444444444"
+    },
+    "result": {
+      "items": [
+        {
+          "clipId": "44444444-4444-4444-8444-444444444444-0",
+          "assetId": "44444444-4444-4444-8444-444444444444-0",
+          "track": 1,
+          "startFrame": 0,
+          "endFrame": 30,
+          "sourceStartFrame": 0,
+          "trackKind": "video",
+          "muted": false,
+          "sourceEndFrame": 30,
+          "disabled": false
+        }
+      ]
+    },
+    "rejected": [
+      {
+        "snapshotId": "44444444-4444-4444-8444-444444444444",
+        "owner": "test"
+      },
+      {}
+    ]
+  },
+  "transcribe_media": {
+    "arguments": {
+      "snapshotId": "12345678-aaaa-4000-8888-000000000001",
+      "operationId": "12345678-aaaa-4000-8888-000000000002"
+    },
+    "result": {
+      "name": "transcribe_media",
+      "operationId": "12345678-aaaa-4000-8888-000000000002",
+      "jobId": "12345678-aaaa-4000-8888-000000000003",
+      "status": "running"
+    },
+    "rejected": [
+      {
+        "snapshotId": "12345678-aaaa-4000-8888-000000000001",
+        "operationId": "12345678-aaaa-4000-8888-000000000002",
+        "owner": "test"
+      },
+      {}
+    ]
+  },
+  "auto_edit": {
+    "arguments": {
+      "snapshotId": "12345678-aaaa-4000-8888-000000000001",
+      "operationId": "12345678-aaaa-4000-8888-000000000002",
+      "keepMs": 400
+    },
+    "result": {
+      "name": "auto_edit",
+      "operationId": "12345678-aaaa-4000-8888-000000000002",
+      "jobId": "12345678-aaaa-4000-8888-000000000003",
+      "status": "running"
+    },
+    "rejected": [
+      {
+        "snapshotId": "12345678-aaaa-4000-8888-000000000001",
+        "operationId": "12345678-aaaa-4000-8888-000000000002",
+        "keepMs": 400,
+        "owner": "test"
+      },
+      {}
+    ]
+  },
+  "preview_edits": {
+    "arguments": {
+      "snapshotId": "12345678-aaaa-4000-8888-000000000001",
+      "operationId": "12345678-aaaa-4000-8888-000000000002",
+      "operations": [
+        {
+          "type": "compress_pause",
+          "pauseId": "12345678-aaaa-4000-8888-000000000008"
+        }
+      ]
+    },
+    "result": {
+      "name": "preview_edits",
+      "operationId": "12345678-aaaa-4000-8888-000000000002",
+      "jobId": "12345678-aaaa-4000-8888-000000000003",
+      "status": "running"
+    },
+    "rejected": [
+      {
+        "snapshotId": "12345678-aaaa-4000-8888-000000000001",
+        "operationId": "12345678-aaaa-4000-8888-000000000002",
+        "operations": [
+          {
+            "type": "compress_pause",
+            "pauseId": "12345678-aaaa-4000-8888-000000000008"
+          }
+        ],
+        "owner": "test"
+      },
+      {}
+    ]
+  },
+  "preview_caption_style": {
+    "arguments": {
+      "snapshotId": "12345678-aaaa-4000-8888-000000000001",
+      "operationId": "12345678-aaaa-4000-8888-000000000002",
+      "style": {
+        "fontSize": 48
+      }
+    },
+    "result": {
+      "name": "preview_caption_style",
+      "operationId": "12345678-aaaa-4000-8888-000000000002",
+      "jobId": "12345678-aaaa-4000-8888-000000000003",
+      "status": "running"
+    },
+    "rejected": [
+      {
+        "snapshotId": "12345678-aaaa-4000-8888-000000000001",
+        "operationId": "12345678-aaaa-4000-8888-000000000002",
+        "style": {
+          "fontSize": 48
+        },
+        "owner": "test"
+      },
+      {}
+    ]
+  },
+  "preview_transcript_edits": {
+    "arguments": {
+      "snapshotId": "12345678-aaaa-4000-8888-000000000001",
+      "operationId": "12345678-aaaa-4000-8888-000000000002",
+      "transcriptId": "12345678-aaaa-4000-8888-000000000006"
+    },
+    "result": {
+      "name": "preview_transcript_edits",
+      "operationId": "12345678-aaaa-4000-8888-000000000002",
+      "jobId": "12345678-aaaa-4000-8888-000000000003",
+      "status": "running"
+    },
+    "rejected": [
+      {
+        "snapshotId": "12345678-aaaa-4000-8888-000000000001",
+        "operationId": "12345678-aaaa-4000-8888-000000000002",
+        "transcriptId": "12345678-aaaa-4000-8888-000000000006",
+        "owner": "test"
+      },
+      {}
+    ]
+  },
+  "preview_timeline": {
+    "arguments": {
+      "snapshotId": "12345678-aaaa-4000-8888-000000000001",
+      "operationId": "12345678-aaaa-4000-8888-000000000002",
+      "changes": [
+        {
+          "type": "caption",
+          "captionId": "s1",
+          "text": "修正句"
+        }
+      ]
+    },
+    "result": {
+      "name": "preview_timeline",
+      "operationId": "12345678-aaaa-4000-8888-000000000002",
+      "jobId": "12345678-aaaa-4000-8888-000000000003",
+      "status": "running"
+    },
+    "rejected": [
+      {
+        "snapshotId": "12345678-aaaa-4000-8888-000000000001",
+        "operationId": "12345678-aaaa-4000-8888-000000000002",
+        "changes": [
+          {
+            "type": "caption",
+            "captionId": "s1",
+            "text": "修正句"
+          }
+        ],
+        "owner": "test"
+      },
+      {},
+      {
+        "snapshotId": "12345678-aaaa-4000-8888-000000000001",
+        "operationId": "12345678-aaaa-4000-8888-000000000002",
+        "changes": [
+          {
+            "type": "volume",
+            "clipId": "12345678-aaaa-4000-8888-000000000001",
+            "volumeDb": -3
+          }
+        ]
+      },
+      {
+        "snapshotId": "12345678-aaaa-4000-8888-000000000001",
+        "operationId": "12345678-aaaa-4000-8888-000000000002",
+        "changes": [
+          {
+            "type": "cut_words",
+            "transcriptId": "12345678-aaaa-4000-8888-000000000022",
+            "wordIds": [
+              "s1"
+            ],
+            "reason": "filler"
+          }
+        ]
+      },
+      {
+        "snapshotId": "12345678-aaaa-4000-8888-000000000001",
+        "operationId": "12345678-aaaa-4000-8888-000000000002",
+        "changes": [
+          {
+            "type": "caption",
+            "captionId": "s1",
+            "text": "修正句"
+          },
+          {
+            "type": "cut_words",
+            "transcriptId": "66666666-1111-4111-8111-111111111111",
+            "wordIds": [
+              "w1"
+            ],
+            "reason": "retake"
+          }
+        ]
+      }
+    ]
+  },
+  "render_preview": {
+    "arguments": {
+      "snapshotId": "12345678-aaaa-4000-8888-000000000001",
+      "operationId": "12345678-aaaa-4000-8888-000000000002",
+      "candidateId": "12345678-aaaa-4000-8888-000000000004"
+    },
+    "result": {
+      "name": "render_preview",
+      "operationId": "12345678-aaaa-4000-8888-000000000002",
+      "jobId": "12345678-aaaa-4000-8888-000000000003",
+      "status": "running"
+    },
+    "rejected": [
+      {
+        "snapshotId": "12345678-aaaa-4000-8888-000000000001",
+        "operationId": "12345678-aaaa-4000-8888-000000000002",
+        "candidateId": "12345678-aaaa-4000-8888-000000000004",
+        "owner": "test"
+      },
+      {}
+    ]
+  },
+  "request_export": {
+    "arguments": {
+      "snapshotId": "12345678-aaaa-4000-8888-000000000001",
+      "operationId": "12345678-aaaa-4000-8888-000000000002",
+      "outputPath": "/成片/采访.mp4"
+    },
+    "result": {
+      "name": "request_export",
+      "operationId": "12345678-aaaa-4000-8888-000000000002",
+      "jobId": "12345678-aaaa-4000-8888-000000000003",
+      "status": "running"
+    },
+    "rejected": [
+      {
+        "snapshotId": "12345678-aaaa-4000-8888-000000000001",
+        "operationId": "12345678-aaaa-4000-8888-000000000002",
+        "outputPath": "/成片/采访.mp4",
+        "owner": "test"
+      },
+      {}
+    ]
+  },
+  "verify_export": {
+    "arguments": {
+      "snapshotId": "12345678-aaaa-4000-8888-000000000001",
+      "operationId": "12345678-aaaa-4000-8888-000000000002",
+      "outputId": "12345678-aaaa-4000-8888-000000000007"
+    },
+    "result": {
+      "name": "verify_export",
+      "operationId": "12345678-aaaa-4000-8888-000000000002",
+      "jobId": "12345678-aaaa-4000-8888-000000000003",
+      "status": "running"
+    },
+    "rejected": [
+      {
+        "snapshotId": "12345678-aaaa-4000-8888-000000000001",
+        "operationId": "12345678-aaaa-4000-8888-000000000002",
+        "outputId": "12345678-aaaa-4000-8888-000000000007",
+        "owner": "test"
+      },
+      {}
+    ]
+  },
+  "read_script": {
+    "arguments": {
+      "snapshotId": "12345678-aaaa-4000-8888-000000000001"
+    },
+    "result": {
+      "items": [],
+      "total": 0,
+      "nextOffset": null
+    },
+    "rejected": [
+      {
+        "snapshotId": "12345678-aaaa-4000-8888-000000000001",
+        "owner": "test"
+      },
+      {}
+    ]
+  },
+  "detect_pauses": {
+    "arguments": {
+      "snapshotId": "12345678-aaaa-4000-8888-000000000001"
+    },
+    "result": {
+      "items": [],
+      "total": 0,
+      "nextOffset": null
+    },
+    "rejected": [
+      {
+        "snapshotId": "12345678-aaaa-4000-8888-000000000001",
+        "owner": "test"
+      },
+      {}
+    ]
+  },
+  "review_edit": {
+    "arguments": {
+      "snapshotId": "12345678-aaaa-4000-8888-000000000001",
+      "candidateId": "12345678-aaaa-4000-8888-000000000004"
+    },
+    "result": {
+      "candidateId": "12345678-aaaa-4000-8888-000000000004",
+      "frames": 60,
+      "sourceFrames": 60,
+      "changes": 1,
+      "preserved": 0,
+      "cuts": [],
+      "review": "requires_human_review",
+      "canRequestApply": false,
+      "previewId": null
+    },
+    "rejected": [
+      {
+        "snapshotId": "12345678-aaaa-4000-8888-000000000001",
+        "candidateId": "12345678-aaaa-4000-8888-000000000004",
+        "owner": "test"
+      },
+      {}
+    ]
+  },
+  "read_preview": {
+    "arguments": {
+      "snapshotId": "12345678-aaaa-4000-8888-000000000001",
+      "candidateId": "12345678-aaaa-4000-8888-000000000004",
+      "previewId": "12345678-aaaa-4000-8888-000000000005",
+      "offset": 0
+    },
+    "result": {
+      "previewId": "12345678-aaaa-4000-8888-000000000005",
+      "mimeType": "video/mp4",
+      "bytes": 3,
+      "data": "YWJj",
+      "nextOffset": null
+    },
+    "rejected": [
+      {
+        "snapshotId": "12345678-aaaa-4000-8888-000000000001",
+        "candidateId": "12345678-aaaa-4000-8888-000000000004",
+        "previewId": "12345678-aaaa-4000-8888-000000000005",
+        "offset": 0,
+        "owner": "test"
+      },
+      {}
+    ]
+  },
+  "request_apply_edits": {
+    "arguments": {
+      "snapshotId": "12345678-aaaa-4000-8888-000000000001",
+      "operationId": "12345678-aaaa-4000-8888-000000000002",
+      "candidateId": "12345678-aaaa-4000-8888-000000000004",
+      "previewId": "12345678-aaaa-4000-8888-000000000005",
+      "userConfirmed": true
+    },
+    "result": {
+      "name": "request_apply_edits",
+      "operationId": "12345678-aaaa-4000-8888-000000000002",
+      "jobId": "12345678-aaaa-4000-8888-000000000003",
+      "status": "succeeded",
+      "snapshotId": "12345678-aaaa-4000-8888-000000000009"
+    },
+    "rejected": [
+      {
+        "snapshotId": "12345678-aaaa-4000-8888-000000000001",
+        "operationId": "12345678-aaaa-4000-8888-000000000002",
+        "candidateId": "12345678-aaaa-4000-8888-000000000004",
+        "previewId": "12345678-aaaa-4000-8888-000000000005",
+        "userConfirmed": true,
+        "owner": "test"
+      },
+      {}
+    ]
+  },
+  "list_sources": {
+    "arguments": {
+      "snapshotId": "12345678-aaaa-4000-8888-000000000001"
+    },
+    "result": {
+      "items": [
+        {
+          "sourceId": "12345678-aaaa-4000-8888-000000000004",
+          "index": 0,
+          "sizeBytes": 12345,
+          "width": 480,
+          "height": 854,
+          "duration": 80,
+          "hasAudio": true,
+          "timing": {
+            "rate": "24/1",
+            "nominalRate": "24/1",
+            "timeBase": "1/12288",
+            "audioOffset": 0,
+            "audioDuration": 80
+          }
+        }
+      ],
+      "total": 1,
+      "nextOffset": null
+    },
+    "rejected": [
+      {
+        "snapshotId": "12345678-aaaa-4000-8888-000000000001",
+        "unsafePath": "/private"
+      },
+      {
+        "snapshotId": "12345678-aaaa-4000-8888-000000000001",
+        "offset": -1
+      }
+    ]
+  },
+  "inspect_source": {
+    "arguments": {
+      "snapshotId": "12345678-aaaa-4000-8888-000000000001",
+      "operationId": "12345678-aaaa-4000-8888-000000000002",
+      "sourceId": "12345678-aaaa-4000-8888-000000000004",
+      "startFrame": 0,
+      "endFrame": 120
+    },
+    "result": {
+      "operationId": "12345678-aaaa-4000-8888-000000000002",
+      "jobId": "12345678-aaaa-4000-8888-000000000003",
+      "status": "succeeded",
+      "name": "inspect_source",
+      "reportId": "12345678-aaaa-4000-8888-000000000006",
+      "targetId": "12345678-aaaa-4000-8888-000000000004"
+    },
+    "rejected": [
+      {
+        "snapshotId": "12345678-aaaa-4000-8888-000000000001",
+        "operationId": "12345678-aaaa-4000-8888-000000000002",
+        "sourceId": "12345678-aaaa-4000-8888-000000000004",
+        "startFrame": 0,
+        "endFrame": 120,
+        "unsafePath": "/private"
+      },
+      {
+        "snapshotId": "12345678-aaaa-4000-8888-000000000001",
+        "operationId": "12345678-aaaa-4000-8888-000000000002"
+      }
+    ]
+  },
+  "read_evidence": {
+    "arguments": {
+      "snapshotId": "12345678-aaaa-4000-8888-000000000001",
+      "reportId": "12345678-aaaa-4000-8888-000000000006"
+    },
+    "result": {
+      "items": [
+        {
+          "kind": "coverage",
+          "startFrame": 0,
+          "endFrame": 120,
+          "firstPicture": 0,
+          "firstSound": 5,
+          "videoFrames": 120,
+          "audioFrames": 120,
+          "truncated": false
+        }
+      ],
+      "total": 1,
+      "nextOffset": null,
+      "targetId": "12345678-aaaa-4000-8888-000000000004"
+    },
+    "rejected": [
+      {
+        "snapshotId": "12345678-aaaa-4000-8888-000000000001",
+        "reportId": "12345678-aaaa-4000-8888-000000000006",
+        "unsafePath": "/private"
+      },
+      {
+        "snapshotId": "12345678-aaaa-4000-8888-000000000001"
+      }
+    ]
+  },
+  "preview_montage": {
+    "arguments": {
+      "snapshotId": "12345678-aaaa-4000-8888-000000000001",
+      "operationId": "12345678-aaaa-4000-8888-000000000002",
+      "canvas": "9:16",
+      "fit": "contain",
+      "maxFrames": 5400,
+      "shots": [
+        {
+          "sourceId": "12345678-aaaa-4000-8888-000000000004",
+          "start": 12,
+          "end": 84,
+          "fps": 24
+        },
+        {
+          "sourceId": "12345678-aaaa-4000-8888-000000000004",
+          "start": 120,
+          "end": 216,
+          "fps": 24,
+          "overlap": 6
+        }
+      ]
+    },
+    "result": {
+      "operationId": "12345678-aaaa-4000-8888-000000000002",
+      "jobId": "12345678-aaaa-4000-8888-000000000003",
+      "status": "succeeded",
+      "name": "preview_montage",
+      "candidateId": "12345678-aaaa-4000-8888-000000000005",
+      "frames": 204
+    },
+    "rejected": [
+      {
+        "snapshotId": "12345678-aaaa-4000-8888-000000000001",
+        "operationId": "12345678-aaaa-4000-8888-000000000002",
+        "canvas": "9:16",
+        "fit": "contain",
+        "maxFrames": 5400,
+        "shots": [
+          {
+            "sourceId": "12345678-aaaa-4000-8888-000000000004",
+            "start": 12,
+            "end": 84,
+            "fps": 24
+          },
+          {
+            "sourceId": "12345678-aaaa-4000-8888-000000000004",
+            "start": 120,
+            "end": 216,
+            "fps": 24,
+            "overlap": 6
+          }
+        ],
+        "unsafePath": "/private"
+      },
+      {
+        "snapshotId": "12345678-aaaa-4000-8888-000000000001",
+        "operationId": "12345678-aaaa-4000-8888-000000000002",
+        "canvas": "9:16",
+        "fit": "contain",
+        "maxFrames": 5400,
+        "shots": []
+      },
+      {
+        "snapshotId": "12345678-aaaa-4000-8888-000000000001",
+        "operationId": "12345678-aaaa-4000-8888-000000000002",
+        "canvas": "9:16",
+        "fit": "stretch",
+        "maxFrames": 5400,
+        "shots": [
+          {
+            "sourceId": "12345678-aaaa-4000-8888-000000000004",
+            "start": 12,
+            "end": 84,
+            "fps": 24
+          },
+          {
+            "sourceId": "12345678-aaaa-4000-8888-000000000004",
+            "start": 120,
+            "end": 216,
+            "fps": 24,
+            "overlap": 6
+          }
+        ]
+      }
+    ]
+  },
+  "read_montage": {
+    "arguments": {
+      "snapshotId": "12345678-aaaa-4000-8888-000000000001",
+      "candidateId": "12345678-aaaa-4000-8888-000000000005"
+    },
+    "result": {
+      "items": [
+        {
+          "index": 0,
+          "sourceId": "12345678-aaaa-4000-8888-000000000004",
+          "sourceStart": 15,
+          "sourceEnd": 105,
+          "startFrame": 0,
+          "endFrame": 90,
+          "audioStart": 0,
+          "audioEnd": 90,
+          "audioIn": 15,
+          "audioOut": 105,
+          "overlap": 0,
+          "fadeIn": 0,
+          "fadeOut": 0,
+          "volumeDb": 0,
+          "hasAudio": true,
+          "width": 480,
+          "height": 854
+        }
+      ],
+      "total": 1,
+      "nextOffset": null,
+      "canvas": "9:16",
+      "fit": "contain",
+      "candidateId": "12345678-aaaa-4000-8888-000000000005"
+    },
+    "rejected": [
+      {
+        "snapshotId": "12345678-aaaa-4000-8888-000000000001",
+        "candidateId": "12345678-aaaa-4000-8888-000000000005",
+        "unsafePath": "/private"
+      },
+      {
+        "snapshotId": "12345678-aaaa-4000-8888-000000000001"
+      }
+    ]
+  },
+  "review_montage": {
+    "arguments": {
+      "snapshotId": "12345678-aaaa-4000-8888-000000000001",
+      "operationId": "12345678-aaaa-4000-8888-000000000002",
+      "candidateId": "12345678-aaaa-4000-8888-000000000005",
+      "previewId": "12345678-aaaa-4000-8888-000000000007"
+    },
+    "result": {
+      "operationId": "12345678-aaaa-4000-8888-000000000002",
+      "jobId": "12345678-aaaa-4000-8888-000000000003",
+      "status": "succeeded",
+      "name": "review_montage",
+      "reportId": "12345678-aaaa-4000-8888-000000000006",
+      "targetId": "12345678-aaaa-4000-8888-000000000007"
+    },
+    "rejected": [
+      {
+        "snapshotId": "12345678-aaaa-4000-8888-000000000001",
+        "operationId": "12345678-aaaa-4000-8888-000000000002",
+        "candidateId": "12345678-aaaa-4000-8888-000000000005",
+        "previewId": "12345678-aaaa-4000-8888-000000000007",
+        "unsafePath": "/private"
+      },
+      {
+        "snapshotId": "12345678-aaaa-4000-8888-000000000001",
+        "operationId": "12345678-aaaa-4000-8888-000000000002",
+        "candidateId": "12345678-aaaa-4000-8888-000000000005"
+      },
+      {
+        "snapshotId": "12345678-aaaa-4000-8888-000000000001",
+        "operationId": "12345678-aaaa-4000-8888-000000000002",
+        "candidateId": "12345678-aaaa-4000-8888-000000000005",
+        "previewId": "12345678-aaaa-4000-8888-000000000007",
+        "outputId": "12345678-aaaa-4000-8888-000000000008"
+      }
+    ]
+  },
+  "list_edit_workflows": {
+    "arguments": {
+      "snapshotId": "11111111-1111-4111-8111-111111111111"
+    },
+    "result": {
+      "snapshotId": "11111111-1111-4111-8111-111111111111",
+      "items": [
+        {
+          "id": "cleanup-pauses",
+          "label": "清理停顿",
+          "description": "找出明显空档，先生成可试听候选。",
+          "requiredContext": "hasVideo",
+          "actions": [
+            "preview_edits",
+            "request_apply_edits"
+          ]
+        }
+      ]
+    },
+    "rejected": [
+      {},
+      {
+        "snapshotId": "bad"
+      },
+      {
+        "snapshotId": "11111111-1111-4111-8111-111111111111",
+        "extra": true
+      }
+    ]
+  },
+  "inspect_item": {
+    "arguments": {
+      "snapshotId": "44444444-4444-4444-8444-444444444444",
+      "clipId": "44444444-4444-4444-8444-444444444444-0"
+    },
+    "result": {
+      "status": "succeeded",
+      "clipId": "44444444-4444-4444-8444-444444444444-0",
+      "assetId": "44444444-4444-4444-8444-444444444444-0",
+      "startFrame": 0,
+      "endFrame": 30,
+      "sourceStartFrame": 0,
+      "sourceEndFrame": 30,
+      "volumeDb": 0,
+      "fadeIn": 0,
+      "fadeOut": 0
+    },
+    "rejected": [
+      {
+        "snapshotId": "44444444-4444-4444-8444-444444444444",
+        "clipId": "44444444-4444-4444-8444-444444444444-0",
+        "owner": "test"
+      },
+      {},
+      {
+        "snapshotId": "44444444-4444-4444-8444-444444444444",
+        "clipId": "44444444-4444-4444-8444-444444444444"
+      }
+    ]
+  },
+  "inspect_caption_settings": {
+    "arguments": {
+      "snapshotId": "44444444-4444-4444-8444-444444444444"
+    },
+    "result": {
+      "status": "succeeded",
+      "visible": true,
+      "captionCount": 2,
+      "style": {
+        "fontSize": 48,
+        "color": "#ffffff",
+        "x": 50,
+        "y": 88,
+        "outlineWidth": 3,
+        "outlineColor": "#000000",
+        "background": false
+      }
+    },
+    "rejected": [
+      {
+        "snapshotId": "44444444-4444-4444-8444-444444444444",
+        "owner": "test"
+      },
+      {}
+    ]
+  },
+  "read_word_timings": {
+    "arguments": {
+      "snapshotId": "44444444-4444-4444-8444-444444444444",
+      "transcriptId": "66666666-1111-4111-8111-111111111111"
+    },
+    "result": {
+      "status": "succeeded",
+      "items": [
+        {
+          "wordId": "w1",
+          "startFrame": 0,
+          "endFrame": 30,
+          "level": "segment"
+        }
+      ],
+      "total": 1,
+      "nextOffset": null
+    },
+    "rejected": [
+      {
+        "snapshotId": "44444444-4444-4444-8444-444444444444",
+        "transcriptId": "66666666-1111-4111-8111-111111111111",
+        "owner": "test"
+      },
+      {},
+      {
+        "snapshotId": "44444444-4444-4444-8444-444444444444",
+        "transcriptId": "66666666-1111-4111-8111-111111111111",
+        "offset": 100001
+      },
+      {
+        "snapshotId": "44444444-4444-4444-8444-444444444444",
+        "transcriptId": "66666666-1111-4111-8111-111111111111",
+        "limit": 51
+      }
+    ]
+  },
+  "find_transcript": {
+    "arguments": {
+      "snapshotId": "44444444-4444-4444-8444-444444444444",
+      "query": "示例"
+    },
+    "result": {
+      "status": "succeeded",
+      "items": [
+        {
+          "captionId": "s1",
+          "startFrame": 0,
+          "endFrame": 30
+        }
+      ],
+      "total": 1,
+      "nextOffset": null
+    },
+    "rejected": [
+      {
+        "snapshotId": "44444444-4444-4444-8444-444444444444",
+        "query": "示例",
+        "owner": "test"
+      },
+      {},
+      {
+        "snapshotId": "44444444-4444-4444-8444-444444444444",
+        "query": "示例",
+        "offset": 2001
+      },
+      {
+        "snapshotId": "44444444-4444-4444-8444-444444444444",
+        "query": "示例",
+        "limit": 51
+      },
+      {
+        "snapshotId": "44444444-4444-4444-8444-444444444444",
+        "query": ""
+      },
+      {
+        "snapshotId": "44444444-4444-4444-8444-444444444444",
+        "query": "   "
+      }
+    ]
+  },
+  "get_candidate_summary": {
+    "arguments": {
+      "snapshotId": "44444444-4444-4444-8444-444444444444",
+      "candidateId": "44444444-1111-4111-8111-111111111111"
+    },
+    "result": {
+      "candidateId": "44444444-1111-4111-8111-111111111111",
+      "status": "requires_human_review",
+      "frames": 300,
+      "sourceFrames": 360,
+      "changeCount": 4,
+      "visualFindings": 1,
+      "affectedTracks": [
+        "V1",
+        "A1"
+      ],
+      "expiresAt": "2026-12-26T12:00:00Z"
+    },
+    "rejected": [
+      {
+        "snapshotId": "44444444-4444-4444-8444-444444444444",
+        "candidateId": "44444444-1111-4111-8111-111111111111",
+        "owner": "test"
+      },
+      {},
+      {
+        "snapshotId": "44444444-4444-4444-8444-444444444444",
+        "candidateId": "invalid"
+      }
+    ]
+  },
+  "review_video": {
+    "arguments": {
+      "snapshotId": "44444444-4444-4444-8444-444444444444"
+    },
+    "result": {
+      "status": "succeeded",
+      "items": [
+        {
+          "kind": "alignment_unchecked",
+          "startFrame": 15,
+          "endFrame": 75
+        }
+      ],
+      "total": 1,
+      "nextOffset": null,
+      "checks": [
+        "overlap"
+      ],
+      "compared": 0,
+      "unchecked": [
+        "number_difference",
+        "wording_difference"
+      ]
+    },
+    "rejected": [
+      {
+        "snapshotId": "44444444-4444-4444-8444-444444444444",
+        "owner": "test"
+      },
+      {},
+      {
+        "snapshotId": "44444444-4444-4444-8444-444444444444",
+        "offset": 100001
+      },
+      {
+        "snapshotId": "44444444-4444-4444-8444-444444444444",
+        "limit": 51
+      }
+    ]
+  },
+  "detect_scene_cuts": {
+    "arguments": {
+      "snapshotId": "44444444-4444-4444-8444-444444444444",
+      "candidateId": "44444444-1111-4111-8111-111111111111"
+    },
+    "result": {
+      "status": "succeeded",
+      "items": [
+        {
+          "kind": "scene_change",
+          "startFrame": 36,
+          "endFrame": 37
+        }
+      ],
+      "total": 1,
+      "nextOffset": null,
+      "candidateId": "44444444-1111-4111-8111-111111111111",
+      "frames": 72,
+      "limitReached": false
+    },
+    "rejected": [
+      {
+        "snapshotId": "44444444-4444-4444-8444-444444444444",
+        "candidateId": "44444444-1111-4111-8111-111111111111",
+        "owner": "test"
+      },
+      {},
+      {
+        "snapshotId": "44444444-4444-4444-8444-444444444444",
+        "candidateId": "44444444-1111-4111-8111-111111111111",
+        "offset": 2001
+      },
+      {
+        "snapshotId": "44444444-4444-4444-8444-444444444444",
+        "candidateId": "44444444-1111-4111-8111-111111111111",
+        "limit": 51
+      }
+    ]
+  },
+  "preview_splits": {
+    "arguments": {
+      "snapshotId": "44444444-4444-4444-8444-444444444444",
+      "operationId": "12345678-aaaa-4000-8888-000000000031",
+      "clipId": "44444444-4444-4444-8444-444444444444-0",
+      "frames": [
+        15
+      ]
+    },
+    "result": {
+      "jobId": "12345678-aaaa-4000-8888-000000000032",
+      "operationId": "12345678-aaaa-4000-8888-000000000031",
+      "name": "preview_splits",
+      "status": "succeeded",
+      "candidateId": "12345678-aaaa-4000-8888-000000000033",
+      "frames": 30,
+      "sourceFrames": 30,
+      "changes": 1,
+      "preserved": 0,
+      "cuts": []
+    },
+    "rejected": [
+      {
+        "snapshotId": "44444444-4444-4444-8444-444444444444",
+        "operationId": "12345678-aaaa-4000-8888-000000000031",
+        "clipId": "44444444-4444-4444-8444-444444444444-0",
+        "frames": [
+          15
+        ],
+        "owner": "test"
+      },
+      {},
+      {
+        "snapshotId": "44444444-4444-4444-8444-444444444444",
+        "operationId": "12345678-aaaa-4000-8888-000000000031",
+        "clipId": "44444444-4444-4444-8444-444444444444",
+        "frames": [
+          15
+        ]
+      },
+      {
+        "snapshotId": "44444444-4444-4444-8444-444444444444",
+        "operationId": "12345678-aaaa-4000-8888-000000000031",
+        "clipId": "44444444-4444-4444-8444-444444444444-0",
+        "frames": [
+          0
+        ]
+      },
+      {
+        "snapshotId": "44444444-4444-4444-8444-444444444444",
+        "operationId": "12345678-aaaa-4000-8888-000000000031",
+        "clipId": "44444444-4444-4444-8444-444444444444-0",
+        "frames": [
+          15,
+          15
+        ]
+      }
+    ]
+  },
+  "request_local_media_import": {
+    "arguments": {
+      "snapshotId": "44444444-4444-4444-8444-444444444444",
+      "operationId": "12345678-aaaa-4000-8888-000000000041",
+      "filePaths": [
+        "/素材/采访.wav"
+      ]
+    },
+    "result": {
+      "operationId": "12345678-aaaa-4000-8888-000000000041",
+      "jobId": "12345678-aaaa-4000-8888-000000000042",
+      "name": "request_local_media_import",
+      "status": "succeeded",
+      "snapshotId": "12345678-aaaa-4000-8888-000000000043"
+    },
+    "rejected": [
+      {
+        "snapshotId": "44444444-4444-4444-8444-444444444444",
+        "operationId": "12345678-aaaa-4000-8888-000000000041",
+        "filePaths": [
+          "/素材/采访.wav"
+        ],
+        "owner": "test"
+      },
+      {},
+      {
+        "snapshotId": "44444444-4444-4444-8444-444444444444",
+        "operationId": "12345678-aaaa-4000-8888-000000000041",
+        "filePaths": [
+          "/素材/采访.wav"
+        ],
+        "placement": "sources"
+      },
+      {
+        "snapshotId": "44444444-4444-4444-8444-444444444444",
+        "operationId": "12345678-aaaa-4000-8888-000000000041",
+        "filePaths": [
+          "相对路径.wav"
+        ]
+      },
+      {
+        "snapshotId": "44444444-4444-4444-8444-444444444444",
+        "operationId": "22222222-2222-4222-8222-222222222222",
+        "kinds": [
+          "audio"
+        ]
+      }
+    ]
+  },
+  "request_project_action": {
+    "arguments": {
+      "operationId": "12345678-aaaa-4000-8888-000000000051",
+      "action": "save_copy",
+      "snapshotId": "44444444-4444-4444-8444-444444444444",
+      "name": "采访副本"
+    },
+    "result": {
+      "name": "request_project_action",
+      "operationId": "12345678-aaaa-4000-8888-000000000051",
+      "status": "succeeded",
+      "snapshotId": "44444444-4444-4444-8444-444444444444",
+      "projectId": "12345678-aaaa-4000-8888-000000000052",
+      "revision": "12345678-aaaa-4000-8888-000000000053"
+    },
+    "rejected": [
+      {
+        "operationId": "12345678-aaaa-4000-8888-000000000051",
+        "action": "save_copy",
+        "snapshotId": "44444444-4444-4444-8444-444444444444",
+        "name": "采访副本",
+        "owner": "test"
+      },
+      {},
+      {
+        "action": "create",
+        "operationId": "22222222-2222-4222-8222-222222222222",
+        "snapshotId": "44444444-4444-4444-8444-444444444444",
+        "name": "多余快照"
+      },
+      {
+        "action": "open",
+        "operationId": "22222222-2222-4222-8222-222222222222",
+        "projectId": "12345678-aaaa-4000-8888-000000000054"
+      },
+      {
+        "operationId": "12345678-aaaa-4000-8888-000000000051",
+        "action": "save_copy",
+        "snapshotId": "44444444-4444-4444-8444-444444444444",
+        "name": "采访副本",
+        "expectedRevision": "12345678-aaaa-4000-8888-000000000053"
+      }
+    ]
+  },
+  "get_operation_receipt": {
+    "arguments": {
+      "operationId": "12345678-aaaa-4000-8888-000000000051"
+    },
+    "result": {
+      "operationId": "12345678-aaaa-4000-8888-000000000051",
+      "name": "request_project_action",
+      "status": "succeeded",
+      "historical": false
+    },
+    "rejected": [
+      {
+        "operationId": "12345678-aaaa-4000-8888-000000000051",
+        "owner": "test"
+      },
+      {},
+      {
+        "operationId": "22222222-2222-4222-8222-222222222222",
+        "snapshotId": "44444444-4444-4444-8444-444444444444"
+      },
+      {
+        "operationId": "22222222-2222-4222-8222-222222222222",
+        "historical": true
+      },
+      {
+        "operationId": "invalid"
+      }
+    ]
+  }
+}

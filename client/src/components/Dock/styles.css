@@ -1,0 +1,109 @@
+:is(.app-shell, .dock-area) {
+  --dock-item: 50px;
+  --dock-icon: 22px;
+  --dock-padding-block: calc(var(--dock-item) * .13);
+  --dock-border-width: 1px;
+  --dock-height: calc(var(--dock-item) + (var(--dock-padding-block) + var(--dock-border-width)) * 2);
+}
+
+.app-shell:has(> .dock-area[data-dock-size="small"]),
+.dock-area[data-dock-size="small"] { --dock-item: 42px; --dock-icon: 19px; }
+.app-shell:has(> .dock-area[data-dock-size="large"]),
+.dock-area[data-dock-size="large"] { --dock-item: 58px; --dock-icon: 26px; }
+
+.dock-area {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 12;
+  display: flex;
+  justify-content: center;
+  padding: 0 0 12px;
+  pointer-events: none;
+}
+.dock {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  align-items: center;
+  gap: calc(var(--dock-item) * .1);
+  padding: var(--dock-padding-block) calc(var(--dock-item) * .17);
+  border: var(--dock-border-width) solid rgb(255 255 255 / .55);
+  border-radius: calc(var(--dock-item) * .42);
+  background:
+    linear-gradient(180deg, rgb(255 255 255 / .34), rgb(255 255 255 / .05) 46%, rgb(255 255 255 / .18)),
+    color-mix(in srgb, var(--soft) 22%, transparent);
+  backdrop-filter: blur(18px) saturate(220%) brightness(1.04);
+  -webkit-backdrop-filter: blur(18px) saturate(220%) brightness(1.04);
+  box-shadow:
+    0 20px 44px rgb(16 18 24 / .2),
+    0 3px 10px rgb(16 18 24 / .08),
+    inset 0 1px 0 rgb(255 255 255 / .9),
+    inset 0 -16px 26px rgb(255 255 255 / .16),
+    inset 0 0 0 1px rgb(255 255 255 / .12);
+  pointer-events: auto;
+  transition: transform .52s cubic-bezier(.18,.8,.24,1), opacity .38s ease;
+}
+/* 斜向反光，模拟液态玻璃的镜面高光。 */
+.dock::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: linear-gradient(118deg, rgb(255 255 255 / .5), rgb(255 255 255 / 0) 34%, rgb(255 255 255 / .26) 62%, rgb(255 255 255 / 0) 84%);
+  pointer-events: none;
+}
+.dock-item {
+  position: relative;
+  width: var(--dock-item);
+  height: var(--dock-item);
+  border-radius: calc(var(--dock-item) * .3);
+  color: var(--hint);
+  transition: transform .16s cubic-bezier(.2,.8,.3,1), background-color .12s, color .12s;
+}
+.dock-item svg { width: var(--dock-icon); height: var(--dock-icon); }
+/* 白瓷片：浅色下白色无边框，暗色下转黑底，只靠投影和图标区分。 */
+.dock-item { background: #fff; box-shadow: 0 6px 14px rgb(46 32 22 / .11), inset 0 1px 0 #fff; }
+.dock-item:hover { transform: translateY(-4px) scale(1.05); color: var(--ink); box-shadow: 0 12px 22px rgb(46 32 22 / .17), inset 0 1px 0 #fff; }
+.dock-item[data-selected="true"] { color: var(--primary); box-shadow: 0 8px 16px rgb(185 59 22 / .16), inset 0 1px 0 #fff; }
+.dock-item[data-selected="true"]:hover { color: var(--primary); box-shadow: 0 12px 22px rgb(185 59 22 / .2), inset 0 1px 0 #fff; }
+.dock-item[data-selected="true"]::after { content:''; position:absolute; bottom: calc(var(--dock-item) * -.1); left:50%; translate: -50% 0; width: 4px; height: 4px; border-radius: 50%; background: currentColor; }
+.dock-tip {
+  position:absolute; bottom: calc(100% + 12px); left:50%; transform: translateX(-50%);
+  padding: 3px 9px; border-radius: 8px; background: color-mix(in srgb, var(--ink) 92%, transparent); color: var(--paper);
+  font-size: 11.5px; line-height: 1.6; white-space: nowrap; opacity:0; translate: 0 4px; pointer-events:none;
+  transition: opacity .12s, translate .12s;
+}
+.dock-item:hover .dock-tip,.dock-item:focus-visible .dock-tip { opacity:1; translate: 0 0; }
+.dock-handle { display: none; }
+.dock-area[data-auto-hide="true"] { padding: 0; }
+.dock-area[data-auto-hide="true"] .dock { position:absolute; bottom: 12px; left:50%; transform: translate(-50%,0); }
+.dock-area[data-auto-hide="true"] .dock-handle {
+  position:absolute; bottom:0; left:50%; transform: translateX(-50%);
+  display:flex; align-items:flex-end; justify-content:center;
+  width: 360px; height: 14px; padding: 0 0 3px; pointer-events: auto;
+}
+.dock-handle span { display:block; width: 160px; height: 3px; border-radius: 999px; background: color-mix(in srgb, var(--muted) 46%, transparent); transition: width .18s, background-color .18s, opacity .18s; }
+.dock-handle:hover span,.dock-handle:focus-visible span { width: 232px; background: color-mix(in srgb, var(--primary) 70%, transparent); }
+.dock-area[data-auto-hide="true"]:not([data-revealed="true"]) .dock { transform: translate(-50%,calc(100% + 24px)); opacity:0; pointer-events:none; transition-duration: .46s,.32s; }
+.dock-area[data-auto-hide="true"]:focus-within .dock { transform: translate(-50%,0); opacity:1; pointer-events:auto; }
+.dock-area[data-auto-hide="true"][data-revealed="true"] .dock-handle span { opacity:0; }
+:root[data-theme="dark"] .dock {
+  border-color: rgb(255 255 255 / .16);
+  background:
+    linear-gradient(180deg, rgb(255 255 255 / .16), rgb(255 255 255 / .04) 46%, rgb(255 255 255 / .1)),
+    color-mix(in srgb, var(--raise) 46%, transparent);
+  box-shadow:
+    0 18px 40px rgb(0 0 0 / .55),
+    0 2px 8px rgb(0 0 0 / .35),
+    inset 0 1px 0 rgb(255 255 255 / .2),
+    inset 0 -14px 24px rgb(255 255 255 / .05),
+    inset 0 0 0 1px rgb(255 255 255 / .06);
+}
+:root[data-theme="dark"] .dock::before { background: linear-gradient(118deg, rgb(255 255 255 / .16), rgb(255 255 255 / 0) 36%, rgb(255 255 255 / .08) 64%, rgb(255 255 255 / 0) 86%); }
+:root[data-theme="dark"] .dock-item { background: #0f110d; color: var(--ink); box-shadow: 0 8px 18px rgb(0 0 0 / .5), inset 0 1px 0 rgb(255 255 255 / .06); }
+:root[data-theme="dark"] .dock-item:hover { transform: translateY(-4px) scale(1.05); box-shadow: 0 12px 22px rgb(0 0 0 / .6), inset 0 1px 0 rgb(255 255 255 / .1); }
+:root[data-theme="dark"] .dock-item[data-selected="true"] { color: var(--primary); box-shadow: 0 8px 18px rgb(213 244 119 / .12), inset 0 1px 0 rgb(255 255 255 / .08); }
+:root[data-theme="dark"] .dock-item[data-selected="true"]:hover { box-shadow: 0 12px 22px rgb(213 244 119 / .16), inset 0 1px 0 rgb(255 255 255 / .12); }

@@ -1,0 +1,36 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "chapters": {
+      "type": "string"
+    },
+    "key_lines": {
+      "type": "string"
+    },
+    "cuts": {
+      "type": "string"
+    },
+    "cut_every": {
+      "type": "number"
+    },
+    "focus_x": {
+      "type": "number"
+    },
+    "focus_y": {
+      "type": "number"
+    },
+    "face_bottom": {
+      "type": "number"
+    },
+    "color_card": {
+      "type": "string"
+    },
+    "color_ink": {
+      "type": "string"
+    },
+    "color_accent": {
+      "type": "string"
+    }
+  }
+}

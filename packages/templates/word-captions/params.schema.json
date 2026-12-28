@@ -1,0 +1,51 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "words": {
+      "type": "string"
+    },
+    "max_words": {
+      "type": "number"
+    },
+    "max_chars": {
+      "type": "number"
+    },
+    "uppercase": {
+      "type": "boolean"
+    },
+    "punch_enabled": {
+      "type": "boolean"
+    },
+    "punch_amount": {
+      "type": "number"
+    },
+    "punch_times": {
+      "type": "string"
+    },
+    "question": {
+      "type": "string"
+    },
+    "question_user": {
+      "type": "string"
+    },
+    "question_sec": {
+      "type": "number"
+    },
+    "focus_x": {
+      "type": "number"
+    },
+    "focus_y": {
+      "type": "number"
+    },
+    "color_text": {
+      "type": "string"
+    },
+    "color_highlight": {
+      "type": "string"
+    },
+    "subtitles_enabled": {
+      "type": "boolean"
+    }
+  }
+}

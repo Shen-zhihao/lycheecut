@@ -1,0 +1,44 @@
+.track-settings,
+.track-settings > label {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+  margin: 0;
+  font-size: var(--font-small);
+}
+.track-settings {
+  padding: var(--space-1);
+  gap: var(--space-3);
+}
+.track-settings small {
+  color: var(--hint);
+  font-size: var(--font-caption);
+}
+.track-settings .ui-input:invalid {
+  border-color: var(--err);
+}
+.track-settings input[type='number'] {
+  font-family: var(--mono);
+}
+.track-settings footer,
+.track-settings .track-colors {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.track-settings footer {
+  justify-content: flex-end;
+}
+.track-colors .ui-bare {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  color: var(--on-primary);
+}
+.track-colors [aria-pressed='true'] {
+  outline: 1px solid var(--ink);
+  outline-offset: 2px;
+}

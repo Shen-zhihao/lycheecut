@@ -1,0 +1,11 @@
+@font-face { font-family: 'Archivo'; src: url('../_shared/fonts/Archivo-Variable.ttf') format('truetype'); font-weight: 100 900; font-stretch: 62% 125%; }
+@font-face { font-family: 'Noto Sans SC'; src: url('../_shared/fonts/NotoSansSC-Variable.ttf') format('truetype'); font-weight: 100 900; }
+.tc2 { position: absolute; inset: 0; overflow: hidden; background: #000; font-family: 'Archivo', 'Noto Sans SC', sans-serif; font-synthesis: none; }
+.tc2-video { position: absolute; inset: 0; }
+.tc2-key { position: absolute; left: 50%; bottom: 54px; width: 1560px; margin-left: -780px; text-align: center; color: #fff; font-weight: 800; font-size: 58px; line-height: 1.2; text-shadow: 0 4px 14px rgba(0, 0, 0, .75), 0 1px 2px rgba(0, 0, 0, .6); }
+.tc2-card { position: absolute; inset: 0; }
+.tc2-no { position: absolute; left: 250px; top: 436px; font-size: 30px; font-weight: 700; letter-spacing: .04em; }
+.tc2-title { position: absolute; left: 250px; top: 482px; width: 1000px; font-size: 44px; font-weight: 700; letter-spacing: .04em; line-height: 1.22; }
+.tc2-rule { position: absolute; left: 250px; width: 64px; height: 4px; transform-origin: 0 50%; }
+.tc2-doodle { position: absolute; left: 1330px; top: 390px; width: 300px; height: 300px; overflow: visible; }
+.tc2-doodle path { fill: none; stroke-width: 7; stroke-linecap: round; stroke-linejoin: round; }

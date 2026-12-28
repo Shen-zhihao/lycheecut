@@ -1,0 +1,66 @@
+.adjustment-form,
+.adjustment-form > label,
+.adjustment-interval,
+.adjustment-interval label,
+.adjustment-grade {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.adjustment-form {
+  font-size: var(--font-small);
+  overflow-wrap: anywhere;
+}
+
+.adjustment-form > header,
+.adjustment-form > footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.adjustment-form > header strong {
+  font-size: var(--font-body);
+}
+
+.adjustment-interval {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.adjustment-form > label,
+.adjustment-interval label,
+.adjustment-grade {
+  gap: var(--space-1);
+}
+
+.adjustment-interval input {
+  font-family: var(--mono);
+}
+
+.adjustment-impact {
+  padding: var(--space-2);
+  border-radius: var(--radius-input);
+  color: var(--hint);
+  background: var(--soft);
+  font-size: var(--font-caption);
+}
+
+.adjustment-form [role='alert'] {
+  color: var(--err);
+}
+
+.adjustment-form > footer {
+  position: sticky;
+  bottom: 0;
+  justify-content: flex-end;
+  padding-top: var(--space-2);
+  background: var(--paper);
+  border-top: 1px solid var(--line);
+}
+
+.adjustment-form > footer > button:first-child:nth-last-child(3) {
+  margin-right: auto;
+}

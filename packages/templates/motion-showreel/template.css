@@ -1,0 +1,7 @@
+@font-face { font-family: 'Archivo'; src: url('../_shared/fonts/Archivo-Variable.ttf') format('truetype'); font-weight: 100 900; font-stretch: 62% 125%; }
+@font-face { font-family: 'Noto Sans SC'; src: url('../_shared/fonts/NotoSansSC-Variable.ttf') format('truetype'); font-weight: 100 900; }
+@font-face { font-family: 'Noto Sans Mono CJK SC'; src: url('../_shared/fonts/NotoSansMonoCJKsc-Variable.ttf') format('truetype'); font-weight: 100 900; }
+.ms { position: absolute; inset: 0; overflow: hidden; }
+.ms canvas { position: absolute; inset: 0; width: 1920px; height: 1080px; }
+.ms-o { position: absolute; font-family: 'Noto Sans Mono CJK SC', monospace; font-size: 22px; font-weight: 500; letter-spacing: .04em; white-space: nowrap; }
+.ms-c { position: absolute; width: 28px; height: 28px; }

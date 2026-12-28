@@ -1,0 +1,6 @@
+packages:
+  - client
+  - packages/renderer
+
+allowBuilds:
+  esbuild: true

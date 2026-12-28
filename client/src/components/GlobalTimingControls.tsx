@@ -1,0 +1,24 @@
+import { Toolbar } from './ui';
+import { Input, Button } from './ui';
+import { useEffect, useRef, useState } from 'react';
+import type { EditorController } from '@/pages/smartEdit/lib/editorController';
+import type { EditorPlayback } from '../hooks/useEditorPlayback';
+import { timeText } from '../templateEditing';
+import { setAutomationPoint, removeAutomationPoint } from '../../../packages/renderer/runtime/automation.js';
+import { useBindings } from '../shortcuts/bindings';
+import { matchesKey } from '../shortcuts/keyCombo';
+import { timingPadValues } from '../timingControls';
+import '../styles/editor-adjustments.css';
+export default function GlobalTimingControls({ app, playback, locked }: { app: EditorController; playback: EditorPlayback; locked: boolean }) {
+  const [anchor, setAnchor] = useState(() => playback.sourceSelection.active ? playback.sourceSelection.sourceTime : playback.state.sourceTime), drag = useRef<number | null>(null), seen = useRef(playback.sourceSelection.revision), bindings = useBindings();
+  // 曲线改变会重算播放帧，不能把这个回报当成用户又选了一个控制点。
+  useEffect(() => { if (seen.current !== playback.sourceSelection.revision) { seen.current = playback.sourceSelection.revision; if (drag.current === null) setAnchor(playback.sourceSelection.sourceTime); } }, [playback.sourceSelection]);
+  useEffect(() => { if (playback.state.playing && drag.current === null) setAnchor(playback.state.sourceTime); }, [playback.state.sourceTime, playback.state.playing]);
+  const at = Math.min(app.sourceDuration, Math.max(0, anchor)), value = app.timeMap.at(at), point = app.editing.automation.points.find(p => Math.abs(p.at - at) < 1 / 120);
+  function change(patch: { speed?: number; gain?: number }) { if (locked || !app.sourceDuration) return; const selected = drag.current ?? at; playback.pinSource(selected); playback.command('pause'); app.setEditing(old => ({ ...old, automation: setAutomationPoint(old.automation, selected, patch) })); }
+  function move(event: React.PointerEvent<HTMLDivElement>) { const r = event.currentTarget.getBoundingClientRect(); if (r.width && r.height) change(timingPadValues((event.clientX - r.left) / r.width, (event.clientY - r.top) / r.height)); }
+  return <fieldset className="global-timing" disabled={locked || !app.sourceDuration}><h3>原片速度与音量</h3><p className="helper">作用于整个时间轴。调好后可直接开始 AI 分析。</p><div className="timing-point"><span>当前播放位置</span><output>{timeText(app.timeMap.toOutput(at))}</output></div>
+    <div className="timing-pad-wrap"><span className="timing-direction up">加速</span><span className="timing-direction down">减速</span><span className="timing-direction left">音量 −</span><span className="timing-direction right">音量 ＋</span><div className="timing-pad" role="group" aria-label="全局速度与原声音量四向控制器" aria-disabled={locked || !app.sourceDuration} tabIndex={locked || !app.sourceDuration ? -1 : 0} onPointerDown={e => { if (locked || !app.sourceDuration) return; drag.current = at; playback.command('pause'); e.currentTarget.focus(); e.currentTarget.setPointerCapture(e.pointerId); move(e); }} onPointerMove={e => { if (drag.current !== null) move(e); }} onPointerUp={() => { drag.current = null; }} onPointerCancel={() => { drag.current = null; }} onKeyDown={e => { if (locked || e.nativeEvent.isComposing) return; const action = (['volumeDown', 'volumeUp', 'speedUp', 'speedDown'] as const).find(id => matchesKey(bindings[id], e)); if (!action) return; e.preventDefault(); e.stopPropagation(); if (action === 'volumeDown' || action === 'volumeUp') change({ gain: Math.max(0, Math.min(2, value.gain + (action === 'volumeUp' ? .01 : -.01))) }); else change({ speed: Math.max(.25, Math.min(4, value.speed * 2 ** ((action === 'speedUp' ? 1 : -1) / 20))) }); }}><i className="timing-origin" /><i className="timing-knob" style={{ left: value.gain / 2 * 100 + '%', top: (.5 - Math.log2(value.speed) / 4) * 100 + '%' }} /></div></div>
+    <div className="timing-values"><label>速度<Input aria-label="全局倍速" type="number" min=".25" max="4" step=".05" value={Math.round(value.speed * 100) / 100} onChange={e => { const n = e.target.valueAsNumber; if (Number.isFinite(n) && n >= .25 && n <= 4) change({ speed: n }); }} /><span>×</span></label><label>原声音量<Input aria-label="原声音量百分比" type="number" min="0" max="200" step="1" value={Math.round(value.gain * 100)} onChange={e => { const n = e.target.valueAsNumber; if (Number.isFinite(n) && n >= 0 && n <= 200) change({ gain: n / 100 }); }} /><span>%</span></label></div>
+    <Toolbar className="button-row"><Button className="button small secondary" onClick={() => change({ speed: 1, gain: 1 })}>此点恢复原速原音量</Button><Button className="text-button" disabled={!point} onClick={() => app.setEditing(old => ({ ...old, automation: removeAutomationPoint(old.automation, point!.at) }))}>移除此点</Button></Toolbar><p className="helper">人声保持原音高，模板音效音量独立。方向键在控制器选中时生效。</p></fieldset>;
+}

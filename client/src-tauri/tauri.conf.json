@@ -1,0 +1,73 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "LycheeCut",
+  "mainBinaryName": "lycheecut",
+  "version": "0.1.0",
+  "identifier": "com.likeai.lycheecut",
+  "build": {
+    "beforeDevCommand": "pnpm run dev",
+    "beforeBuildCommand": "pnpm run build",
+    "devUrl": "http://127.0.0.1:1420",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [
+      {
+        "label": "main",
+        "create": false,
+        "title": "LycheeCut（荔剪）",
+        "width": 1360,
+        "height": 900,
+        "minWidth": 1180,
+        "minHeight": 640,
+        "backgroundColor": "#FFFAF5",
+        "dragDropEnabled": false,
+        "decorations": false
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https: asset: http://asset.localhost blob: data:; media-src 'self' https: talkpreview: http://talkpreview.localhost asset: http://asset.localhost blob:; frame-src http://127.0.0.1:*; connect-src ipc: http://ipc.localhost http://127.0.0.1:* http://localhost:* https:; object-src 'none'; base-uri 'self'",
+      "capabilities": [
+        "main"
+      ],
+      "assetProtocol": {
+        "enable": true,
+        "scope": []
+      }
+    }
+  },
+  "bundle": {
+    "active": true,
+    "icon": [
+      "icons/icon.png",
+      "icons/icon.ico",
+      "icons/icon.icns"
+    ],
+    "targets": "all",
+    "resources": {
+      "../build/resources/": "resources/",
+      "icons/icon.ico": "resources/branding/desktop-shortcut.ico"
+    },
+    "windows": {
+      "webviewInstallMode": {
+        "type": "embedBootstrapper",
+        "silent": true
+      },
+      "nsis": {
+        "installMode": "currentUser",
+        "languages": [
+          "SimpChinese"
+        ],
+        "displayLanguageSelector": false,
+        "template": "../installer/installer.nsi",
+        "installerHooks": "../installer/hooks.nsh"
+      },
+      "bundleVCRuntime": true
+    },
+    "macOS": {
+      "minimumSystemVersion": "12.0"
+    },
+    "useLocalToolsDir": true
+  }
+}

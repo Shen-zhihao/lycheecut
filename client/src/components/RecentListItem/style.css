@@ -1,0 +1,99 @@
+.recent-list-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.recent-list-item:last-child {
+  border-bottom: 0;
+}
+
+.recent-list-item:hover {
+  background: var(--raise);
+}
+
+.recent-list-open {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+  padding: var(--space-3) var(--space-4);
+  text-align: left;
+}
+
+.recent-list-open:focus-visible {
+  outline-offset: -3px;
+}
+
+.recent-list-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: var(--control-large);
+  height: var(--control-large);
+  border-radius: var(--radius-control);
+  background: var(--soft);
+  color: var(--hint);
+}
+
+.recent-list-copy {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.recent-list-copy strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.recent-list-copy > span {
+  color: var(--muted);
+  font-size: var(--font-small);
+  overflow-wrap: anywhere;
+}
+
+.recent-list-tail {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-3);
+  padding-right: var(--space-4);
+}
+
+.recent-list-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.recent-list-trailing {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--muted);
+  font-size: var(--font-small);
+  white-space: nowrap;
+}
+
+@media (max-width: 760px) {
+  .recent-list-item {
+    flex-wrap: wrap;
+    gap: 0;
+  }
+  .recent-list-open {
+    flex-basis: 100%;
+  }
+  .recent-list-tail {
+    flex-basis: 100%;
+    justify-content: flex-end;
+    padding: 0 var(--space-4) var(--space-3);
+  }
+}

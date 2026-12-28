@@ -1,0 +1,496 @@
+:root {
+  --c1: var(--primary-strong);
+  --c2: var(--progress-accent);
+  --c3: var(--accent-soft);
+  --d1: var(--primary);
+  --d2: var(--progress-accent);
+  --d3: var(--accent-soft);
+  --flow-glow-opacity: 0.55;
+  --skeleton-shine: rgba(255, 255, 255, 0.55);
+  --loading-progress-height: 5px;
+  --loading-spin-ring: 2px;
+  --loading-pulse-size: 8px;
+  --loading-spin-small: 14px;
+  --loading-spin-normal: 18px;
+  --loading-spin-large: 28px;
+}
+:root[data-theme='dark'] {
+  --flow-glow-opacity: 0.72;
+  --skeleton-shine: rgba(255, 255, 255, 0.07);
+}
+.loading-spinner {
+  display: inline-block;
+  flex: none;
+  width: var(--loading-spin-normal);
+  height: var(--loading-spin-normal);
+  border-radius: 50%;
+  background: conic-gradient(from 0deg, transparent 15%, var(--primary));
+  -webkit-mask: radial-gradient(
+    farthest-side,
+    transparent calc(100% - var(--loading-spin-ring)),
+    #000 calc(100% - 1.5px)
+  );
+  mask: radial-gradient(
+    farthest-side,
+    transparent calc(100% - var(--loading-spin-ring)),
+    #000 calc(100% - 1.5px)
+  );
+  animation: loading-rotate 0.8s linear infinite;
+}
+.spinner-14 {
+  width: var(--loading-spin-small);
+  height: var(--loading-spin-small);
+}
+.spinner-28 {
+  width: var(--loading-spin-large);
+  height: var(--loading-spin-large);
+}
+.button.primary .loading-spinner {
+  background: conic-gradient(from 0deg, transparent 15%, var(--on-primary));
+}
+.busy-button {
+  position: relative;
+}
+.busy-button .busy-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  flex: none;
+}
+.busy-button .busy-overlay {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+}
+.busy-button.is-busy:not(.has-icon) .busy-label {
+  opacity: 0;
+}
+.loading-wave {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  gap: 3px;
+  height: 22px;
+}
+.loading-wave i {
+  width: 3px;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--primary);
+  transform: scaleY(0.3);
+  animation: loading-wave 1.1s ease-in-out infinite;
+}
+.loading-wave i:nth-child(2) {
+  animation-delay: 0.12s;
+}
+.loading-wave i:nth-child(3) {
+  animation-delay: 0.24s;
+}
+.loading-wave i:nth-child(4) {
+  animation-delay: 0.36s;
+}
+.loading-wave i:nth-child(5) {
+  animation-delay: 0.48s;
+}
+.loading-pulse {
+  --pulse-color: var(--primary);
+  position: relative;
+  display: inline-block;
+  flex: none;
+  width: var(--loading-pulse-size);
+  height: var(--loading-pulse-size);
+  border-radius: 50%;
+  background: var(--pulse-color);
+}
+.loading-pulse.muted {
+  --pulse-color: var(--muted);
+}
+.loading-pulse::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: var(--pulse-color);
+  animation: loading-pulse 1.6s ease-out infinite;
+}
+.loading-skeleton {
+  display: block;
+  position: relative;
+  overflow: hidden;
+  height: 12px;
+  width: 100%;
+  border-radius: 6px;
+  background: var(--soft);
+}
+.loading-skeleton::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, var(--skeleton-shine), transparent);
+  transform: translateX(-100%);
+  animation: loading-sweep 1.5s ease-in-out infinite;
+}
+.skeleton-short {
+  width: 60%;
+}
+.skeleton-title {
+  width: 46%;
+  height: 16px;
+}
+.skeleton-thumb {
+  width: 38px;
+  height: 52px;
+  flex: none;
+  border-radius: 8px;
+}
+.skeleton-tag {
+  width: 58px;
+  height: 20px;
+  flex: none;
+  border-radius: 999px;
+}
+.skeleton-asset {
+  aspect-ratio: 4/5;
+  height: auto;
+  border-radius: 16px;
+}
+.skeleton-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px;
+}
+.skeleton-row > div {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 9px;
+}
+.skeleton-layout-assets {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(164px, 1fr));
+  gap: 12px;
+}
+.skeleton-layout-assets > div {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.skeleton-layout-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+.skeleton-layout-stats .skeleton-row {
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  min-height: 106px;
+}
+.skeleton-layout-table .skeleton-row {
+  min-height: 64px;
+  border-bottom: 1px solid var(--line);
+}
+.loading-progress {
+  min-width: 0;
+  width: 100%;
+}
+.progress-caption {
+  display: block;
+  margin-bottom: 6px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.progress-track {
+  position: relative;
+  height: var(--loading-progress-height);
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--soft);
+}
+.progress-track > i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, var(--primary), var(--c2));
+  transition: width 0.3s;
+}
+.loading-progress.run .progress-track > i {
+  background: var(--run);
+}
+.progress-track.indeterminate > i {
+  width: 32%;
+}
+.progress-track.indeterminate.is-active > i {
+  animation: loading-slide 1.4s ease-in-out infinite;
+}
+.loading-boot img {
+  display: block;
+  width: 96px;
+  height: 96px;
+}
+.loading-flow {
+  --fr: 16px;
+  --bw: 2px;
+  --gs: 34px;
+  --blur: 11px;
+  --flow-time: 3.8s;
+  position: relative;
+  isolation: isolate;
+  border-radius: var(--fr);
+  display: flow-root;
+  min-width: 0;
+}
+.flow-ai {
+  --gs: 18px;
+  --blur: 10px;
+}
+.flow-preview {
+  --fr: 8px;
+  --bw: 1.5px;
+  --gs: 9px;
+  --blur: 5px;
+  --flow-time: 3.2s;
+}
+.flow-version {
+  --fr: 12px;
+  --bw: 1.5px;
+  --gs: 8px;
+  --blur: 5px;
+}
+.flow-line,
+.flow-glow {
+  position: absolute;
+  pointer-events: none;
+  display: block;
+  overflow: hidden;
+  container-type: size;
+}
+.flow-line {
+  inset: 0;
+  border-radius: inherit;
+  z-index: 0;
+}
+.flow-glow {
+  inset: calc(var(--gs) * -1);
+  z-index: -1;
+  opacity: var(--flow-glow-opacity);
+  -webkit-mask:
+    linear-gradient(90deg, transparent, #000 var(--gs), #000 calc(100% - var(--gs)), transparent),
+    linear-gradient(transparent, #000 var(--gs), #000 calc(100% - var(--gs)), transparent);
+  -webkit-mask-composite: source-in;
+  mask:
+    linear-gradient(90deg, transparent, #000 var(--gs), #000 calc(100% - var(--gs)), transparent),
+    linear-gradient(transparent, #000 var(--gs), #000 calc(100% - var(--gs)), transparent);
+  mask-composite: intersect;
+}
+.flow-line > b,
+.flow-glow > b {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 300%;
+  width: 150cqmax;
+  aspect-ratio: 1;
+  background: conic-gradient(
+    from 0deg,
+    transparent 0 1%,
+    var(--c3) 12%,
+    var(--c2) 29%,
+    var(--c1) 36%,
+    transparent 37.2%,
+    transparent 51%,
+    var(--d3) 60%,
+    var(--d2) 79%,
+    var(--d1) 85%,
+    transparent 86.2%
+  );
+  transform: translate(-50%, -50%);
+  animation: loading-flow var(--flow-time) linear infinite;
+}
+.flow-glow > b {
+  filter: blur(var(--blur));
+}
+.flow-content {
+  position: relative;
+  z-index: 1;
+  margin: var(--bw);
+  min-height: 0;
+  height: calc(100% - var(--bw) * 2);
+  border-radius: calc(var(--fr) - var(--bw));
+  background: var(--paper);
+}
+.loading-flow:not(.flow-active) > .flow-content {
+  margin: 0;
+  height: 100%;
+  border-radius: inherit;
+}
+.waiting-heading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.waiting-heading strong {
+  flex: 1;
+}
+.waiting-text {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.ai-waiting {
+  margin: 12px 0;
+}
+.ai-waiting > .flow-content {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+}
+.ai-waiting > .flow-content > .tag,
+.settings-card > .tag {
+  align-self: flex-start;
+}
+.export-waiting {
+  padding: 14px 0;
+}
+.export-waiting-details {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.loading-boot {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: 12px;
+  background: var(--bg);
+  color: var(--ink);
+}
+.generation-frame {
+  height: 280px;
+  aspect-ratio: 9/16;
+}
+.generation-frame > .flow-content {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 12px;
+}
+.generation-frame .loading-progress {
+  width: 100%;
+}
+.talking-video:has(.generation-frame) {
+  overflow: visible;
+}
+.version-card.loading-flow {
+  border: 0;
+  padding: 0;
+  overflow: visible;
+}
+.version-card .flow-content > button {
+  width: 100%;
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+.talking-video:has(.generation-frame) {
+  align-items: center;
+}
+.version-card.loading-flow > .flow-content {
+  padding: 5px;
+  border: 1px solid var(--line);
+}
+.version-card.flow-active > .flow-content {
+  border-color: transparent;
+}
+.version-card.selected > .flow-content {
+  border-color: var(--primary);
+}
+.segment-copy .loading-progress {
+  margin-top: 6px;
+}
+.upload-progress {
+  max-width: 460px;
+}
+[hidden] .flow-line > b,
+[hidden] .flow-glow > b,
+[hidden] .loading-spinner,
+[hidden] .loading-wave i,
+[hidden] .loading-pulse::after,
+[hidden] .loading-skeleton::after,
+[hidden] .progress-track > i {
+  animation-play-state: paused;
+}
+@keyframes loading-rotate {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes loading-wave {
+  0%,
+  100% {
+    transform: scaleY(0.3);
+  }
+  40% {
+    transform: scaleY(1);
+  }
+}
+@keyframes loading-pulse {
+  to {
+    transform: scale(3);
+    opacity: 0;
+  }
+}
+@keyframes loading-sweep {
+  to {
+    transform: translateX(100%);
+  }
+}
+@keyframes loading-slide {
+  from {
+    transform: translateX(-110%);
+  }
+  to {
+    transform: translateX(320%);
+  }
+}
+@keyframes loading-flow {
+  to {
+    transform: translate(-50%, -50%) rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .loading-spinner,
+  .loading-wave i,
+  .loading-pulse::after,
+  .loading-skeleton::after,
+  .progress-track.indeterminate.is-active > i {
+    animation: none;
+  }
+  .progress-track > i {
+    transition: none;
+  }
+  .loading-skeleton::after,
+  .loading-pulse::after,
+  .flow-active > .flow-glow {
+    display: none;
+  }
+  .flow-active > .flow-line {
+    background: var(--primary);
+  }
+  .flow-line > b,
+  .flow-glow > b {
+    display: none;
+    animation: none;
+  }
+}

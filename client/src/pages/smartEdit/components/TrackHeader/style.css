@@ -1,0 +1,86 @@
+.multitrack-time .editor-track-row .track-label.timeline-channel {
+  gap: 1px;
+  padding-inline: 6px 3px;
+  box-shadow: inset 3px 0 var(--row-accent, transparent);
+}
+.timeline-channel:focus {
+  outline: 2px solid var(--primary);
+  outline-offset: -2px;
+}
+.timeline-channel button:disabled {
+  pointer-events: none;
+}
+.timeline-channel .track-badge {
+  margin-right: 2px;
+  padding-inline: 3px;
+}
+.timeline-channel .timeline-track-name {
+  min-width: 0;
+}
+.timeline-channel .channel-toggle,
+.timeline-channel.track-label .ui-icon-button {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 20px;
+  height: 23px;
+  border-radius: 5px;
+  font: 600 var(--font-caption) / 1 var(--font);
+  color: var(--muted);
+}
+.timeline-channel .channel-lock {
+  width: 27px;
+}
+.timeline-channel .channel-toggle:hover:enabled {
+  background: var(--soft);
+  color: var(--ink);
+}
+.timeline-channel .channel-toggle[aria-pressed='true'] {
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+.timeline-channel .channel-lock[aria-pressed='true'] {
+  background: var(--accent-soft);
+  color: var(--primary-strong);
+}
+.timeline-channel .channel-toggle:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+.track-menu-title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-2);
+  margin-bottom: var(--space-1);
+  border-bottom: 1px solid var(--line);
+  color: var(--hint);
+  font-size: var(--font-small);
+}
+.track-menu-title strong {
+  flex: 1;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.track-menu-title span {
+  color: var(--warn);
+  font-size: var(--font-caption);
+}
+.track-menu .ui-button[data-size='sm'] {
+  height: auto;
+  white-space: normal;
+  text-align: left;
+  outline-offset: -2px;
+}
+.track-menu .ui-button small {
+  margin-left: auto;
+  font-size: var(--font-caption);
+}
+.track-menu .ui-button:disabled {
+  color: var(--muted);
+  opacity: 1;
+}
+.track-menu .ui-button:disabled small {
+  color: var(--hint);
+}

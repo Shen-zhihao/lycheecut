@@ -1,0 +1,167 @@
+.overview {
+  position: relative;
+  isolation: isolate;
+  width: 100%;
+  min-width: 0;
+  height: 58px;
+  background: var(--sunk);
+  color: var(--ink);
+  border-radius: 3px;
+  touch-action: none;
+}
+
+.overview:focus-within {
+  outline: 1px solid var(--primary-strong);
+  outline-offset: 2px;
+}
+
+.overview-video,
+.overview-audio {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.overview-fragment {
+  position: absolute;
+  display: flex;
+  inset-block: 0;
+  overflow: hidden;
+  background: var(--studio-video-fill);
+}
+
+.overview-audio .overview-fragment {
+  background: var(--studio-audio-fill);
+}
+
+.overview-fragment::after {
+  content: '';
+  position: absolute;
+  inset-block: 0;
+  right: 0;
+  width: min(1px, 25%);
+  background: var(--sunk);
+}
+
+.overview-piece {
+  flex: none;
+  height: 100%;
+  position: relative;
+  overflow: hidden;
+}
+
+.overview-piece > .clip-visuals {
+  position: absolute;
+  inset-block: 0;
+  height: 100%;
+  overflow: hidden;
+}
+
+.overview-piece .clip-thumbnails {
+  height: 100%;
+  display: flex;
+  width: 100%;
+}
+
+.overview-audio .overview-piece .clip-waveform {
+  display: block;
+  position: absolute;
+  inset: 2px 0;
+  width: 100%;
+  height: calc(100% - 4px);
+  color: var(--ed-wave);
+  opacity: 1;
+}
+
+.overview-video:has(+ .overview-audio) {
+  bottom: 40%;
+}
+
+.overview-video + .overview-audio {
+  top: calc(60% + 1px);
+}
+
+.overview[data-script='true'] {
+  height: 44px;
+}
+
+.overview-break,
+.overview-marker {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--sunk);
+  opacity: 0.9;
+  pointer-events: none;
+}
+
+.overview-marker {
+  width: 4px;
+  bottom: auto;
+  height: 8px;
+  border-radius: 0 0 2px 2px;
+}
+
+.overview-head {
+  position: absolute;
+  top: -3px;
+  bottom: -3px;
+  left: var(--at);
+  width: 2px;
+  transform: translateX(-1px);
+  background: var(--ed-playhead);
+  pointer-events: none;
+}
+
+.overview-head::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: -3px;
+  width: 8px;
+  height: 8px;
+  background: var(--ed-playhead);
+  clip-path: polygon(0 0, 100% 0, 100% 60%, 50% 100%, 0 60%);
+}
+
+.overview-time {
+  --time-offset: 6px;
+  position: absolute;
+  top: 3px;
+  left: clamp(0px, calc(var(--at) + var(--time-offset)), max(0px, calc(100% - 13ch)));
+  box-sizing: border-box;
+  width: min(13ch, 100%);
+  background: var(--ed-picked);
+  color: var(--ed-picked-ink);
+  padding-block: 2px;
+  font: 500 10px/14px var(--mono);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  text-align: center;
+  overflow: hidden;
+  pointer-events: none;
+  border-radius: 2px;
+}
+
+.overview-time[data-before] {
+  --time-offset: calc(-13ch - 6px);
+}
+
+.overview input[type='range'] {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  min-height: 100%;
+  margin: 0;
+  cursor: ew-resize;
+  padding: 0;
+  opacity: 0;
+}
+
+.overview input:disabled {
+  cursor: default;
+}

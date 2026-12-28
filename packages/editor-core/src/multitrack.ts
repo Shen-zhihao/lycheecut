@@ -1,0 +1,473 @@
+// 按变速前的时间轴帧剪掉文稿选区，音画、字幕和全局曲线一起收拢。
+import { validClipOverlaps } from '../../renderer/runtime/timelineBounds.js';
+import type { OriginalSegment } from './editReview.ts';
+import type { EditorAsset, TranscriptPart } from './types.ts';
+import type { Timeline, TimelineClip } from './timeline.ts';
+import { normalizeCaptions, type Caption, type Editing } from '../../renderer/runtime/editing.js';
+import { automationValue, normalizeAutomation } from '../../renderer/runtime/automation.js';
+
+export type MultitrackTimeline = Timeline & {
+  inactiveMode?: { editing: Editing; subtitles: boolean };
+  transcriptSource?: string;
+  originals?: OriginalSegment[];
+};
+
+// 只有主轨原声及其分离出的音频参与主轨转写。隐藏画面不会关闭声音。
+export function mainAudioClips(timeline: Timeline) {
+  const main = timeline.tracks.find((track) => track.kind === 'video');
+  if (!main) return [];
+  const solo = timeline.tracks.some((track) => track.solo);
+  const audible = new Set(
+    timeline.tracks.filter((track) => !track.muted && (!solo || track.solo)).map((track) => track.id)
+  );
+  const detached = new Map(
+    timeline.clips
+      .filter((clip) => clip.track === main.id && clip.audioDetached)
+      .map((clip) => [clip.id, clip])
+  );
+  const clips = timeline.clips.flatMap((clip) => {
+    // 背景声与人声可能同源同位置，不把伴奏再当成第二份对白。
+    if (
+      !audible.has(clip.track) ||
+      clip.audioMuted ||
+      clip.disabled ||
+      clip.audioDetached ||
+      clip.stem === 'background'
+    )
+      return [];
+    if (clip.track === main.id) return [clip];
+    const video = clip.detachedFrom && detached.get(clip.detachedFrom);
+    if (!video || video.asset !== clip.asset) return [];
+    // 沿用原片段标识供原稿核对，但时码、效果和启用状态均取自实际发声的一侧。
+    return [{ ...clip, id: video.id }];
+  });
+  return sourceRanges(clips);
+}
+
+function playback(clip: TimelineClip) {
+  const effects = clip.effects;
+  if (!effects || effects.disabled) return;
+  if (effects.reverse) return 'reverse';
+  if (effects.ramp && effects.ramp !== 'normal') return effects.ramp;
+}
+
+export function clipFitsSource(clip: TimelineClip, asset: EditorAsset) {
+  const used = clip.sourceDuration ?? clip.duration;
+  if (
+    !Number.isSafeInteger(clip.in) ||
+    clip.in < 0 ||
+    !Number.isSafeInteger(used) ||
+    used < 1 ||
+    !Number.isSafeInteger(clip.duration) ||
+    clip.duration < 1
+  )
+    return false;
+  return (
+    asset.kind === 'image' ||
+    asset.duration === undefined ||
+    (Number.isFinite(asset.duration) && clip.in + used <= Math.floor(asset.duration * 30 + 0.01))
+  );
+}
+
+// 两端都使用绝对帧，允许返回亚帧边界。先按实际消耗的素材帧归一化，再应用片内曲线。
+export function clipTimeProjection(clip: TimelineClip) {
+  const length = clip.sourceDuration ?? clip.duration;
+  const effects = clip.effects?.disabled ? undefined : clip.effects;
+  const reverse = Boolean(effects?.reverse);
+  const bend = effects?.ramp === 'slowMiddle' ? -0.52 : effects?.ramp === 'fastMiddle' ? 0.52 : 0;
+  const progress = (value: number) => value + (bend * Math.sin(2 * Math.PI * value)) / (2 * Math.PI);
+  function sourceFrameAt(frame: number) {
+    const elapsed = Math.max(0, Math.min(clip.duration, frame - clip.start));
+    let offset = (elapsed * length) / clip.duration;
+    if (bend && elapsed > 0 && elapsed < clip.duration) {
+      let left = 0,
+        right = 1;
+      const ratio = elapsed / clip.duration;
+      for (let index = 0; index < 48; index++) {
+        const midpoint = (left + right) / 2;
+        if (progress(midpoint) < ratio) left = midpoint;
+        else right = midpoint;
+      }
+      offset = ((left + right) * length) / 2;
+    }
+    return clip.in + (reverse ? length - offset : offset);
+  }
+  function timelineFrameAt(frame: number) {
+    const offset = Math.max(0, Math.min(length, frame - clip.in));
+    const elapsed = reverse ? length - offset : offset;
+    if (elapsed === 0) return clip.start;
+    if (elapsed === length) return clip.start + clip.duration;
+    return (
+      clip.start + (bend ? progress(elapsed / length) * clip.duration : (elapsed * clip.duration) / length)
+    );
+  }
+  return { sourceFrameAt, timelineFrameAt, reverse };
+}
+
+// 同一素材在源时间和工程时间都连续时，只做了分割，跨切点的台词仍是一句。
+export function sourceRanges(clips: TimelineClip[]) {
+  const ranges: TimelineClip[] = [];
+  for (const clip of [...clips].sort((first, second) => first.start - second.start)) {
+    const last = ranges.at(-1);
+    if (
+      last &&
+      last.asset === clip.asset &&
+      !playback(last) &&
+      !playback(clip) &&
+      last.in + (last.sourceDuration ?? last.duration) === clip.in &&
+      (last.sourceDuration ?? last.duration) * clip.duration ===
+        (clip.sourceDuration ?? clip.duration) * last.duration &&
+      last.start + last.duration === clip.start
+    ) {
+      if (last.sourceDuration !== undefined) last.sourceDuration += clip.sourceDuration ?? clip.duration;
+      last.duration += clip.duration;
+    } else ranges.push({ ...clip });
+  }
+  return ranges;
+}
+
+// 相邻片段的叠化中点只换一次台词，奇数帧时前段多保留一帧。静音检测仍避开整个叠化。
+export function speechWindow(clip: TimelineClip, index: number, clips: TimelineClip[]) {
+  const previous = clips[index - 1],
+    next = clips[index + 1];
+  const fadeIn = previous ? Math.max(0, previous.start + previous.duration - clip.start) : 0;
+  const fadeOut = next ? Math.max(0, clip.start + clip.duration - next.start) : 0;
+  const trim = Math.ceil(fadeIn / 2);
+  const start = clip.start + trim;
+  const end = clip.start + clip.duration - Math.floor(fadeOut / 2);
+  const projection = clipTimeProjection(clip);
+  const from = projection.sourceFrameAt(start);
+  const to = projection.sourceFrameAt(end);
+  return {
+    start,
+    end,
+    fadeIn,
+    fadeOut,
+    range: {
+      ...clip,
+      start,
+      in: Math.min(from, to),
+      duration: end - start,
+      ...(clip.sourceDuration !== undefined || playback(clip) ? { sourceDuration: Math.abs(to - from) } : {}),
+    },
+  };
+}
+
+export function transcriptSource(timeline: Timeline, assets: Record<string, EditorAsset>) {
+  return JSON.stringify(
+    mainAudioClips(timeline).map((clip) => [
+      assets[clip.asset]?.asset_id ?? clip.asset,
+      clip.start,
+      clip.in,
+      clip.duration,
+      ...(clip.sourceDuration !== undefined && clip.sourceDuration !== clip.duration
+        ? [clip.sourceDuration]
+        : []),
+      ...(playback(clip) ? [playback(clip)] : []),
+    ])
+  );
+}
+
+export function subtitleReview(
+  timeline: MultitrackTimeline,
+  assets: Record<string, EditorAsset>,
+  captions: Caption[]
+): string {
+  if (!captions.length) return '';
+  const duration = Math.max(0, ...timeline.clips.map((clip) => clip.start + clip.duration)) / timeline.fps;
+  const invalid = captions.findIndex(
+    (caption) => caption.start >= duration || caption.end > duration + 0.000001
+  );
+  if (invalid >= 0) return `第 ${invalid + 1} 句字幕超出时间线，请先修改时码或关闭字幕。`;
+  return timeline.transcriptSource === transcriptSource(timeline, assets)
+    ? ''
+    : '主轨已变化，请在文稿中核对字幕时间或关闭字幕。';
+}
+
+export function alignTranscript(
+  captions: Caption[],
+  clips: TimelineClip[],
+  words: TranscriptPart[] = [],
+  window?: FrameRange
+) {
+  return normalizeCaptions(
+    sourceRanges(clips).flatMap((clip, index) => {
+      const projection = clipTimeProjection(clip);
+      if (projection.reverse) return [];
+      const first = Math.max(clip.start, window?.start ?? clip.start);
+      const last = Math.min(clip.start + clip.duration, window?.end ?? Infinity);
+      if (last <= first) return [];
+      const from = projection.sourceFrameAt(first) / 30;
+      const to = projection.sourceFrameAt(last) / 30;
+      return captions.flatMap((caption) => {
+        const start = Math.max(caption.start, from);
+        const end = Math.min(caption.end, to);
+        if (start >= end) return [];
+        let text = caption.text;
+        if (words.length && (start > caption.start || end < caption.end)) {
+          // 按词中点确定跨切口的词归属，避免裁去的半句话重新出现在字幕里。
+          const kept = words.filter((word) => {
+            const midpoint = (word.start + word.end) / 2;
+            return midpoint >= start && midpoint < end;
+          });
+          if (!kept.length) return [];
+          text = kept
+            .map((word) => word.text.trim())
+            .join(' ')
+            .replace(/([\u3400-\u9fff]) | (?=[\u3400-\u9fff，。！？、；：,.!?;:])/gu, '$1');
+        }
+        return [
+          {
+            ...caption,
+            text,
+            id: `clip_${index}_${caption.id}`,
+            start: (start === from ? first : projection.timelineFrameAt(start * 30)) / 30,
+            end: (end === to ? last : projection.timelineFrameAt(end * 30)) / 30,
+          },
+        ];
+      });
+    })
+  );
+}
+
+export type FrameRange = { start: number; end: number };
+
+function shiftCaptions(captions: Caption[], ranges: FrameRange[], fps: number) {
+  let remaining = captions;
+  for (const { start, end } of [...ranges].reverse()) {
+    const frames = end - start;
+    remaining = remaining.map((caption) => {
+      if (Math.round(caption.end * fps) <= start) return caption;
+      if (Math.round(caption.start * fps) < end) throw Error('选区与其他台词重叠，请一并选中或先校正时间。');
+      return {
+        ...caption,
+        start: Math.max(start / fps, caption.start - frames / fps),
+        end: caption.end - frames / fps,
+      };
+    });
+  }
+  return remaining;
+}
+
+// 区间两端各自扣掉前方删除的帧，被删除的边界落到同一个切点。
+function frameAfterCuts(frame: number, ranges: FrameRange[]) {
+  let remaining = frame;
+  for (const range of ranges) {
+    if (frame <= range.start) break;
+    remaining -= Math.min(frame, range.end) - range.start;
+  }
+  return remaining;
+}
+
+// 组只能整体平移。不能只剪掉成员的一部分，或从两个成员中间抽走一段时间。
+function checkLinkedCuts(clips: TimelineClip[], ranges: FrameRange[]) {
+  const shifts = new Map<string, number>();
+  const linked = new Set(
+    clips.flatMap((clip) => (clip.splitLinked && clip.detachedFrom ? [clip.detachedFrom] : []))
+  );
+  for (const clip of clips) {
+    const link = clip.splitLinked ? clip.detachedFrom : linked.has(clip.id) ? clip.id : undefined;
+    const groups = [
+      clip.groupId && 'group:' + clip.groupId,
+      clip.compoundId && 'compound:' + clip.compoundId,
+      link && 'link:' + link,
+    ];
+    if (!groups.some(Boolean)) continue;
+    const shift = clip.start - frameAfterCuts(clip.start, ranges);
+    const finish = clip.start + clip.duration;
+    if (finish - frameAfterCuts(finish, ranges) !== shift)
+      throw Error('剪切会拆开编组、复合片段或联动音画，请先解除关联。');
+    for (const group of groups) {
+      if (!group) continue;
+      if (shifts.has(group) && shifts.get(group) !== shift)
+        throw Error('剪切会改变编组、复合片段或联动音画的相对位置。');
+      shifts.set(group, shift);
+    }
+  }
+}
+
+// 文稿切点没有人工修边步骤，只有能无损落在整数素材帧上的区间才允许自动保留。
+function keptClip(clip: TimelineClip, duration: number, right: boolean): TimelineClip {
+  const fx = clip.effects;
+  if (fx?.freeze !== undefined || (fx?.ramp && fx.ramp !== 'normal'))
+    throw Error('剪切会重置片内曲线变速或定格，请先恢复原速。');
+  const original = clip.sourceDuration ?? clip.duration;
+  const used = (original * duration) / clip.duration;
+  if (!Number.isSafeInteger(used) || used < 1)
+    throw Error('变速片段的剪点未落在完整素材帧上，请调整时码再试。');
+  const reverse = Boolean(fx?.reverse && !fx.disabled);
+  const result = {
+    ...clip,
+    duration,
+    in: clip.in + (right !== reverse ? original - used : 0),
+    ...(clip.sourceDuration !== undefined && { sourceDuration: used }),
+    fade_in: right ? 0 : Math.min(clip.fade_in, duration),
+    fade_out: right ? Math.min(clip.fade_out, duration) : 0,
+  };
+  if (fx) {
+    const effects = { ...fx };
+    const elapsed = right ? clip.duration - duration : 0;
+    if (fx.motion && fx.motion !== 'still') {
+      effects.motionLength = fx.motionLength ?? clip.duration;
+      effects.motionOffset = (fx.motionOffset ?? 0) + elapsed;
+    }
+    if (right) {
+      if (fx.keyframes) {
+        effects.keyframeOffset = (fx.keyframeOffset ?? 0) + elapsed;
+        if (!Number.isSafeInteger(effects.keyframeOffset) || Math.abs(effects.keyframeOffset) > 108000)
+          throw Error('剪后关键帧偏移超出可用范围，请调整关键帧。');
+      }
+      delete effects.transition;
+      if (fx.audioIn !== undefined) effects.audioIn = 0;
+    } else if (fx.audioOut !== undefined) effects.audioOut = 0;
+    if ((effects.audioIn ?? result.fade_in) + (effects.audioOut ?? result.fade_out) > duration)
+      throw Error('剪后声音淡变超出片段，请先缩短声音淡变。');
+    result.effects = effects;
+  }
+  return result;
+}
+
+// 按原工程帧区间联动删除主轨、配乐、叠化片段、调整层和变速/音量控制点。
+export function cutTimelineRanges(
+  timeline: Timeline,
+  automation: Editing['automation'],
+  ranges: FrameRange[]
+) {
+  if (!ranges.length) throw Error('没有可删除的区间。');
+  const sorted = [...ranges].sort((left, right) => left.start - right.start);
+  const total = Math.max(0, ...timeline.clips.map((clip) => clip.start + clip.duration));
+  for (const [index, range] of sorted.entries()) {
+    if (
+      !Number.isSafeInteger(range.start) ||
+      !Number.isSafeInteger(range.end) ||
+      range.start < 0 ||
+      range.end <= range.start ||
+      range.end > total ||
+      (index > 0 && range.start < sorted[index - 1].end)
+    ) {
+      throw Error('删除区间无效，请重新核对切点。');
+    }
+  }
+  if (
+    sorted.length &&
+    timeline.clips.some(
+      (clip) =>
+        clip.start + clip.duration > sorted[0].start &&
+        timeline.tracks.some((track) => track.id === clip.track && track.locked)
+    )
+  ) {
+    throw Error('该剪辑会改变锁定轨道，请先解锁或调整选区。');
+  }
+  checkLinkedCuts(timeline.clips, sorted);
+  let clips = timeline.clips;
+  let points = automation.points;
+  for (const { start, end } of [...sorted].reverse()) {
+    const frames = end - start;
+    const kept: TimelineClip[] = [];
+    const rightVideos = new Map<string, TimelineClip>();
+    for (const clip of clips) {
+      const finish = clip.start + clip.duration;
+      if (finish <= start) kept.push(clip);
+      else if (clip.start >= end) kept.push({ ...clip, start: clip.start - frames });
+      else {
+        // 剪点落在叠化内时，舍弃只剩叠化尾巴的片段，避免两片同时占用切口。
+        const left =
+          clip.start < start &&
+          !clips.some(
+            (other) =>
+              other.track === clip.track && other.start < clip.start && other.start + other.duration >= start
+          );
+        const right =
+          finish > end &&
+          !clips.some(
+            (other) => other.track === clip.track && other.start > clip.start && other.start <= end
+          );
+        if (left) kept.push(keptClip(clip, start - clip.start, false));
+        if (right) {
+          const remaining = {
+            ...keptClip(clip, finish - end, true),
+            id: left ? crypto.randomUUID() : clip.id,
+            start,
+          };
+          if (left && clip.audioDetached) rightVideos.set(clip.id, remaining);
+          kept.push(remaining);
+        }
+      }
+    }
+    // 声段可以排在画面之前。两侧一起被切开时，右半声段指向右半画面的新 ID。
+    clips = kept.map((clip) => {
+      const video = clip.detachedFrom && rightVideos.get(clip.detachedFrom);
+      if (
+        !video ||
+        video.asset !== clip.asset ||
+        video.start !== clip.start ||
+        video.in !== clip.in ||
+        video.duration !== clip.duration ||
+        (video.sourceDuration ?? video.duration) !== (clip.sourceDuration ?? clip.duration)
+      )
+        return clip;
+      return { ...clip, detachedFrom: video.id };
+    });
+    if (points.length > 1) {
+      const boundary = start / timeline.fps;
+      const before = points.filter((point) => point.at < boundary);
+      const after = points
+        .filter((point) => point.at > end / timeline.fps)
+        .map((point) => ({ ...point, at: point.at - frames / timeline.fps }));
+      const lastFrame = (start - 1) / timeline.fps;
+      if (lastFrame >= 0 && (before.at(-1)?.at ?? -1) < lastFrame)
+        before.push({ ...automationValue(points, lastFrame), at: lastFrame });
+      points = [...before, { ...automationValue(points, end / timeline.fps), at: boundary }, ...after];
+    }
+  }
+  if (!clips.length) throw Error('请至少保留一个片段。');
+  if (clips.length > 100) throw Error('剪辑后会超过 100 个片段，请减少选区。');
+  if (!validClipOverlaps(clips)) throw Error('删句会破坏同轨叠化，请先调整转场。');
+  // 波纹调用可能只传入移动轨，不能把它的末帧当成整个工程的末帧。
+  const adjustments = timeline.adjustments?.flatMap((layer) => {
+    const start = frameAfterCuts(layer.start, sorted);
+    const end = frameAfterCuts(layer.start + layer.duration, sorted);
+    return end > start ? [{ ...layer, start, duration: end - start }] : [];
+  });
+  return {
+    clips,
+    ...(adjustments && { adjustments }),
+    automation: normalizeAutomation({ version: 1, points }),
+  };
+}
+
+export function cutSentences(timeline: Timeline, editing: Editing, ids: string[]) {
+  const selected = new Set(ids);
+  const { fps } = timeline;
+  const total = Math.max(0, ...timeline.clips.map((clip) => clip.start + clip.duration));
+  const ranges: { start: number; end: number }[] = [];
+  const remaining: Caption[] = [];
+  for (const caption of editing.captions) {
+    if (!selected.delete(caption.id)) {
+      remaining.push(caption);
+      continue;
+    }
+    const start = Math.round(caption.start * fps);
+    const end = Math.min(total, Math.round(caption.end * fps));
+    if (end <= start || end < caption.end * fps - 1.5)
+      throw Error('所选台词超出当前时间线或不足一帧，请先校正字幕时间。');
+    const previous = ranges.at(-1);
+    if (previous && previous.end >= start) previous.end = Math.max(previous.end, end);
+    else ranges.push({ start, end });
+  }
+  if (selected.size || !ranges.length) throw Error('文稿已变化，请重新选择台词。');
+
+  const captions = shiftCaptions(remaining, ranges, fps);
+  const { automation, ...changes } = cutTimelineRanges(timeline, editing.automation, ranges);
+  if (changes.adjustments?.length) {
+    const last = Math.max(...changes.clips.map((clip) => clip.start + clip.duration));
+    changes.adjustments = changes.adjustments.flatMap((layer) => {
+      const duration = Math.min(layer.duration, last - layer.start);
+      return duration > 0 ? [{ ...layer, duration }] : [];
+    });
+  }
+  return {
+    timeline: { ...timeline, ...changes },
+    editing: { ...editing, captions: normalizeCaptions(captions), automation },
+  };
+}

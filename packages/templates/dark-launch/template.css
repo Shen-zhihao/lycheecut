@@ -1,0 +1,23 @@
+@font-face { font-family: 'Archivo'; src: url('../_shared/fonts/Archivo-Variable.ttf') format('truetype'); font-weight: 100 900; font-stretch: 62% 125%; }
+@font-face { font-family: 'Noto Sans SC'; src: url('../_shared/fonts/NotoSansSC-Variable.ttf') format('truetype'); font-weight: 100 900; }
+.dl { position: absolute; inset: 0; overflow: hidden; background: #000; color: #E8E9EC; font-family: 'Archivo', 'Noto Sans SC', sans-serif; font-weight: 500; font-synthesis: none; }
+.dl-lens { position: absolute; inset: 0; perspective: 1500px; perspective-origin: 50% 42%; }
+.dl-lens.blur { filter: blur(6px); -webkit-mask: linear-gradient(180deg, #000 0 18%, transparent 38% 66%, #000 92%); mask: linear-gradient(180deg, #000 0 18%, transparent 38% 66%, #000 92%); }
+.dl-lens.sharp { -webkit-mask: linear-gradient(180deg, transparent 8%, #000 34% 70%, transparent 96%); mask: linear-gradient(180deg, transparent 8%, #000 34% 70%, transparent 96%); }
+.dl-plane { position: absolute; left: 0; top: 0; width: 2400px; height: 1500px; transform-origin: 0 0; background: #101114; border-radius: 22px; box-shadow: 0 0 0 2px #1E2025; overflow: hidden; }
+.dl-nav { position: absolute; left: 0; top: 0; width: 320px; height: 100%; border-right: 2px solid #2A2D33; padding: 34px 28px; }
+.dl-brand { font-size: 34px; margin-bottom: 40px; }
+.dl-navi { font-size: 28px; color: #8A8F98; padding: 12px 0; white-space: nowrap; }
+.dl-list { position: absolute; left: 320px; top: 0; width: 980px; height: 100%; padding: 40px 48px; border-right: 2px solid #2A2D33; }
+.dl-h { font-size: 42px; margin-bottom: 34px; }
+.dl-row { display: flex; align-items: center; gap: 26px; font-size: 32px; padding: 20px 0; border-top: 2px solid #1E2025; white-space: nowrap; }
+.dl-row i { width: 22px; height: 22px; border-radius: 50%; background: #3A3D44; flex: none; }
+.dl-row span { color: #8A8F98; width: 180px; flex: none; font-size: 28px; }
+.dl-input { position: absolute; left: 368px; right: auto; top: 1180px; width: 884px; height: 150px; background: #1A1C20; border: 2px solid #2A2D33; border-radius: 18px; padding: 34px 36px; font-size: 38px; white-space: nowrap; }
+.dl-caret { display: inline-block; width: 3px; height: 40px; background: #E8E9EC; vertical-align: -6px; margin-left: 3px; }
+.dl-doc { position: absolute; left: 1300px; top: 0; width: 1100px; height: 100%; padding: 60px 70px; }
+.dl-doc h2 { margin: 0; font-size: 58px; font-weight: 600; margin-bottom: 26px; }
+.dl-para { font-size: 36px; line-height: 1.5; color: #C4C7CE; margin-bottom: 22px; }
+.dl-para.b { font-size: 38px; color: #E8E9EC; font-weight: 600; }
+.dl-sweep { position: absolute; top: 0; bottom: 0; width: 360px; background: linear-gradient(90deg, transparent, rgba(255, 255, 255, .06), transparent); }
+.dl-end { position: absolute; inset: 0; display: grid; place-items: center; background: #000; font-size: 44px; color: #fff; }

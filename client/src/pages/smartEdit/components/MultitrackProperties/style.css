@@ -1,0 +1,378 @@
+/* 所有控件沿用工作区的主题与尺寸变量，宽度响应检查器本身。 */
+.workbench-scroll fieldset.clip-inspector,
+.clip-inspector fieldset {
+  --control-height: var(--control-small);
+  --radius-control: var(--space-2);
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  gap: var(--space-2);
+  color: var(--hint);
+  font-size: var(--font-small);
+  font-variant-numeric: tabular-nums;
+}
+
+.clip-inspector {
+  container: clip-inspector / inline-size;
+  width: 100%;
+}
+
+.clip-inspector .clip-format {
+  padding-bottom: var(--space-2);
+  border-bottom: 1px solid var(--line);
+}
+
+.clip-summary,
+.clip-section-heading,
+.clip-actions,
+.clip-focus > div:first-child,
+.clip-subtitle {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.clip-inspector .clip-summary {
+  color: var(--ink);
+  padding-block: var(--space-1) var(--space-3);
+}
+
+.clip-summary > svg {
+  flex: none;
+  color: var(--primary);
+}
+
+.clip-summary > div {
+  min-width: 0;
+  flex: 1;
+}
+
+.clip-inspector .clip-summary h2,
+.clip-summary > div > span {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.clip-inspector .clip-summary h2 {
+  font-size: var(--font-body);
+  line-height: 1.6;
+}
+
+.clip-summary > div > span,
+.clip-inspector .clip-note,
+.clip-inspector .clip-transition-info p,
+.clip-inspector .clip-warning {
+  font-size: var(--font-caption);
+  line-height: 1.6;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.clip-inspector .clip-warning,
+.clip-inspector .clip-transition-info .clip-warning {
+  color: var(--warn);
+  grid-column: 1 / -1;
+}
+
+.clip-inspector .clip-empty {
+  color: var(--muted);
+  padding: var(--space-5) var(--space-2);
+  text-align: center;
+}
+
+.clip-section {
+  border-top: 1px solid var(--line);
+}
+
+.clip-section:last-child {
+  border-bottom: 1px solid var(--line);
+}
+
+.clip-section-heading {
+  gap: 0;
+  color: var(--muted);
+  min-height: var(--control-height);
+}
+
+.clip-fold {
+  min-width: 0;
+  min-height: var(--control-height);
+  justify-content: flex-start;
+  flex: 1;
+  gap: var(--space-1);
+  padding: var(--space-2) 0;
+  font-weight: 600;
+  text-align: start;
+}
+
+.clip-fold[aria-expanded='true'],
+.clip-section-heading:hover .clip-fold {
+  color: var(--ink);
+}
+
+.clip-mark {
+  display: inline-flex;
+  background: var(--accent-soft);
+  color: var(--primary);
+  border-radius: 50%;
+  padding: 1px;
+  flex: none;
+}
+
+.clip-inspector .clip-section-heading .ui-button[data-size='sm'] {
+  padding: 0;
+  color: var(--muted);
+}
+
+.clip-inspector .clip-section-heading .clip-paste[data-size='sm'] {
+  color: var(--primary);
+  padding-inline: var(--space-1);
+}
+
+.clip-section-heading .ui-icon-button > svg {
+  width: 14px;
+  height: 14px;
+}
+
+.clip-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+  padding: var(--space-1) 0 var(--space-3);
+}
+
+.clip-choice,
+.clip-parameter {
+  display: grid;
+  align-items: center;
+  gap: var(--space-2);
+  grid-template-columns: 4.5em minmax(0, 1fr);
+}
+
+.clip-inspector .ui-input,
+.clip-inspector .ui-select-trigger,
+.clip-inspector input[type='range'] {
+  height: var(--control-small);
+  min-height: var(--control-small);
+  font-size: var(--font-small);
+  padding: 0 var(--space-2);
+  border-radius: var(--space-1);
+  min-width: 0;
+}
+
+.clip-inspector .ui-input,
+.clip-inspector .ui-select-trigger {
+  background: var(--raise);
+}
+
+.clip-time-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 96px), 1fr));
+  gap: var(--space-2);
+}
+
+.clip-inspector .clip-time-grid label:not(.check),
+.clip-inspector .clip-colors label:not(.check) {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.clip-inspector .clip-time-grid .ui-input,
+.clip-value .ui-input,
+.clip-colors span {
+  font-family: var(--mono);
+  font-size: var(--font-caption);
+}
+
+.clip-parameter {
+  grid-template-columns: 4.5em minmax(0, 1fr) auto;
+}
+
+.clip-inspector input[type='range'] {
+  padding: 0;
+  margin: 0;
+  border: none;
+  background: transparent;
+  accent-color: var(--primary);
+}
+
+.clip-inspector input[type='range']:focus-visible,
+.clip-pad:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
+}
+
+.clip-inspector input[type='range']:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+.clip-value {
+  display: grid;
+  grid-template-columns: 56px 1.5em;
+  gap: var(--space-1);
+  align-items: center;
+  color: var(--muted);
+  font-size: var(--font-caption);
+}
+
+.clip-inspector .clip-value .ui-input {
+  appearance: textfield;
+  padding-inline: var(--space-1);
+  text-align: right;
+}
+
+.clip-value input::-webkit-inner-spin-button,
+.clip-value input::-webkit-outer-spin-button {
+  appearance: none;
+  margin: 0;
+}
+
+.clip-inspector .clip-value .ui-input[aria-invalid='true'] {
+  border-color: var(--warn);
+}
+
+.clip-actions {
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
+.clip-actions .ui-button[data-size='sm'] {
+  flex: 1 1 auto;
+  padding-inline: var(--space-2);
+  gap: var(--space-1);
+}
+
+.clip-actions .ui-icon-button[data-size='sm'] {
+  flex: none;
+  color: var(--err);
+  padding: 0;
+}
+
+.clip-inspector label.ui-switch.ui-switch {
+  flex-direction: row;
+  gap: var(--space-2);
+  font-size: var(--font-small);
+}
+
+.clip-focus > div:first-child,
+.clip-subtitle {
+  justify-content: space-between;
+}
+
+.clip-pad {
+  position: relative;
+  margin: var(--space-2);
+  height: clamp(72px, 34cqi, 128px);
+  border-radius: var(--space-1);
+  border: 1px solid var(--line2);
+  background-color: var(--sunk);
+  background-image:
+    linear-gradient(var(--line2) 1px, transparent 1px),
+    linear-gradient(90deg, var(--line2) 1px, transparent 1px);
+  background-size: 25% 50%;
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.clip-pad[aria-disabled='true'] {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+.clip-pad > span {
+  position: absolute;
+  width: 12px;
+  height: 12px;
+  transform: translate(-50%, -50%);
+  background: var(--primary);
+  border: 2px solid var(--paper);
+  box-shadow: 0 0 0 1px var(--primary);
+  border-radius: 50%;
+  pointer-events: none;
+}
+
+.clip-lut,
+.clip-transition-info {
+  display: grid;
+  gap: var(--space-1);
+  padding: var(--space-2);
+  background: var(--raise);
+  border-radius: var(--space-2);
+  min-width: 0;
+}
+
+.clip-colors {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-2);
+  text-align: center;
+}
+
+.clip-inspector input[type='color'] {
+  cursor: pointer;
+  padding: 0 var(--space-1);
+}
+
+.clip-colors span {
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.clip-subtitle {
+  font-weight: 600;
+  border-top: 1px solid var(--line);
+  padding-top: var(--space-2);
+  color: var(--ink);
+}
+
+.clip-subtitle strong {
+  font-family: var(--mono);
+  color: var(--primary);
+}
+
+@container clip-inspector (width < 252px) {
+  .clip-parameter,
+  .clip-choice {
+    gap: var(--space-1);
+  }
+  .clip-inspector .clip-actions .ui-button[data-size='sm']:not(.ui-icon-button) {
+    padding-inline: var(--space-1);
+  }
+  .clip-actions .ui-button:not(.ui-icon-button) > svg {
+    display: none;
+  }
+}
+
+@container clip-inspector (width < 304px) {
+  .clip-time-grid label:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+  }
+}
+
+@container clip-inspector (width < 200px) {
+  .clip-section-heading,
+  .clip-summary {
+    flex-wrap: wrap;
+  }
+  .clip-fold {
+    flex-basis: 100%;
+  }
+  .clip-parameter {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .clip-parameter > span {
+    grid-column: 1 / -1;
+  }
+  .clip-colors {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

@@ -1,0 +1,96 @@
+.subscription-keyword-heat {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+
+.subscription-keyword-heat h3,
+.subscription-keyword-heat h4,
+.subscription-keyword-heat p {
+  margin: 0;
+}
+
+.subscription-keyword-heat h3 {
+  font-size: 15px;
+}
+
+.subscription-keyword-heat-note,
+.subscription-keyword-heat-description,
+.subscription-keyword-heat-count,
+.subscription-keyword-heat-times {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.subscription-keyword-heat-feed {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-panel);
+  background: var(--raise);
+}
+
+.subscription-keyword-heat-heading h4 {
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.subscription-keyword-heat-count {
+  margin-left: auto;
+}
+
+.subscription-keyword-heat-times {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  font-variant-numeric: tabular-nums;
+}
+
+.subscription-keyword-heat-items {
+  display: grid;
+  gap: 12px;
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.subscription-keyword-heat-items li {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.subscription-keyword-heat-word {
+  overflow-wrap: anywhere;
+}
+
+.subscription-keyword-heat-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(100px, 1fr));
+  gap: 8px 16px;
+  margin: 0;
+}
+
+.subscription-keyword-heat-metrics > div {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.subscription-keyword-heat-metrics dt {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.subscription-keyword-heat-metrics dd {
+  margin: 0;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}

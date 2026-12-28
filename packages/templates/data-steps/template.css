@@ -1,0 +1,11 @@
+@font-face { font-family: 'Archivo'; src: url('../_shared/fonts/Archivo-Variable.ttf') format('truetype'); font-weight: 100 900; font-stretch: 62% 125%; }
+@font-face { font-family: 'Noto Sans SC'; src: url('../_shared/fonts/NotoSansSC-Variable.ttf') format('truetype'); font-weight: 100 900; }
+.ds { position: absolute; inset: 0; overflow: hidden; font-family: 'Archivo', 'Noto Sans SC', sans-serif; font-synthesis: none; }
+.ds svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.ds-t { position: absolute; left: 60px; right: 60px; text-align: center; white-space: nowrap; }
+.ds-big { font-stretch: 62%; font-weight: 900; line-height: 1; }
+.ds-small { font-weight: 600; letter-spacing: .06em; }
+.ds-lab { position: absolute; white-space: nowrap; font-weight: 600; }
+.ds-lab b { font-stretch: 62%; font-weight: 900; font-size: 42px; margin-right: 8px; }
+.ds-run { position: absolute; font-stretch: 75%; font-weight: 800; white-space: nowrap; transform: translate(-50%, -50%); }
+.ds-tick { position: absolute; font-size: 26px; font-weight: 500; transform: translateX(-50%); }

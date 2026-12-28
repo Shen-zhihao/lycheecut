@@ -1,0 +1,6 @@
+.shortcut-settings h3{font-size:13px;color:var(--hint);margin:22px 0 8px}
+.shortcut-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:28px}
+.shortcut-row{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:46px;border-bottom:1px solid var(--line)}
+.shortcut-key{min-width:96px;padding:5px 10px;border:1px solid var(--line);border-radius:7px;background:var(--raise);color:var(--ink);font:inherit;font-size:12px;cursor:pointer}
+.shortcut-key.recording{border-color:var(--primary);color:var(--primary);background:var(--accent-soft)}
+@media(max-width:1200px){.shortcut-list{grid-template-columns:minmax(0,1fr)}}

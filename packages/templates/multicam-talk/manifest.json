@@ -1,0 +1,130 @@
+{
+  "id": "multicam-talk",
+  "version": "0.1.0",
+  "name": "多机位双语访谈",
+  "description": "三机位硬切的长访谈，中英双语字幕，关键句出白色大字金句，可选人物压字。",
+  "entry": "template.js",
+  "styles": [
+    "template.css"
+  ],
+  "canvas": {
+    "width": 1440,
+    "height": 1080,
+    "fps": 30
+  },
+  "duration": {
+    "mode": "slot",
+    "slot": "main",
+    "default_sec": 30,
+    "max_sec": 900
+  },
+  "slots": [
+    {
+      "id": "main",
+      "kind": "video",
+      "label": "正面机位",
+      "alpha": false,
+      "fit": "cover"
+    },
+    {
+      "id": "cam2",
+      "kind": "video",
+      "label": "特写机位（同步）",
+      "alpha": false,
+      "fit": "cover",
+      "optional": true
+    },
+    {
+      "id": "cam3",
+      "kind": "video",
+      "label": "全景机位（同步）",
+      "alpha": false,
+      "fit": "cover",
+      "optional": true
+    },
+    {
+      "id": "cutout",
+      "kind": "video",
+      "label": "人物抠像（与正面机位同步，带透明通道）",
+      "alpha": true,
+      "fit": "cover",
+      "optional": true
+    }
+  ],
+  "audio": {
+    "source": "main"
+  },
+  "safe_area": {
+    "top": 40,
+    "bottom": 40,
+    "right": 40
+  },
+  "params": [
+    {
+      "key": "cuts",
+      "group": "机位",
+      "type": "textarea",
+      "rows": 6,
+      "label": "机位切换（每行：秒 机位，机位 main/punch/close/wide，留空自动）",
+      "default": ""
+    },
+    {
+      "key": "cut_every",
+      "group": "机位",
+      "type": "number",
+      "label": "自动切换间隔（秒）",
+      "default": 8,
+      "min": 2
+    },
+    {
+      "key": "subtitles_enabled",
+      "group": "字幕",
+      "type": "boolean",
+      "label": "显示双语字幕",
+      "default": false
+    },
+    {
+      "key": "cues",
+      "group": "字幕",
+      "type": "cues",
+      "label": "双语字幕（每行：开始 结束 中文 | English）",
+      "default": ""
+    },
+    {
+      "key": "cards",
+      "group": "大字",
+      "type": "textarea",
+      "rows": 6,
+      "label": "大字（每行：开始 结束 | 版式 | 小字或副标题 | 大字）",
+      "hint": "版式 left、top，留空自动；大字用 / 换行。",
+      "default": ""
+    },
+    {
+      "key": "focus_x",
+      "group": "画面",
+      "type": "number",
+      "label": "人脸水平位置（%）",
+      "default": 50,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "key": "focus_y",
+      "group": "画面",
+      "type": "number",
+      "label": "人脸垂直位置（%）",
+      "default": 32,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "key": "face_left",
+      "group": "画面",
+      "type": "number",
+      "label": "人脸左缘（%，无抠像时大字不越过）",
+      "default": 38,
+      "min": 10,
+      "max": 90
+    }
+  ]
+}

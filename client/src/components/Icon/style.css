@@ -1,0 +1,39 @@
+.illustrated-icon {
+  display: block;
+  color: var(--ink);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .illustrated-icon [data-icon-motion="wave"] {
+    --icon-animation: illustrated-icon-wave;
+    transform-box: fill-box;
+    transform-origin: center;
+  }
+
+  .illustrated-icon [data-icon-motion="clip-left"] { --icon-x: -1.65px; }
+  .illustrated-icon [data-icon-motion="clip-right"] { --icon-x: 1.65px; }
+  .illustrated-icon [data-icon-motion="frame-start"] { --icon-x: -3.5px; --icon-y: -3.5px; }
+  .illustrated-icon [data-icon-motion="frame-end"] { --icon-x: 3.5px; --icon-y: 3.5px; }
+  .illustrated-icon [data-icon-motion="bookmark"] { --icon-y: -5px; }
+  .illustrated-icon [data-icon-motion="typing"] { --icon-y: -4px; }
+  .illustrated-icon [data-icon-motion="cut"] { --icon-animation: illustrated-icon-cut; }
+  .illustrated-icon [data-icon-delay="1"] { --icon-delay: 90ms; }
+  .illustrated-icon [data-icon-delay="2"] { --icon-delay: 180ms; }
+
+  .action-card:not(:disabled):is(:hover, :focus-visible) .illustrated-icon [data-icon-motion],
+  .illustrated-icon:is([data-illustration="inspiration-library"], [data-illustration="chat-welcome"]):hover [data-icon-motion] {
+    animation: var(--icon-animation, illustrated-icon-shift) 900ms ease-in-out var(--icon-delay, 0ms);
+  }
+}
+
+@keyframes illustrated-icon-wave {
+  40% { transform: scaleY(2); }
+}
+
+@keyframes illustrated-icon-shift {
+  45% { transform: translate(var(--icon-x, 0px), var(--icon-y, 0px)); }
+}
+
+@keyframes illustrated-icon-cut {
+  45% { opacity: 1; }
+}

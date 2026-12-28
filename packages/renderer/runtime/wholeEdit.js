@@ -1,0 +1,287 @@
+// 所有切点使用原工程帧号。从后往前应用，避免前一刀改变后一刀的来源。
+import { pauseBounds, pauseCut, projectPause } from './pauseCut.js';
+import { hasAutomation } from './automation.js';
+
+export function pauseList(captions, keepFrames) {
+  if (!Number.isSafeInteger(keepFrames) || keepFrames < 1 || keepFrames > 90)
+    throw Error('保留时长应在 1 至 90 帧之间。');
+  return captions.flatMap((item, index) => {
+    const next = captions[index + 1];
+    if (!next) return [];
+    if (item.end > next.start + 1e-9) throw Error('请先消除字幕重叠。');
+    const start = Math.round(item.end * 30),
+      end = Math.round(next.start * 30);
+    // 与二次修正使用同一最小删减量。字幕两端的半帧留给原片，不能为省一帧拆开主轨。
+    const wholeFrames = Math.floor(next.start * 30 + 1e-9) - Math.ceil(item.end * 30 - 1e-9);
+    if (start < 1 || wholeFrames - keepFrames < 2) return [];
+    return [{ index, start, end, ...pauseBounds(captions, { start, end, keepFrames, fps: 30 }) }];
+  });
+}
+
+// 只收紧口播生成的粗分段边界，保留原稿文字与句号。语音跨段时维持原时码。
+export function originalSegments(captions, timeline) {
+  if (!captions.length || !timeline) return false;
+  const primary = timeline.tracks.find((row) => row.kind === 'video');
+  const clips = timeline.clips.filter((clip) => clip.track === primary?.id).sort((a, b) => a.start - b.start);
+  return (
+    captions.length === clips.length &&
+    captions.every((row, index) => {
+      const clip = clips[index];
+      return (
+        row.id === 'segment_' + (index + 1) &&
+        clip.asset === 'asset_' + (index + 1) &&
+        !clip.fade_in &&
+        !clip.fade_out &&
+        Math.abs(row.start * 30 - clip.start) < 1e-8 &&
+        Math.abs(row.end * 30 - clip.start - clip.duration) < 1e-8
+      );
+    })
+  );
+}
+export function alignedSegments(captions, speech, timeline) {
+  if (!speech || !originalSegments(captions, timeline)) return captions;
+  const aligned = captions.map((row) => {
+    const matches = speech.captions.filter((part) => part.start < row.end && part.end > row.start);
+    if (!matches.length || matches.some((item) => item.start < row.start || item.end > row.end)) return row;
+    const normalized = (value) => value.normalize('NFKC').replace(/[\p{P}\s]/gu, '');
+    if (normalized(matches.map((part) => part.text).join('')) !== normalized(row.text)) return row;
+    return { ...row, start: matches[0].start, end: matches.at(-1).end };
+  });
+  return aligned.some((row, index) => row.start !== captions[index].start || row.end !== captions[index].end)
+    ? aligned
+    : captions;
+}
+
+// 工程最多 100 个片段。每刀至多新增一段，按可节省的时长先取，再恢复原顺序。
+export function chooseGaps(captions, keepFrames, speech, capacity, indices) {
+  const all = pauseList(captions, keepFrames);
+  const omitted = [],
+    options = [];
+  for (const row of all) {
+    if (indices && !indices.includes(row.index)) {
+      omitted.push({ ...row, reason: 'excluded' });
+    } else if (speech?.unverified?.some((span) => span.start < row.rightStart && span.end > row.leftEnd)) {
+      omitted.push({ ...row, reason: 'unverified' });
+    } else if (
+      speech?.words.some(
+        (word) => word.start * 30 < row.rightStart - 1e-9 && word.end * 30 > row.leftEnd + 1e-9
+      )
+    ) {
+      omitted.push({ ...row, reason: 'speech' });
+    } else options.push(row);
+  }
+  if (indices) {
+    if (options.length !== indices.length) throw Error('所选停顿已变化或包含识别出的台词。');
+    return { chosen: options, skipped: 0, omitted };
+  }
+  options.sort((a, b) => b.rightStart - b.leftEnd - (a.rightStart - a.leftEnd));
+  const chosen = options.slice(0, Math.max(0, capacity)).sort((a, b) => a.index - b.index);
+  for (const row of options.slice(chosen.length)) omitted.push({ ...row, reason: 'capacity' });
+  return { chosen, skipped: omitted.length, omitted: omitted.sort((a, b) => a.index - b.index) };
+}
+
+export function chooseGapsInScope(captions, keepFrames, speech, capacity, indices) {
+  const included = new Set(indices);
+  const omitted = [],
+    options = [];
+  for (const row of pauseList(captions, keepFrames)) {
+    if (!included.has(row.index)) {
+      omitted.push({ ...row, reason: 'excluded' });
+    } else if (speech?.unverified?.some((span) => span.start < row.rightStart && span.end > row.leftEnd)) {
+      omitted.push({ ...row, reason: 'unverified' });
+    } else if (
+      speech?.words.some(
+        (word) => word.start * 30 < row.rightStart - 1e-9 && word.end * 30 > row.leftEnd + 1e-9
+      )
+    ) {
+      omitted.push({ ...row, reason: 'speech' });
+    } else options.push(row);
+  }
+  options.sort((a, b) => b.rightStart - b.leftEnd - (a.rightStart - a.leftEnd));
+  const chosen = options.slice(0, Math.max(0, capacity)).sort((a, b) => a.index - b.index);
+  for (const row of options.slice(chosen.length)) omitted.push({ ...row, reason: 'capacity' });
+  const sortedOmitted = omitted.sort((a, b) => a.index - b.index);
+  return {
+    chosen,
+    skipped: sortedOmitted.filter((row) => row.reason !== 'excluded').length,
+    omitted: sortedOmitted,
+  };
+}
+
+// 旧整片重排按素材帧直接拼接，无法表达变速时钟或跨片段的联动关系。
+export function checkLinearEdit(timeline) {
+  if (
+    timeline.adjustments?.length ||
+    timeline.clips.some(
+      (clip) =>
+        (clip.sourceDuration ?? clip.duration) !== clip.duration ||
+        clip.groupId ||
+        clip.compoundId ||
+        clip.splitLinked ||
+        Object.values(clip.effects?.keyframes ?? {}).some((points) => points?.length)
+    )
+  )
+    throw Error('当前整片重排无法保留变速、关键帧、编组或调整图层，请先在时间线副本中处理。');
+}
+export function wholeSource(timeline, editing, assets) {
+  checkLinearEdit(timeline);
+  const track = timeline.tracks.find((item) => item.kind === 'video');
+  if (!track || track.hidden || track.muted || hasAutomation(editing.automation))
+    throw Error('整片精剪需要可听、未变速的主视频轨。');
+  const voice = timeline.clips.filter((item) => item.track === track.id).sort((a, b) => a.start - b.start);
+  const music = timeline.clips.filter((item) => item.track !== track.id);
+  if (
+    !voice.length ||
+    voice.some((clip, index) => {
+      const previous = voice[index - 1],
+        asset = assets[clip.asset];
+      return (
+        clip.start !== (previous ? previous.start + previous.duration : 0) ||
+        clip.fade_in ||
+        clip.fade_out ||
+        asset?.kind !== 'video' ||
+        !asset.has_audio ||
+        asset.missing
+      );
+    })
+  )
+    throw Error('整片精剪需要主轨连续有声视频，暂不支持空隙或转场。');
+  const frames = voice.at(-1).start + voice.at(-1).duration;
+  if (
+    music.some(
+      (item) =>
+        assets[item.asset]?.kind !== 'audio' ||
+        item.start + item.duration > frames ||
+        !timeline.tracks.some(
+          (row) => row.id === item.track && row.kind === 'audio' && !row.hidden && !row.muted
+        )
+    )
+  ) {
+    throw Error('整片模式支持主轨和连续配乐，暂不处理叠加画面、隐藏轨或超出片尾的配乐。');
+  }
+  if (editing.captions.some((item) => item.end * 30 > frames + 1e-6)) throw Error('请先校正片尾字幕。');
+  return { voice, music, frames };
+}
+
+export function mergeCuts(timeline, editing, cuts) {
+  if (cuts.length) checkLinearEdit(timeline);
+  const primary = timeline.tracks.find((row) => row.kind === 'video')?.id;
+  let clips = timeline.clips.filter((c) => c.track === primary);
+  let captions = editing.captions;
+  let frames = Math.max(...clips.map((c) => c.start + c.duration));
+  let previous = Infinity;
+  for (const cut of [...cuts].reverse()) {
+    const { index, start, end } = cut;
+    if (
+      ![index, start, end].every(Number.isSafeInteger) ||
+      index < 0 ||
+      index >= previous ||
+      !captions[index + 1] ||
+      start >= end ||
+      start < 1 ||
+      end >= frames ||
+      start + 1e-9 < captions[index].end * 30 ||
+      end > captions[index + 1].start * 30 + 1e-9
+    )
+      throw Error('切点与原字幕不一致。');
+    ({ clips, captions } = projectPause(clips, captions, cut));
+    previous = index;
+    frames -= end - start;
+  }
+  for (const clip of timeline.clips.filter((c) => c.track !== primary)) {
+    const duration = Math.min(clip.duration, frames - clip.start);
+    if (duration <= 0 || duration < clip.fade_in + clip.fade_out)
+      throw Error('剪后配乐片尾不足，请保留部分停顿。');
+    clips.push({ ...clip, duration });
+  }
+  if (clips.length > 100) throw Error('剪后会超过 100 个片段，请减少勾选。');
+  return { timeline: { ...timeline, clips }, editing: { ...editing, captions }, frames };
+}
+
+// 桌面与隔离对照共用同一套切点验证，禁止从缺少首刀证据的终版反推初剪。
+export function reviewedCuts(list, keepFrames, sourceFrames, value) {
+  const invalid = Error('整片复核结果不完整，已保留原工程。');
+  const record = (item) => item !== null && typeof item === 'object' && !Array.isArray(item);
+  const edge = (item) => item === 'clear' || item === 'clipped' || item === 'unknown';
+  const reasons = ['unverified', 'audio_content', 'short_pause', 'clipped'];
+  if (
+    !record(value) ||
+    value.mode !== 'whole' ||
+    value.sourceFrames !== sourceFrames ||
+    !Array.isArray(value.rows) ||
+    value.rows.length !== list.length ||
+    !list.length
+  )
+    throw invalid;
+  const cuts = [];
+  let removed = 0;
+  const rows = value.rows.map((row, i) => {
+    const item = list[i];
+    if (
+      !record(row) ||
+      row.index !== item.index ||
+      !Array.isArray(row.attempts) ||
+      !row.attempts.length ||
+      row.attempts.length > 2
+    )
+      throw invalid;
+    const initial = pauseCut(item, keepFrames, sourceFrames);
+    const attempts = [];
+    for (const attempt of row.attempts) {
+      if (
+        !record(attempt) ||
+        !Number.isSafeInteger(attempt.start) ||
+        !Number.isSafeInteger(attempt.end) ||
+        attempt.start >= attempt.end ||
+        !edge(attempt.tail) ||
+        !edge(attempt.head)
+      )
+        throw invalid;
+      const prior = attempts[0];
+      if (!prior) {
+        if (attempt.start !== initial.start || attempt.end !== initial.end) throw invalid;
+      } else {
+        if (
+          prior.tail === 'unknown' ||
+          prior.head === 'unknown' ||
+          (prior.head !== 'clipped' && prior.tail !== 'clipped') ||
+          attempt.start < prior.start ||
+          attempt.end > prior.end ||
+          (attempt.start === prior.start && attempt.end === prior.end)
+        )
+          throw invalid;
+      }
+      attempts.push({ start: attempt.start, end: attempt.end, head: attempt.head, tail: attempt.tail });
+    }
+    const last = attempts[attempts.length - 1];
+    const status =
+      last.tail === 'clear' && last.head === 'clear'
+        ? attempts.length === 1
+          ? 'passed'
+          : 'repaired'
+        : 'preserved';
+    if (row.status !== status) throw invalid;
+    let reason;
+    if (status === 'preserved') {
+      const unknown = last.tail === 'unknown' || last.head === 'unknown';
+      reason = row.reason === undefined ? (unknown ? 'unverified' : 'clipped') : row.reason;
+      if (!reasons.includes(reason) || unknown !== (reason === 'unverified')) throw invalid;
+    } else if (row.reason !== undefined) throw invalid;
+    const outputFrame = last.start - removed;
+    if (status !== 'preserved') {
+      cuts.push({ index: item.index, start: last.start, end: last.end });
+      removed += last.end - last.start;
+    }
+    return {
+      index: item.index,
+      status,
+      start: item.start,
+      end: item.end,
+      outputFrame,
+      attempts,
+      ...(reason ? { reason } : {}),
+    };
+  });
+  if (value.reviewed !== Boolean(cuts.length) || value.frames !== sourceFrames - removed) throw invalid;
+  return { rows, cuts, removed };
+}

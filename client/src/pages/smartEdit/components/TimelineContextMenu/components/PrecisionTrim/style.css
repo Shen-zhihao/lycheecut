@@ -1,0 +1,28 @@
+/* 窄菜单中的微调工具独立显示当前模式和候选帧。 */
+.precision-trim {
+  display: grid;
+  gap: var(--space-1);
+  padding: var(--space-1);
+}
+.precision-tools {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-1);
+}
+.precision-tools [aria-pressed='true'] {
+  background: var(--accent-soft);
+  color: var(--primary-strong);
+  box-shadow: inset 0 0 0 1px var(--primary);
+}
+.precision-step {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding-inline: var(--space-2);
+}
+.precision-step .ui-input {
+  flex: 1;
+  min-width: 0;
+  text-align: center;
+  font-family: var(--mono);
+}

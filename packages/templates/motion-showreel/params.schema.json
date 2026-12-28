@@ -1,0 +1,39 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "chapters": {
+      "type": "string"
+    },
+    "kinetic_word": {
+      "type": "string"
+    },
+    "wordmark": {
+      "type": "string"
+    },
+    "tagline": {
+      "type": "string"
+    },
+    "reel_label": {
+      "type": "string"
+    },
+    "bpm": {
+      "type": "number"
+    },
+    "ball_shape": {
+      "type": "string"
+    },
+    "color_ink": {
+      "type": "string"
+    },
+    "color_cream": {
+      "type": "string"
+    },
+    "color_red": {
+      "type": "string"
+    },
+    "color_blue": {
+      "type": "string"
+    }
+  }
+}

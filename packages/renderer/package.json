@@ -1,0 +1,15 @@
+{
+  "name": "@lycheecut/renderer",
+  "version": "0.1.0",
+  "private": true,
+  "engines": {
+    "node": ">=24 <25"
+  },
+  "scripts": {
+    "browsers:install": "playwright install chromium"
+  },
+  "dependencies": {
+    "playwright": "1.62.1",
+    "playwright-core": "1.62.1"
+  }
+}

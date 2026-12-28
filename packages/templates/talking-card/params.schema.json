@@ -1,0 +1,54 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "title": {
+      "type": "string"
+    },
+    "typing_text": {
+      "type": "string"
+    },
+    "hl_1": {
+      "type": "string"
+    },
+    "hl_2": {
+      "type": "string"
+    },
+    "subtitles_enabled": {
+      "type": "boolean"
+    },
+    "cues": {
+      "type": "string"
+    },
+    "focus_ranges": {
+      "type": "string"
+    },
+    "typing_start": {
+      "type": "number"
+    },
+    "typing_cps": {
+      "type": "number"
+    },
+    "fall_at": {
+      "type": "number"
+    },
+    "bars_start": {
+      "type": "number"
+    },
+    "highlight_start": {
+      "type": "number"
+    },
+    "bar_count": {
+      "type": "number"
+    },
+    "color_primary": {
+      "type": "string"
+    },
+    "color_accent": {
+      "type": "string"
+    },
+    "title_color": {
+      "type": "string"
+    }
+  }
+}

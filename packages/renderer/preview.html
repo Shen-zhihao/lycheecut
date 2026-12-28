@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>LycheeCut（荔剪） · 模板预览</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="runtime/runtime.css" />
+  </head>
+  <body>
+    <aside id="panel">
+      <header>
+        <strong>剪辑模板预览</strong>
+
+        <select id="tpl-select">
+          <option value="pip-lineart">口播画中画 · 线稿讲解</option>
+        </select>
+        <span id="tpl-name"></span>
+        <small id="tpl-desc"></small>
+      </header>
+      <section>
+        <h3>素材</h3>
+        <div id="slots"></div>
+      </section>
+      <section>
+        <h3>参数</h3>
+        <div class="lk-actions">
+          <button id="export-params" type="button">导出参数 JSON</button>
+          <label class="lk-file">导入参数<input id="import-params" type="file" accept="application/json" /></label>
+          <button id="reset-params" type="button">恢复默认</button>
+        </div>
+        <form id="params" onsubmit="return false;"></form>
+      </section>
+    </aside>
+    <main id="viewport">
+      <div class="lk-stage-box">
+        <div class="lk-stage"><div class="lk-root"></div></div>
+      </div>
+      <footer id="transport">
+        <button id="play" type="button">播放</button>
+        <input id="seek" type="range" min="0" max="1" value="0" />
+        <span id="time"></span>
+      </footer>
+    </main>
+    <script type="module" src="runtime/runtime.js"></script>
+  </body>
+</html>

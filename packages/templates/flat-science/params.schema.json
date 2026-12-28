@@ -1,0 +1,74 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "scenes": {
+      "type": "string",
+      "contentMediaType": "application/json",
+      "contentSchema": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "dur": {
+              "type": "number",
+              "default": 11.8
+            },
+            "bg": {
+              "type": "string"
+            },
+            "zoom": {
+              "type": "array",
+              "items": {
+                "type": "number",
+                "default": 1.15
+              }
+            },
+            "parts": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "default": "cloud"
+                  },
+                  "x": {
+                    "type": "number",
+                    "default": 380
+                  },
+                  "y": {
+                    "type": "number",
+                    "default": 260
+                  },
+                  "s": {
+                    "type": "number",
+                    "default": 1.5
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "scale_bar": {
+      "type": "boolean"
+    },
+    "color_a": {
+      "type": "string"
+    },
+    "color_b": {
+      "type": "string"
+    },
+    "color_c": {
+      "type": "string"
+    },
+    "color_d": {
+      "type": "string"
+    },
+    "color_line": {
+      "type": "string"
+    }
+  }
+}

@@ -1,0 +1,131 @@
+/* 显示在工作区之上，所有视觉标记都让真实鼠标事件穿透。 */
+.studio-editor .edit-cursor-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 36;
+  overflow: hidden;
+  isolation: isolate;
+  pointer-events: none;
+  user-select: none;
+}
+.edit-cursor-layer canvas {
+  display: block;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.cursor-status {
+  position: absolute;
+  top: calc(var(--toolbar-size) + 3px);
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 3px 6px 3px 13px;
+  white-space: nowrap;
+  border: 1px solid var(--studio-edge);
+  border-radius: 20px;
+  background: var(--paper);
+  box-shadow: var(--studio-shadow);
+  font-size: var(--font-small);
+  font-weight: 500;
+  color: var(--ink);
+  overflow: hidden;
+}
+.cursor-status > svg {
+  color: var(--primary);
+}
+.cursor-status > .ui-button {
+  pointer-events: auto;
+  font-size: var(--font-small);
+  border-radius: 15px;
+  background: var(--soft);
+  color: var(--ink);
+}
+.cursor-meter {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  background: var(--primary);
+  transform-origin: 0 50%;
+  transform: scaleX(0);
+}
+.edit-cursor-layer[data-parked] .cursor-status {
+  display: none;
+}
+.edit-cursor-layer[data-parked] canvas {
+  animation: cursor-rest 12s ease-out forwards;
+}
+@keyframes cursor-rest {
+  0% {
+    opacity: 1;
+  }
+  6%,
+  86% {
+    opacity: 0.63;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+.cursor-guide {
+  position: absolute;
+  left: 14%;
+  width: 72%;
+  height: 46px;
+  bottom: 28px;
+  display: none;
+  grid-template-columns: 1.4fr 0.8fr 1.2fr 1.3fr;
+  border-radius: var(--radius-card);
+  background: var(--paper);
+  box-shadow: var(--studio-shadow);
+  padding: 6px;
+  gap: 4px;
+}
+.cursor-guide i {
+  border-radius: 5px;
+  background: var(--timeline-global-soft);
+}
+.cursor-guide i:nth-child(2) {
+  background: var(--scene-soft);
+}
+.cursor-guide i:nth-child(3) {
+  background: var(--ok-soft);
+}
+.cursor-guide i:nth-child(4) {
+  background: var(--accent-soft);
+}
+.studio-editor:is([data-timeline='false'], [data-has-media='false']) .cursor-guide {
+  display: grid;
+}
+.studio-editor[data-has-media='false'][data-timeline='true'] .cursor-guide {
+  left: 30%;
+  width: 62%;
+}
+.edit-cursor-layer[data-parked] .cursor-guide {
+  display: none;
+}
+@media (max-width: 980px) {
+  .cursor-status {
+    top: 5px;
+    left: 59%;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .edit-cursor-layer {
+    display: none;
+  }
+}
+/* 完成提示避开正在演示的波形和切点。 */
+body:has(.studio-editor .edit-cursor-layer:not([data-parked])) .ui-toast {
+  --toast-footer-inset: 115px;
+}
+body:has(.studio-editor[data-full='true'] .edit-cursor-layer:not([data-parked])) .ui-toast {
+  bottom: auto;
+  top: 105px;
+}

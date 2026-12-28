@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 1,
+  "required": [
+    "get_capabilities@1",
+    "get_edit_context@1"
+  ],
+  "optional": [
+    "read_timeline@1",
+    "review_video@1",
+    "transcribe_media@1",
+    "read_word_timings@1",
+    "review_edit@1",
+    "inspect_caption_settings@1",
+    "detect_scene_cuts@1",
+    "read_script@1",
+    "find_transcript@1",
+    "request_export@1",
+    "verify_export@1",
+    "get_job@1",
+    "get_operation@1",
+    "get_operation_receipt@1",
+    "get_connection_status@1",
+    "list_jobs@1"
+  ],
+  "fallback": "缺少选定审片流程所需工具时停止该流程并说明缺项。没有转写或正文授权时只做结构和位置检查，将未执行的内容检查标为未检查。"
+}

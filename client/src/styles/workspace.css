@@ -1,0 +1,26 @@
+.storage-settings { gap:12px; }
+.storage-change { display:flex; flex-direction:column; gap:12px; padding-top:12px; border-top:1px solid var(--line); }
+.storage-options { border:1px solid var(--line2); border-radius:12px; padding:14px; display:flex; flex-direction:column; gap:14px; min-width:0; }
+.storage-options legend { font-size:12px; color:var(--hint); padding:0 6px; }
+.storage-options label { display:flex; align-items:flex-start; gap:10px; }
+.storage-options input { flex:none; width:16px; height:16px; margin-top:3px; }
+.storage-options span { display:flex; flex-direction:column; gap:4px; }
+.storage-options small { color:var(--muted); }
+.storage-progress { display:flex; flex-direction:column; gap:10px; }
+.storage-roots { padding-left:18px; color:var(--hint); overflow-wrap:anywhere; }
+.storage-roots li { display:flex; align-items:center; gap:10px; }
+.storage-roots li>span { flex:1; min-width:0; }
+.storage-roots li>.button { flex:none; }
+.editor-project-bar { display:flex; align-items:center; gap:10px; padding:8px 18px; background:var(--paper); border-top:1px solid var(--line); flex:none; }
+.editor-project-bar>label { flex:1; min-width:130px; display:flex; align-items:center; gap:8px; font-size:12px; color:var(--hint); white-space:nowrap; }
+.editor-project-bar input { min-width:0; width:100%; height:28px; }
+.editor-project-bar .button-row { gap:6px; flex-wrap:nowrap; }
+.editor-project-dialog { width:min(640px,100%); display:flex; flex-direction:column; gap:16px; }
+.editor-project-list { max-height:45vh; overflow:auto; border:1px solid var(--line); border-radius:12px; }
+.editor-project-list .busy-label { width:100%; display:flex; align-items:center; justify-content:space-between; gap:12px; }
+.editor-file-status { margin:0; padding:8px 18px; background:var(--paper); }
+.editor-missing { margin:8px 18px 0; }
+@media(max-width:1200px) {
+  .editor-project-bar { gap:6px; padding-inline:12px; }
+  .editor-project-bar>label { gap:6px; }
+}

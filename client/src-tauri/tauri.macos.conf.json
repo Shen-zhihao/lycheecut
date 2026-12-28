@@ -1,0 +1,35 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "bundle": {
+    "macOS": {
+      "bundleName": "LycheeCut"
+    },
+    "targets": [
+      "app",
+      "dmg"
+    ]
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "create": false,
+        "title": "LycheeCut（荔剪）",
+        "width": 1360,
+        "height": 900,
+        "minWidth": 1180,
+        "minHeight": 640,
+        "backgroundColor": "#FFFAF5",
+        "backgroundThrottling": "disabled",
+        "dragDropEnabled": false,
+        "decorations": true,
+        "titleBarStyle": "Overlay",
+        "hiddenTitle": true,
+        "trafficLightPosition": {
+          "x": 14,
+          "y": 25
+        }
+      }
+    ]
+  }
+}

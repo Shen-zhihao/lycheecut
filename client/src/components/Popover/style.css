@@ -1,0 +1,30 @@
+.ui-popover {
+  position: fixed;
+  z-index: 1000;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: var(--shadow-popup);
+  color: var(--ink);
+  background: var(--paper);
+  overflow: visible;
+  outline: none;
+}
+
+/* 子浮层宿主与滚动正文并列，避免桌面 WebView 沿父滚动区裁切参数菜单。 */
+.ui-popover-content {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.ui-popover-content > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+}

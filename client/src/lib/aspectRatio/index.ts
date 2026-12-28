@@ -1,0 +1,2 @@
+export const DEFAULT_ASPECT_RATIO = '3:4';
+export const PORTRAIT_FALLBACK_ASPECT_RATIO = '9:16';

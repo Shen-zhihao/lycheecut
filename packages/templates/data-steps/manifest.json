@@ -1,0 +1,174 @@
+{
+  "id": "data-steps",
+  "version": "0.1.0",
+  "name": "竖屏数据阶梯",
+  "description": "一张阶梯图贯穿全片，折线匀速爬行，每个数据点瞬间上跳，结尾定格对比句。",
+  "entry": "template.js",
+  "styles": [
+    "template.css"
+  ],
+  "canvas": {
+    "width": 1080,
+    "height": 1920,
+    "fps": 30
+  },
+  "duration": {
+    "mode": "template",
+    "default_sec": 15.1,
+    "max_sec": 120
+  },
+  "slots": [
+    {
+      "id": "bgm",
+      "kind": "audio",
+      "label": "背景音乐",
+      "optional": true
+    }
+  ],
+  "audio": {
+    "source": "bgm"
+  },
+  "safe_area": {
+    "top": 150,
+    "bottom": 320,
+    "right": 60
+  },
+  "params": [
+    {
+      "key": "points",
+      "group": "数据",
+      "type": "textarea",
+      "rows": 8,
+      "label": "数据点（每行：横轴值 | 数值）",
+      "default": ""
+    },
+    {
+      "key": "speed",
+      "group": "数据",
+      "type": "number",
+      "label": "爬行速度（横轴单位/秒）",
+      "default": 28,
+      "min": 1
+    },
+    {
+      "key": "tick_step",
+      "group": "数据",
+      "type": "number",
+      "label": "横轴刻度间隔",
+      "default": 50,
+      "min": 1
+    },
+    {
+      "key": "unit_long",
+      "group": "文字",
+      "type": "text",
+      "label": "大数字单位",
+      "default": ""
+    },
+    {
+      "key": "unit_short",
+      "group": "文字",
+      "type": "text",
+      "label": "台阶数字单位",
+      "default": ""
+    },
+    {
+      "key": "gap_unit",
+      "group": "文字",
+      "type": "text",
+      "label": "台阶间隔单位",
+      "default": ""
+    },
+    {
+      "key": "label",
+      "group": "文字",
+      "type": "text",
+      "label": "爬行时的顶部标签",
+      "default": ""
+    },
+    {
+      "key": "intro_kicker",
+      "group": "文字",
+      "type": "text",
+      "label": "开场小标题",
+      "default": ""
+    },
+    {
+      "key": "intro_sub",
+      "group": "文字",
+      "type": "text",
+      "label": "开场说明",
+      "default": ""
+    },
+    {
+      "key": "footnote",
+      "group": "文字",
+      "type": "text",
+      "label": "脚注",
+      "default": ""
+    },
+    {
+      "key": "cmp_a_label",
+      "group": "收尾",
+      "type": "text",
+      "label": "对比一 标签",
+      "default": ""
+    },
+    {
+      "key": "cmp_a_value",
+      "group": "收尾",
+      "type": "text",
+      "label": "对比一 数值",
+      "default": ""
+    },
+    {
+      "key": "cmp_b_label",
+      "group": "收尾",
+      "type": "text",
+      "label": "对比二 标签",
+      "default": ""
+    },
+    {
+      "key": "cmp_b_value",
+      "group": "收尾",
+      "type": "text",
+      "label": "对比二 数值",
+      "default": ""
+    },
+    {
+      "key": "conclusion",
+      "group": "收尾",
+      "type": "text",
+      "label": "结论句",
+      "default": ""
+    },
+    {
+      "key": "color_paper",
+      "group": "样式",
+      "type": "color",
+      "label": "纸色",
+      "default": "#F2EEE6"
+    },
+    {
+      "key": "color_ink",
+      "group": "样式",
+      "type": "color",
+      "label": "墨色",
+      "default": "#1C1A18"
+    },
+    {
+      "key": "color_fill",
+      "group": "样式",
+      "type": "color",
+      "label": "面积色",
+      "default": "#DDD7C8"
+    },
+    {
+      "key": "color_accent",
+      "group": "样式",
+      "type": "color",
+      "label": "强调色",
+      "default": "#D63B2F"
+    }
+  ]
+}

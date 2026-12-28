@@ -1,0 +1,8 @@
+@font-face { font-family: 'Noto Sans SC'; src: url('../_shared/fonts/NotoSansSC-Variable.ttf') format('truetype'); font-weight: 100 900; }
+@font-face { font-family: 'LK Hand'; src: url('assets/fonts/hand.ttf') format('truetype'); }
+.wb { position: absolute; inset: 0; overflow: hidden; font-family: 'LK Hand', 'Noto Sans SC', sans-serif; font-weight: 400; font-synthesis: none; }
+.wb-sheet { position: absolute; left: 0; top: 0; width: 1080px; transform-origin: 50% 0; }
+.wb-sheet svg { position: absolute; left: 0; top: 0; overflow: visible; }
+.wb-text { position: absolute; white-space: nowrap; line-height: 1.2; }
+.wb-text span { display: inline-block; white-space: pre; }
+.wb-pencil { position: absolute; left: 0; top: 0; width: 1080px; height: 1920px; overflow: visible; }

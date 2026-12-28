@@ -1,0 +1,9 @@
+.ui-empty-state {
+  margin: 0;
+  padding: var(--space-2) var(--space-4);
+  color: var(--muted);
+  font-size: var(--font-small);
+  line-height: 1.5;
+  text-align: center;
+  overflow-wrap: anywhere;
+}

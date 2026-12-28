@@ -1,0 +1,135 @@
+{
+  "id": "flat-science",
+  "version": "0.1.0",
+  "name": "扁平科普动画",
+  "description": "扁平几何部件依次弹入，形状涨满画面转场，镜头按比例拉远推近讲尺度。",
+  "entry": "template.js",
+  "styles": [
+    "template.css"
+  ],
+  "canvas": {
+    "width": 1920,
+    "height": 1080,
+    "fps": 30
+  },
+  "duration": {
+    "mode": "template",
+    "default_sec": 94.4,
+    "max_sec": 300
+  },
+  "slots": [
+    {
+      "id": "bgm",
+      "kind": "audio",
+      "label": "背景音乐",
+      "optional": true
+    }
+  ],
+  "audio": {
+    "source": "bgm"
+  },
+  "safe_area": {
+    "top": 40,
+    "bottom": 40,
+    "right": 40
+  },
+  "params": [
+    {
+      "key": "scenes",
+      "group": "内容",
+      "type": "textarea",
+      "rows": 18,
+      "label": "场景（JSON 数组）",
+      "hint": "每场 dur、bg、from、zoom、title、parts、scale_bar；parts 每项 kind、x、y、s、label、lx、ly。",
+      "default": "[]",
+      "editor_schema": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "dur": {
+              "type": "number",
+              "default": 11.8
+            },
+            "bg": {
+              "type": "string"
+            },
+            "zoom": {
+              "type": "array",
+              "items": {
+                "type": "number",
+                "default": 1.15
+              }
+            },
+            "parts": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "default": "cloud"
+                  },
+                  "x": {
+                    "type": "number",
+                    "default": 380
+                  },
+                  "y": {
+                    "type": "number",
+                    "default": 260
+                  },
+                  "s": {
+                    "type": "number",
+                    "default": 1.5
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "key": "scale_bar",
+      "group": "内容",
+      "type": "boolean",
+      "label": "显示比例尺",
+      "default": true
+    },
+    {
+      "key": "color_a",
+      "group": "样式",
+      "type": "color",
+      "label": "部件色 A",
+      "default": "#FFB238"
+    },
+    {
+      "key": "color_b",
+      "group": "样式",
+      "type": "color",
+      "label": "部件色 B",
+      "default": "#8C7BE6"
+    },
+    {
+      "key": "color_c",
+      "group": "样式",
+      "type": "color",
+      "label": "部件色 C",
+      "default": "#3AC7B8"
+    },
+    {
+      "key": "color_d",
+      "group": "样式",
+      "type": "color",
+      "label": "部件色 D",
+      "default": "#F2607A"
+    },
+    {
+      "key": "color_line",
+      "group": "样式",
+      "type": "color",
+      "label": "轮廓色",
+      "default": "#1B1440"
+    }
+  ]
+}

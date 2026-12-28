@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "required": [
+    "get_capabilities@1",
+    "get_edit_context@1"
+  ],
+  "optional": [
+    "get_connection_status@1",
+    "read_timeline@1",
+    "list_assets@1",
+    "inspect_asset@1",
+    "inspect_item@1",
+    "detect_scene_cuts@1",
+    "read_script@1",
+    "transcribe_media@1",
+    "read_word_timings@1",
+    "get_job@1",
+    "get_operation@1",
+    "cancel_job@1",
+    "review_video@1"
+  ],
+  "fallback": "桌面仅按本轮授权分析共享区间。无有效内容证据只清点，有可靠时码可规划。缺少原生选段、目标画幅或可确认的预览时停在方案，不导入或改写工程。"
+}

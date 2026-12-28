@@ -1,0 +1,88 @@
+{
+  "id": "talking-notes",
+  "version": "0.1.0",
+  "name": "竖屏要点标注",
+  "description": "单机位竖屏口播，只用顶部章节标题和左下黄色要点条提示结构。",
+  "entry": "template.js",
+  "styles": [
+    "template.css"
+  ],
+  "canvas": {
+    "width": 1080,
+    "height": 1920,
+    "fps": 30
+  },
+  "duration": {
+    "mode": "slot",
+    "slot": "main",
+    "default_sec": 166,
+    "max_sec": 600
+  },
+  "slots": [
+    {
+      "id": "main",
+      "kind": "video",
+      "label": "口播视频",
+      "alpha": false,
+      "fit": "cover"
+    }
+  ],
+  "audio": {
+    "source": "main"
+  },
+  "safe_area": {
+    "top": 150,
+    "bottom": 320,
+    "right": 60
+  },
+  "params": [
+    {
+      "key": "chapters",
+      "group": "标注",
+      "type": "textarea",
+      "rows": 6,
+      "label": "章节标题（每行：开始 结束 | 序号 | 小标题 | 大标题）",
+      "default": ""
+    },
+    {
+      "key": "labels",
+      "group": "标注",
+      "type": "textarea",
+      "rows": 8,
+      "label": "要点条（每行：开始 结束 | 主文字 | 副文字）",
+      "default": ""
+    },
+    {
+      "key": "focus_x",
+      "group": "画面",
+      "type": "number",
+      "label": "人脸水平位置（%）",
+      "default": 50,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "key": "focus_y",
+      "group": "画面",
+      "type": "number",
+      "label": "人脸垂直位置（%）",
+      "default": 30,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "key": "color_accent",
+      "group": "样式",
+      "type": "color",
+      "label": "强调色",
+      "default": "#FBE00E"
+    },
+    {
+      "key": "color_accent_text",
+      "group": "样式",
+      "type": "color",
+      "label": "强调色上的文字",
+      "default": "#111111"
+    }
+  ]
+}

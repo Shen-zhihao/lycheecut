@@ -1,0 +1,10 @@
+:root { --picker-fill:#B93B16; --picker-ink:#FFFAF5; --picker-border:#FFFAF56B; }
+@media (prefers-color-scheme: dark) {
+  :root { --picker-fill:#D5F477; --picker-ink:#242B14; --picker-border:#242B146B; }
+}
+* { box-sizing:border-box; }
+html,body { margin:0; width:100%; height:100%; overflow:hidden; background:var(--picker-fill); }
+#save { display:flex; align-items:center; justify-content:center; gap:5px; width:100%; height:100%; padding:0 5px; border:1px solid var(--picker-border); background:var(--picker-fill); color:var(--picker-ink); font:600 14px/1.2 "Microsoft YaHei UI",sans-serif; user-select:none; touch-action:none; cursor:grab; }
+#save:active { cursor:grabbing; }
+#save:focus-visible { outline:2px solid var(--picker-ink); outline-offset:-3px; }
+#save svg { opacity:.75; }

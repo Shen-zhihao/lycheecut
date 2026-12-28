@@ -1,0 +1,328 @@
+// 多轨基础结构、工程素材绑定与分割规则。
+import type { EditorAsset } from './types.ts';
+import { validClipOverlaps } from '../../renderer/runtime/timelineBounds.js';
+
+export interface MixChannel {
+  gainDb?: number;
+  pan?: number;
+  compressor?: { thresholdDb: number; ratio: number };
+  deEss?: number;
+  reverb?: number;
+  limiterDb?: number;
+  bypass?: boolean;
+}
+export type MasterMix = MixChannel & { muted?: boolean };
+export type StemPart = 'voice' | 'background';
+
+export interface TimelineTrack extends MixChannel {
+  id: string;
+  name: string;
+  kind: 'video' | 'audio';
+  muted: boolean;
+  hidden: boolean;
+  locked?: boolean;
+  solo?: boolean;
+  height?: number;
+  color?: string;
+  duckUnder?: string;
+  duckDb?: number;
+}
+
+export type FadeCurve = 'linear' | 'in' | 'out' | 'smooth';
+export type KeyframeChannel = 'x' | 'y' | 'scale' | 'opacity' | 'rotation' | 'volume';
+export type KeyframePoint = {
+  frame: number;
+  value: number;
+  curve?: 'linear' | 'hold' | 'bezier';
+  ease?: [number, number, number, number];
+};
+export type ClipEffects = {
+  rotation?: number;
+  keyframes?: Partial<Record<KeyframeChannel, KeyframePoint[]>>;
+  keyframeOffset?: number;
+  disabled?: boolean;
+  motion?: 'in' | 'out' | 'pulse' | 'still';
+  scale?: number;
+  x?: number;
+  y?: number;
+  fit?: 'contain' | 'cover';
+  motionOffset?: number;
+  motionLength?: number;
+  opacity?: number;
+  transition?: 'dissolve' | 'black' | 'wipe';
+  curve?: FadeCurve;
+  audioIn?: number;
+  audioOut?: number;
+  audioCurve?: FadeCurve;
+  look?: 'neutral' | 'cinema' | 'warm' | 'cool' | 'mono' | 'custom';
+  lut?: { name: string; size: number; values: number[] };
+  intensity?: number;
+  exposure?: number;
+  contrast?: number;
+  saturation?: number;
+  temperature?: number;
+  tint?: number;
+  shadows?: string;
+  midtones?: string;
+  highlights?: string;
+  grain?: number;
+  mask?: 'none' | 'circle' | 'round';
+  feather?: number;
+  shadow?: number;
+  chroma?: string;
+  similarity?: number;
+  blend?: 'normal' | 'screen' | 'multiply' | 'overlay';
+  reverse?: boolean;
+  freeze?: number;
+  ramp?: 'slowMiddle' | 'fastMiddle' | 'normal';
+  bass?: number;
+  mid?: number;
+  treble?: number;
+  denoise?: number;
+  voice?: boolean;
+  duck?: number;
+};
+
+export interface TimelineClip {
+  stem?: StemPart;
+  stemPair?: string;
+  id: string;
+  asset: string;
+  track: string;
+  start: number;
+  in: number;
+  duration: number;
+  volume_db: number;
+  fade_in: number;
+  fade_out: number;
+  effects?: ClipEffects;
+  audioMuted?: boolean;
+  audioDetached?: boolean;
+  detachedFrom?: string;
+  splitLinked?: boolean;
+  groupId?: string;
+  compoundId?: string;
+  compoundName?: string;
+  sourceDuration?: number;
+  keepPitch?: boolean;
+  disabled?: boolean;
+}
+
+export interface TimelineAdjustment {
+  id: string;
+  name: string;
+  start: number;
+  duration: number;
+  disabled?: boolean;
+  effects: ClipEffects;
+}
+export interface Timeline {
+  master?: MasterMix;
+  adjustments?: TimelineAdjustment[];
+  version: 1;
+  fps: 30;
+  width: number;
+  height: number;
+  tracks: TimelineTrack[];
+  markers?: { id: string; frame: number; label: string; color: string }[];
+  inFrame?: number;
+  outFrame?: number;
+  clips: TimelineClip[];
+}
+
+export const emptyTimeline = (): Timeline => ({
+  version: 1,
+  fps: 30,
+  width: 1080,
+  height: 1440,
+  // 轨道从底层向上保存，时间轴从上到下显示。
+  tracks: [
+    { id: 'a1', name: '音频 1', kind: 'audio', muted: false, hidden: false },
+    { id: 'v1', name: '视频 1', kind: 'video', muted: false, hidden: false },
+  ],
+  clips: [],
+});
+
+export function timelineAssetSlot() {
+  return 'asset_' + crypto.randomUUID().replaceAll('-', '').slice(0, 20);
+}
+
+// 只有当前工程明确绑定的素材可以沿用，不能按文件名或摘要猜测旧项目的来源。
+export function bindTimelineAssets(timeline: Timeline, assets: Record<string, EditorAsset>) {
+  const slots = new Map<string, string>();
+  const bound = { ...assets };
+  const clips = timeline.clips.map((clip) => {
+    if (clip.asset.startsWith('asset_') || clip.asset.startsWith('lib_')) return clip;
+    const existing = slots.get(clip.asset);
+    if (existing) return { ...clip, asset: existing };
+
+    const file = assets[clip.asset] ?? (clip.asset === 'main' ? assets.source_main : undefined);
+    const ambiguous =
+      clip.asset === 'main' &&
+      assets.main &&
+      assets.source_main &&
+      assets.main.asset_id !== assets.source_main.asset_id;
+    const slot = timelineAssetSlot();
+    slots.set(clip.asset, slot);
+    if (!ambiguous && file?.asset_id && (clip.asset !== 'main' || file.kind === 'video')) {
+      bound[slot] = file.path && !file.missing ? file : { ...file, path: '', missing: true };
+    }
+    return { ...clip, asset: slot };
+  });
+  return slots.size ? { timeline: { ...timeline, clips }, assets: bound } : { timeline, assets };
+}
+
+export function freeEditTimeline(timeline: Timeline | undefined, assets: Record<string, EditorAsset>) {
+  const base = timeline ?? emptyTimeline();
+  if (base.clips.length) return bindTimelineAssets(base, assets);
+  const main = assets.main ?? assets.source_main;
+  const track = base.tracks.find((item) => item.kind === 'video');
+  if (
+    !track ||
+    main?.kind !== 'video' ||
+    main.missing ||
+    !main.path ||
+    !main.asset_id ||
+    !main.duration ||
+    !Number.isFinite(main.duration)
+  ) {
+    return { timeline: base, assets };
+  }
+  const duration = Math.min(108000, Math.floor(main.duration * base.fps + 0.01));
+  if (duration < 1) return { timeline: base, assets };
+  const slot = timelineAssetSlot();
+  const clip = {
+    id: crypto.randomUUID(),
+    asset: slot,
+    track: track.id,
+    start: 0,
+    in: 0,
+    duration,
+    volume_db: 0,
+    fade_in: 0,
+    fade_out: 0,
+  };
+  return { timeline: { ...base, clips: [clip] }, assets: { ...assets, [slot]: main } };
+}
+
+// 自动导入只使用正常播放的轨道，保留静音、隐藏及助手空镜轨的设置。
+export function planTrackAppend(timeline: Timeline, asset: EditorAsset, trackId?: string) {
+  const kind = asset.kind === 'audio' ? 'audio' : 'video';
+  const track = timeline.tracks.find(
+    (item) =>
+      item.kind === kind &&
+      !item.locked &&
+      (trackId ? item.id === trackId : !item.hidden && !item.muted && !item.id.startsWith('overlay_'))
+  );
+  if (!track) throw Error(`请先添加或启用${kind === 'video' ? '视频' : '音频'}轨道。`);
+  if (timeline.clips.length >= 100) throw Error('单工程最多 100 个片段。');
+  const duration =
+    asset.kind === 'image' ? 5 * timeline.fps : Math.floor((asset.duration ?? 0) * timeline.fps + 0.01);
+  if (!Number.isSafeInteger(duration) || duration < 1) throw Error('无法读取素材时长，请重新导入。');
+  const start = Math.max(
+    0,
+    ...timeline.clips.filter((clip) => clip.track === track.id).map((clip) => clip.start + clip.duration)
+  );
+  if (start + duration > 3600 * timeline.fps) throw Error('加入后将超过 60 分钟，请先缩短时间线。');
+  return { track, start, duration };
+}
+
+export function splitProblem(timeline: Timeline, id: string, frame: number): string {
+  const clip = timeline.clips.find((item) => item.id === id);
+  if (clip && timeline.tracks.some((track) => track.id === clip.track && track.locked))
+    return '请先解锁轨道。';
+  if (!clip || !Number.isSafeInteger(frame) || frame < clip.start || frame > clip.start + clip.duration) {
+    return '播放头须位于片段内部。';
+  }
+  if (clip.splitLinked || timeline.clips.some((audio) => audio.splitLinked && audio.detachedFrom === id))
+    return '请先合拢音画或解除拆分编辑联动。';
+  if (timeline.clips.length >= 100) return '分割后将超过 100 个片段，请先减少片段。';
+  // 切后两部分必须各有至少一帧处于叠化区之外。
+  let first = clip.start + 1;
+  let last = clip.start + clip.duration - 1;
+  for (const other of timeline.clips) {
+    if (other.track !== clip.track || other === clip) continue;
+    if (other.start < clip.start) first = Math.max(first, other.start + other.duration + 1);
+    else last = Math.min(last, other.start - 1);
+  }
+  if (first > last) return '片段过短或叠化占满画面，请先延长片段或缩短叠化。';
+  if (frame < first || frame > last) {
+    return `该位置在片段边界或叠化区内，请移到第 ${Math.min(last, Math.max(first, frame))} 帧再分割（首帧为 0）。`;
+  }
+  if (
+    (clip.effects?.audioIn ?? 0) > frame - clip.start ||
+    (clip.effects?.audioOut ?? 0) > clip.start + clip.duration - frame
+  )
+    return '此处切分会截断独立声音淡变，请先缩短声音淡变。';
+  if (clip.sourceDuration !== undefined) {
+    const left = frame - clip.start;
+    const used = Math.round((clip.sourceDuration * left) / clip.duration);
+    const right = clip.duration - left;
+    const rest = clip.sourceDuration - used;
+    if (used * 10 < left || rest * 10 < right || used > 100 * left || rest > 100 * right)
+      return '切分后素材帧数不足或超出可用变速范围。';
+  }
+  return '';
+}
+export function splitClip(timeline: Timeline, id: string, frame: number): Timeline {
+  const problem = splitProblem(timeline, id, frame);
+  if (problem) throw Error(problem);
+  const clip = timeline.clips.find((item) => item.id === id)!;
+  const left = frame - clip.start;
+  const right = clip.duration - left;
+  const leftMedia = Math.round(((clip.sourceDuration ?? clip.duration) * left) / clip.duration);
+  const rightMedia = (clip.sourceDuration ?? clip.duration) - leftMedia;
+  const fx = clip.effects;
+  const sides = (second: boolean) => {
+    if (!fx) return {};
+    const effects = { ...fx };
+    if (fx.motion && fx.motion !== 'still') {
+      effects.motionLength = fx.motionLength ?? clip.duration;
+      effects.motionOffset = (fx.motionOffset ?? 0) + (second ? left : 0);
+    }
+    if (second) {
+      if (fx.keyframes) effects.keyframeOffset = (fx.keyframeOffset ?? 0) + left;
+      delete effects.transition;
+      effects.audioIn = 0;
+    } else effects.audioOut = 0;
+    if (fx.freeze !== undefined)
+      effects.freeze = Math.max(0, Math.min((second ? right : left) - 1, fx.freeze - (second ? left : 0)));
+    return { effects };
+  };
+  const clips = timeline.clips.flatMap((item) =>
+    item !== clip
+      ? [item]
+      : [
+          {
+            ...clip,
+            ...sides(false),
+            in: clip.in + (fx?.reverse && !fx.disabled ? rightMedia : 0),
+            ...(clip.sourceDuration !== undefined && { sourceDuration: leftMedia }),
+            duration: left,
+            fade_in: Math.min(clip.fade_in, left),
+            fade_out: 0,
+          },
+          {
+            ...clip,
+            ...sides(true),
+            id: crypto.randomUUID(),
+            start: frame,
+            in: clip.in + (fx?.reverse && !fx.disabled ? 0 : leftMedia),
+            ...(clip.sourceDuration !== undefined && { sourceDuration: rightMedia }),
+            duration: right,
+            fade_in: 0,
+            fade_out: Math.min(clip.fade_out, right),
+          },
+        ]
+  );
+  if (!validClipOverlaps(clips)) throw Error('同轨叠化不合法，请检查后再分割。');
+  return { ...timeline, clips };
+}
+
+export function snapFrame(frame: number, edges: number[], distance = 5) {
+  const nearest = edges.reduce(
+    (a, b) => (Math.abs(b - frame) < Math.abs(a - frame) ? b : a),
+    frame + distance + 1
+  );
+  return Math.max(0, Math.round(Math.abs(nearest - frame) <= distance ? nearest : frame));
+}

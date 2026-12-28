@@ -1,0 +1,40 @@
+{
+  "schemaVersion": 1,
+  "required": [
+    "get_capabilities@1",
+    "get_edit_context@1"
+  ],
+  "optional": [
+    "transcribe_media@1",
+    "read_word_timings@1",
+    "detect_pauses@1",
+    "preview_edits@1",
+    "auto_edit@1",
+    "review_edit@1",
+    "review_video@1",
+    "detect_scene_cuts@1",
+    "inspect_item@1",
+    "preview_splits@1",
+    "inspect_caption_settings@1",
+    "preview_caption_style@1",
+    "preview_transcript_edits@1",
+    "request_import_media@1",
+    "request_save_project@1",
+    "get_project_status@1",
+    "request_project_action@1",
+    "request_apply_edits@1",
+    "get_job@1",
+    "get_operation@1",
+    "get_operation_receipt@1",
+    "get_connection_status@1",
+    "list_jobs@1",
+    "cancel_job@1",
+    "request_export@1",
+    "verify_export@1",
+    "read_script@1",
+    "find_transcript@1",
+    "preview_timeline@1",
+    "read_timeline@1"
+  ],
+  "fallback": "整片精剪流程缺少任一必需工具时停止并说明缺项。单项工具不可用或动作未获授权时跳过该分支，只报告已执行的步骤，并提供桌面手动操作路径。"
+}

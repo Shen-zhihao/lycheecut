@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "name": "drama-trailer-montage-rules",
+  "skill": "drama-trailer-montage",
+  "version": "1.0.0",
+  "file": "rules.md",
+  "mediaType": "text/markdown; charset=utf-8",
+  "bytes": 12134,
+  "sha256": "ba07f9932cc04d527f13eb1b40e2d0a73785bd50b6790a09e6171cf91e04e4ea"
+}

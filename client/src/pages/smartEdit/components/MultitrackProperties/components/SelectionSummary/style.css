@@ -1,0 +1,52 @@
+/* 让成员列表在窄检查器中保持时长可读。 */
+.collection-summary {
+  display: grid;
+  min-width: 0;
+  gap: var(--space-2);
+  font-size: var(--font-small);
+}
+.collection-summary header,
+.collection-summary > div,
+.collection-summary li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.collection-summary header strong,
+.collection-summary li strong {
+  flex: 1;
+  min-width: 0;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.collection-summary header span,
+.collection-summary li small {
+  color: var(--muted);
+  flex: none;
+}
+.collection-summary > div {
+  flex-wrap: wrap;
+}
+.collection-summary output {
+  color: var(--primary-strong);
+  font-family: var(--mono);
+}
+.collection-summary ul {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  overflow: auto;
+  max-height: 230px;
+}
+.collection-summary li {
+  padding-block: var(--space-2);
+  border-block-end: 1px solid var(--line);
+}
+.collection-summary li span {
+  color: var(--hint);
+  max-width: 34%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

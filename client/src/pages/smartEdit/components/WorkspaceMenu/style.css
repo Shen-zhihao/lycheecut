@@ -1,0 +1,53 @@
+.workspace-menu {
+  position: relative;
+  flex: none;
+}
+.workspace-menu-content {
+  display: grid;
+  gap: 9px;
+}
+.workspace-menu-content > strong {
+  font-size: 13px;
+}
+.workspace-menu-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+}
+.workspace-menu-check input {
+  width: 15px;
+  height: 15px;
+  accent-color: var(--primary);
+}
+.workspace-menu-actions {
+  display: flex;
+  gap: 6px;
+  padding-top: 4px;
+  border-top: 1px solid var(--line);
+}
+.cursor-preferences {
+  display: grid;
+  gap: var(--space-2);
+  padding-block-start: var(--space-2);
+  border-top: 1px solid var(--line);
+}
+.cursor-speeds {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  font-size: var(--font-small);
+}
+.cursor-speeds > span {
+  margin-right: auto;
+  color: var(--muted);
+}
+.cursor-speeds .ui-button {
+  min-width: 46px;
+  font-variant-numeric: tabular-nums;
+}
+.cursor-speeds .ui-button[aria-pressed='true'] {
+  color: var(--primary-strong);
+  font-weight: 600;
+  background: var(--accent-soft);
+}

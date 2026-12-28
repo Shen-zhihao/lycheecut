@@ -1,0 +1,157 @@
+{
+  "id": "word-captions",
+  "version": "0.1.0",
+  "name": "逐词字幕口播",
+  "description": "真人口播铺满全屏，念到哪个词哪个词弹出，关键词变色，强调处推镜。",
+  "entry": "template.js",
+  "styles": [
+    "template.css"
+  ],
+  "canvas": {
+    "width": 1080,
+    "height": 1920,
+    "fps": 30
+  },
+  "duration": {
+    "mode": "slot",
+    "slot": "main",
+    "default_sec": 20,
+    "max_sec": 600
+  },
+  "slots": [
+    {
+      "id": "main",
+      "kind": "video",
+      "label": "口播视频",
+      "alpha": false,
+      "fit": "cover"
+    }
+  ],
+  "audio": {
+    "source": "main"
+  },
+  "safe_area": {
+    "top": 270,
+    "bottom": 340,
+    "right": 60
+  },
+  "params": [
+    {
+      "key": "words",
+      "group": "字幕",
+      "type": "textarea",
+      "rows": 12,
+      "label": "逐词时间轴（每行：开始秒 结束秒 词，关键词行尾加 *）",
+      "default": ""
+    },
+    {
+      "key": "max_words",
+      "group": "字幕",
+      "type": "number",
+      "label": "每屏最多词数",
+      "default": 3,
+      "min": 1,
+      "max": 4
+    },
+    {
+      "key": "max_chars",
+      "group": "字幕",
+      "type": "number",
+      "label": "每屏最多字符（中文）",
+      "default": 12,
+      "min": 4,
+      "max": 20
+    },
+    {
+      "key": "uppercase",
+      "group": "字幕",
+      "type": "boolean",
+      "label": "英文转大写",
+      "default": true
+    },
+    {
+      "key": "punch_enabled",
+      "group": "推镜",
+      "type": "boolean",
+      "label": "启用推镜",
+      "default": true
+    },
+    {
+      "key": "punch_amount",
+      "group": "推镜",
+      "type": "number",
+      "label": "推镜幅度（%）",
+      "default": 10,
+      "min": 8,
+      "max": 12
+    },
+    {
+      "key": "punch_times",
+      "group": "推镜",
+      "type": "textarea",
+      "rows": 2,
+      "label": "推镜时刻（秒，留空按关键词自动）",
+      "default": ""
+    },
+    {
+      "key": "question",
+      "group": "提问卡",
+      "type": "text",
+      "label": "提问卡文字（留空不显示）",
+      "default": ""
+    },
+    {
+      "key": "question_user",
+      "group": "提问卡",
+      "type": "text",
+      "label": "提问人",
+      "default": ""
+    },
+    {
+      "key": "question_sec",
+      "group": "提问卡",
+      "type": "time",
+      "label": "提问卡持续秒数",
+      "default": 3
+    },
+    {
+      "key": "focus_x",
+      "group": "画面",
+      "type": "number",
+      "label": "人脸水平位置（%）",
+      "default": 50,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "key": "focus_y",
+      "group": "画面",
+      "type": "number",
+      "label": "人脸垂直位置（%）",
+      "default": 30,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "key": "color_text",
+      "group": "样式",
+      "type": "color",
+      "label": "字幕色",
+      "default": "#FFFFFF"
+    },
+    {
+      "key": "color_highlight",
+      "group": "样式",
+      "type": "color",
+      "label": "高亮色",
+      "default": "#FFD500"
+    },
+    {
+      "key": "subtitles_enabled",
+      "type": "boolean",
+      "label": "显示逐词字幕",
+      "group": "字幕",
+      "default": false
+    }
+  ]
+}

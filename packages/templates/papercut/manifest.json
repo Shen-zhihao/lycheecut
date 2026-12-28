@@ -1,0 +1,157 @@
+{
+  "id": "papercut",
+  "version": "0.1.0",
+  "name": "剪纸绘本片头",
+  "description": "分层纸片按定格节奏拼成绘本画面，角色像别针连接，标题逐字落下。",
+  "entry": "template.js",
+  "styles": [
+    "template.css"
+  ],
+  "canvas": {
+    "width": 1080,
+    "height": 1920,
+    "fps": 30
+  },
+  "duration": {
+    "mode": "fixed",
+    "default_sec": 14,
+    "max_sec": 14
+  },
+  "slots": [
+    {
+      "id": "bgm",
+      "kind": "audio",
+      "label": "背景音乐",
+      "optional": true
+    }
+  ],
+  "audio": {
+    "source": "bgm"
+  },
+  "safe_area": {
+    "top": 150,
+    "bottom": 320,
+    "right": 60
+  },
+  "params": [
+    {
+      "key": "channel",
+      "group": "文字",
+      "type": "text",
+      "label": "频道名",
+      "default": ""
+    },
+    {
+      "key": "episode",
+      "group": "文字",
+      "type": "text",
+      "label": "集数",
+      "default": ""
+    },
+    {
+      "key": "title",
+      "group": "文字",
+      "type": "textarea",
+      "rows": 2,
+      "label": "标题（可换行）",
+      "default": ""
+    },
+    {
+      "key": "tag",
+      "group": "文字",
+      "type": "text",
+      "label": "底部标签",
+      "default": ""
+    },
+    {
+      "key": "hero",
+      "group": "画面",
+      "type": "select",
+      "label": "主角",
+      "default": "fox",
+      "options": [
+        {
+          "value": "fox",
+          "label": "狐狸"
+        },
+        {
+          "value": "rabbit",
+          "label": "兔子"
+        },
+        {
+          "value": "bird",
+          "label": "小鸟"
+        }
+      ]
+    },
+    {
+      "key": "hero_color",
+      "group": "画面",
+      "type": "color",
+      "label": "主角颜色",
+      "default": "#E8782A"
+    },
+    {
+      "key": "layers",
+      "group": "画面",
+      "type": "textarea",
+      "rows": 4,
+      "label": "背景层（JSON 数组，kind: sky/moon/stars/hill/cloud）",
+      "default": "[]",
+      "editor_schema": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "default": "sky"
+            }
+          }
+        }
+      }
+    },
+    {
+      "key": "color_table",
+      "group": "样式",
+      "type": "color",
+      "label": "台面色",
+      "default": "#F2F2F2"
+    },
+    {
+      "key": "color_sky",
+      "group": "样式",
+      "type": "color",
+      "label": "天空色",
+      "default": "#1E2C6B"
+    },
+    {
+      "key": "color_hill",
+      "group": "样式",
+      "type": "color",
+      "label": "草地色",
+      "default": "#3D7F36"
+    },
+    {
+      "key": "color_moon",
+      "group": "样式",
+      "type": "color",
+      "label": "月星色",
+      "default": "#F4C542"
+    },
+    {
+      "key": "color_text",
+      "group": "样式",
+      "type": "color",
+      "label": "标题色",
+      "default": "#1E2C6B"
+    },
+    {
+      "key": "color_sub",
+      "group": "样式",
+      "type": "color",
+      "label": "集数色",
+      "default": "#D9533F"
+    }
+  ]
+}

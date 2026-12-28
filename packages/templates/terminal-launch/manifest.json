@@ -1,0 +1,143 @@
+{
+  "id": "terminal-launch",
+  "version": "0.1.0",
+  "name": "终端发布片",
+  "description": "赤陶底上一个黑色终端，命令逐字打出，日志与 diff 匀速流过，结果同步搭建，多终端打勾，安装命令收尾。",
+  "entry": "template.js",
+  "styles": [
+    "template.css"
+  ],
+  "canvas": {
+    "width": 1920,
+    "height": 1080,
+    "fps": 30
+  },
+  "duration": {
+    "mode": "fixed",
+    "default_sec": 40,
+    "max_sec": 40
+  },
+  "slots": [
+    {
+      "id": "bgm",
+      "kind": "audio",
+      "label": "背景音乐",
+      "optional": true
+    }
+  ],
+  "audio": {
+    "source": "bgm"
+  },
+  "safe_area": {
+    "top": 40,
+    "bottom": 40,
+    "right": 40
+  },
+  "params": [
+    {
+      "key": "hook",
+      "group": "文案",
+      "type": "textarea",
+      "rows": 2,
+      "label": "开场句",
+      "default": ""
+    },
+    {
+      "key": "product",
+      "group": "文案",
+      "type": "text",
+      "label": "产品名",
+      "default": ""
+    },
+    {
+      "key": "tagline",
+      "group": "文案",
+      "type": "text",
+      "label": "一句话",
+      "default": ""
+    },
+    {
+      "key": "welcome",
+      "group": "终端",
+      "type": "textarea",
+      "rows": 2,
+      "label": "欢迎框说明",
+      "default": ""
+    },
+    {
+      "key": "command",
+      "group": "终端",
+      "type": "text",
+      "label": "命令",
+      "default": ""
+    },
+    {
+      "key": "log",
+      "group": "终端",
+      "type": "textarea",
+      "rows": 14,
+      "label": "日志（每行：类型 | 文本）",
+      "default": ""
+    },
+    {
+      "key": "result_title",
+      "group": "结果窗口",
+      "type": "text",
+      "label": "结果标题",
+      "default": ""
+    },
+    {
+      "key": "result_sub",
+      "group": "结果窗口",
+      "type": "text",
+      "label": "结果副标题",
+      "default": ""
+    },
+    {
+      "key": "result_cards",
+      "group": "结果窗口",
+      "type": "number",
+      "label": "结果卡片数",
+      "default": 3,
+      "min": 1,
+      "max": 4
+    },
+    {
+      "key": "grid_count",
+      "group": "终端",
+      "type": "number",
+      "label": "并排终端数",
+      "default": 4,
+      "min": 1,
+      "max": 4
+    },
+    {
+      "key": "grid_done",
+      "group": "终端",
+      "type": "text",
+      "label": "并排终端完成文字",
+      "default": ""
+    },
+    {
+      "key": "install",
+      "group": "文案",
+      "type": "text",
+      "label": "安装命令",
+      "default": ""
+    },
+    {
+      "key": "color_bg",
+      "group": "样式",
+      "type": "color",
+      "label": "底色",
+      "default": "#DD6651"
+    },
+    {
+      "key": "color_accent",
+      "group": "样式",
+      "type": "color",
+      "label": "终端强调色",
+      "default": "#E8724F"
+    }
+  ]
+}
