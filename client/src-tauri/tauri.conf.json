@@ -39,6 +39,7 @@
   },
   "bundle": {
     "active": true,
+    "license": "LicenseRef-MITNC-1.0",
     "icon": [
       "icons/icon.png",
       "icons/icon.ico",
@@ -46,6 +47,7 @@
     ],
     "targets": "all",
     "resources": {
+      "../../LICENSE": "resources/LICENSE",
       "../build/resources/": "resources/",
       "icons/icon.ico": "resources/branding/desktop-shortcut.ico"
     },

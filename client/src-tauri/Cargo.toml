@@ -2,6 +2,7 @@
 name = "lycheecut"
 version = "0.1.0"
 description = "LycheeCut（荔剪） 本地多轨视频编辑器"
+license-file = "../../LICENSE"
 authors = ["LikeAI"]
 edition = "2021"
 rust-version = "1.90"

@@ -38,29 +38,45 @@ function assertValidPackage(skillPackage, availableVersions, backgroundTools) {
     throw new Error(`Skill 文件头与目录名称不一致：${skillPackage.name}`);
   }
 
-  const dependencies = JSON.parse(readFileSync(path.join(packageDirectory, 'references/capabilities.json'), 'utf8'));
-  if (dependencies.schemaVersion !== 1 || !Array.isArray(dependencies.required) || !Array.isArray(dependencies.optional)) {
+  const dependencies = JSON.parse(
+    readFileSync(path.join(packageDirectory, 'references/capabilities.json'), 'utf8')
+  );
+  if (
+    dependencies.schemaVersion !== 1 ||
+    !Array.isArray(dependencies.required) ||
+    !Array.isArray(dependencies.optional)
+  ) {
     throw new Error(`Skill 能力依赖格式无效：${skillPackage.name}`);
   }
   if (typeof dependencies.fallback !== 'string' || !dependencies.fallback.trim()) {
     throw new Error(`Skill 缺少能力降级说明：${skillPackage.name}`);
   }
   const allDependencies = [...dependencies.required, ...dependencies.optional];
-  if (!dependencies.required.includes('get_capabilities@1') || !dependencies.required.includes('get_edit_context@1')) {
+  if (
+    !dependencies.required.includes('get_capabilities@1') ||
+    !dependencies.required.includes('get_edit_context@1')
+  ) {
     throw new Error(`Skill 未声明连接与快照必需工具：${skillPackage.name}`);
   }
   if (new Set(allDependencies).size !== allDependencies.length) {
     throw new Error(`Skill 的 required 与 optional 有重复项：${skillPackage.name}`);
   }
   for (const dependency of allDependencies) {
-    if (!availableVersions.has(dependency)) throw new Error(`Skill 引用了未定义的 MCP 工具版本：${skillPackage.name} ${dependency}`);
+    if (!availableVersions.has(dependency))
+      throw new Error(`Skill 引用了未定义的 MCP 工具版本：${skillPackage.name} ${dependency}`);
   }
   const profile = JSON.parse(readFileSync(path.join(packageDirectory, 'references/headless.json'), 'utf8'));
-  if (profile.contractVersion !== 'headless/v1' || !Array.isArray(profile.required) || !Array.isArray(profile.optional)
-    || !profile.required.includes('get_capabilities') || !profile.required.includes('get_connection_status')
-    || !profile.optional.includes('open_in_desktop')) throw Error(`无界面能力声明不完整：${skillPackage.name}`);
+  if (
+    profile.contractVersion !== 'headless/v1' ||
+    !Array.isArray(profile.required) ||
+    !Array.isArray(profile.optional) ||
+    !profile.required.includes('get_capabilities') ||
+    !profile.required.includes('get_connection_status') ||
+    !profile.optional.includes('open_in_desktop')
+  )
+    throw Error(`无界面能力声明不完整：${skillPackage.name}`);
   const actions = [...profile.required, ...profile.optional];
-  if (new Set(actions).size !== actions.length || actions.some(name => !backgroundTools.has(name))) {
+  if (new Set(actions).size !== actions.length || actions.some((name) => !backgroundTools.has(name))) {
     throw Error(`无界面工具名称重复或不存在：${skillPackage.name}`);
   }
 }
@@ -69,9 +85,19 @@ async function main() {
   const outputDirectory = parseOutputDirectory(process.argv.slice(2));
   const packageCatalog = JSON.parse(await readFile(packageCatalogPath, 'utf8'));
   const mcpExamples = JSON.parse(await readFile(capabilitiesPath, 'utf8'));
-  const backgroundTools = new Set(JSON.parse(await readFile(path.join(repositoryRoot, 'contracts/mcp/headless/v1/tools.json'), 'utf8')).map(tool => tool.name));
-  const availableVersions = new Set(mcpExamples.outputs.get_capabilities[0].actions.map(action => `${action.name}@${action.version}`));
-  if (packageCatalog.schemaVersion !== 1 || !Array.isArray(packageCatalog.packages) || !packageCatalog.packages.length) {
+  const backgroundTools = new Set(
+    JSON.parse(await readFile(path.join(repositoryRoot, 'contracts/mcp/headless/v1/tools.json'), 'utf8')).map(
+      (tool) => tool.name
+    )
+  );
+  const availableVersions = new Set(
+    mcpExamples.outputs.get_capabilities[0].actions.map((action) => `${action.name}@${action.version}`)
+  );
+  if (
+    packageCatalog.schemaVersion !== 1 ||
+    !Array.isArray(packageCatalog.packages) ||
+    !packageCatalog.packages.length
+  ) {
     throw new Error('剪辑 Skill 包目录格式无效');
   }
   await buildEditingSkills(repositoryRoot, { check: true });
@@ -83,7 +109,9 @@ async function main() {
     const archiveName = `${skillPackage.name}-${skillPackage.version}.zip`;
     const archivePath = path.join(outputDirectory, archiveName);
     await rm(archivePath, { force: true });
+    const licenseEntry = `${skillPackage.name}/LICENSE`;
     const archiveEntries = [
+      licenseEntry,
       `${skillPackage.name}/SKILL.md`,
       `${skillPackage.name}/package.json`,
       `${skillPackage.name}/references/capabilities.json`,
@@ -97,12 +125,16 @@ async function main() {
       await mkdir(path.join(staging, skillPackage.name, 'references'), { recursive: true });
       for (const entry of archiveEntries) {
         const destination = path.join(staging, entry);
-        await copyFile(path.join(skillsDirectory, entry), destination);
+        const source =
+          entry === licenseEntry ? path.join(repositoryRoot, 'LICENSE') : path.join(skillsDirectory, entry);
+        await copyFile(source, destination);
         await chmod(destination, 0o644);
         await utimes(destination, 946684800, 946684800);
       }
       execFileSync('zip', ['-X', '-0', '-q', archivePath, ...archiveEntries], {
-        cwd: staging, stdio: 'pipe', env: { PATH: process.env.PATH, TZ: 'UTC' },
+        cwd: staging,
+        stdio: 'pipe',
+        env: { PATH: process.env.PATH, TZ: 'UTC' },
       });
     } finally {
       await rm(staging, { recursive: true, force: true });

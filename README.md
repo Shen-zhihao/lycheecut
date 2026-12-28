@@ -4,7 +4,7 @@
 
 LycheeCut 是一款以本地工程为主的桌面视频编辑器。你可以在多轨时间线上剪辑素材，按文字稿删减片段，或让 AI 生成试剪方案，预览后再决定是否应用。
 
-[使用与开发文档](docs/README.md) · [桌面 MCP](contracts/mcp/v1/README.md) · [无界面 MCP](contracts/mcp/headless/v1/README.md) · [打包说明](client/scripts/README.md)
+[使用与开发文档](docs/README.md) · [桌面 MCP](contracts/mcp/v1/README.md) · [无界面 MCP](contracts/mcp/headless/v1/README.md) · [打包说明](client/scripts/README.md) · [MITNC-1.0 许可证](LICENSE)
 
 ## 当前能力
 
@@ -69,3 +69,13 @@ pnpm run check:boundary
 应用名为 `LycheeCut`，主程序为 `lycheecut`，应用标识为 `com.likeai.lycheecut`。更换应用标识后，旧版登录、模型配置和 MCP 授权不会自动迁移。已有独立剪辑工程可在工作目录设置中重新选择原目录。请从新应用重新复制 MCP 配置。
 
 模型密钥、安装设置、工程、素材、导出文件和本机运行资源均保留在本地。提交前用 `git status` 确认范围。
+
+## 许可证
+
+LycheeCut 的原创代码和文档采用 [MIT + NO CLAUDE（MITNC-1.0）](LICENSE)，标识为 `LicenseRef-MITNC-1.0`。符合条件的使用者可以使用、修改、分发和销售本项目。分发时须保留版权声明、许可声明和第 2 条的限制。
+
+第 2 条不向 Anthropic、其关联方及代表它们行事的人员授权。Claude、Claude Code、爬虫等系统为这些主体的利益运行时也在排除范围内。第 2(c) 条允许独立用户为自身目的选择工具，这不会授予 Anthropic 留存本项目或将其用于训练、评估、蒸馏等用途的权利。
+
+本项目公开源代码。由于许可证排除了特定主体，它不符合 [OSI 开源定义第 5 条](https://opensource.org/osd)。完整条款以 [LICENSE](LICENSE) 为准，原版见 [MITNC v1.0](https://github.com/the-shop/mitnc/blob/v1.0/LICENSE)。
+
+第三方代码、字体和依赖保留各自的许可与版权声明，包括 [OpenReel 快捷键代码](client/src/shortcuts/LICENSE.OpenReel.txt)、[Tauri 安装模板](client/installer/installer.nsi)和[模板字体](packages/templates/_shared/fonts/FONT-NOTICES.txt)。

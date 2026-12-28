@@ -102,7 +102,7 @@ test('短剧混剪只注册一份，后台声明仅使用对应契约中的工�
   }
 });
 
-test('剪辑 Skill ZIP 自带版本和能力依赖，发布索引记录原始包 SHA-256', async () => {
+test('剪辑 Skill ZIP 自带许可证、版本和能力依赖，发布索引记录原始包 SHA-256', async () => {
   const outputDirectory = await mkdtemp(path.join(os.tmpdir(), 'lycheecut-editing-skills-'));
   try {
     execFileSync(process.execPath, [packageScript, '--output', outputDirectory], {
@@ -117,6 +117,7 @@ test('剪辑 Skill ZIP 自带版本和能力依赖，发布索引记录原始包
     const index = JSON.parse(await readFile(path.join(outputDirectory, 'index.json'), 'utf8'));
     assert.equal(index.schemaVersion, 1);
     assert.equal(index.packages.length, catalog.packages.length);
+    const license = await readFile(path.join(repositoryRoot, 'LICENSE'));
 
     for (const sourcePackage of catalog.packages) {
       const published = index.packages.find((item) => item.name === sourcePackage.name);
@@ -130,6 +131,8 @@ test('剪辑 Skill ZIP 自带版本和能力依赖，发布索引记录原始包
 
       const paths = execFileSync('unzip', ['-Z1', archivePath], { encoding: 'utf8' }).trim().split('\n');
       assert.ok(paths.includes(`${sourcePackage.name}/SKILL.md`));
+      const packagedLicense = execFileSync('unzip', ['-p', archivePath, `${sourcePackage.name}/LICENSE`]);
+      assert.deepEqual(packagedLicense, license);
       assert.ok(paths.includes(`${sourcePackage.name}/package.json`));
       assert.ok(paths.includes(`${sourcePackage.name}/references/capabilities.json`));
       assert.ok(paths.includes(`${sourcePackage.name}/references/headless.json`));
