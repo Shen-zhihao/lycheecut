@@ -35,6 +35,19 @@
 .overview-audio .overview-fragment {
   background: var(--studio-audio-fill);
 }
+.overview .overview-sequence {
+  align-items: center;
+  padding-inline: var(--space-1);
+  white-space: nowrap;
+  pointer-events: none;
+  font-size: var(--font-small);
+  border-block-start: 2px solid var(--primary);
+  background: var(--accent-soft);
+  color: var(--ink);
+}
+.overview[data-wave='true'] .overview-sequence {
+  bottom: 50%;
+}
 
 .overview-fragment::after {
   content: '';

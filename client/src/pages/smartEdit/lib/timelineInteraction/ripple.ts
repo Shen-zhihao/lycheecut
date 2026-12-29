@@ -7,7 +7,7 @@ import {
   transcriptSource,
   type MultitrackTimeline,
 } from '@/domain/multitrack';
-import { linkedClipGroups, splitClip } from '@/domain/timeline';
+import { linkedClipGroups, splitClip, timelineFrames, timelineLimits } from '@/domain/timeline';
 import type { EditorController } from '@/pages/smartEdit/lib/editorController';
 import { clipProblem } from './drag.ts';
 
@@ -160,6 +160,7 @@ export function planRipple(
     const cut = cutTimelineRanges({ ...timeline, clips: affected }, editing.automation, [{ start, end }]);
     if (cut.adjustments) next.adjustments = cut.adjustments;
     if (cut.graphics) next.graphics = cut.graphics;
+    if (cut.nested) next.nested = cut.nested;
     const byId = new Map(cut.clips.map((item) => [item.id, item]));
     next.clips = clips.flatMap((item) => (moving.has(item.track) ? (byId.get(item.id) ?? []) : item));
     result = {
@@ -186,7 +187,9 @@ export function planRipple(
       else if (retainedVoice || timeline.transcriptSource === nextSource) delete next.transcriptSource;
     }
     const shift = (frame: number) => (frame <= start ? frame : Math.max(start, frame - frames));
-    const total = Math.max(...next.clips.map((item) => item.start + item.duration));
+    if (next.clips.length + (next.nested?.length ?? 0) > timelineLimits.clips)
+      throw Error('剪辑后会超过 1000 个片段，请减少选区。');
+    const total = timelineFrames(next);
     if (timeline.markers)
       next.markers = timeline.markers.map((marker) => ({
         ...marker,

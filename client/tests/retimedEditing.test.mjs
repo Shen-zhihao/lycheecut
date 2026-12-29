@@ -34,6 +34,15 @@ const base = {
   volume_db: 0,
 };
 const selection = { kind: 'clip', id: 'take' };
+test('MCP 和助手不把嵌套序列漏报为普通片段或空工程', () => {
+  const app = project();
+  app.timeline.nested = [{ id: 'preview', sourceId: 'scene', start: 0, in: 4, duration: 40 }];
+  for (const clips of [app.timeline.clips, []]) {
+    app.timeline.clips = clips;
+    assert.throws(() => captureMcpSelection(app, { kind: 'all' }), /子序列/);
+    assert.throws(() => captureTimeline(app, 'capture', 0, { kind: 'all' }), /子序列/);
+  }
+});
 const intent = (kind) => ({ id: crypto.randomUUID(), kind, clipIds: ['take'] });
 const layer = (id, start, duration) => ({ id, name: id, start, duration, effects: { grain: 18 } });
 const automation = normalizeEditing().automation;

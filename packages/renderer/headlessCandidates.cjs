@@ -35,10 +35,10 @@ function requireLinearSource(source, editing, allowMusic = false) {
     if (
       clip.disabled ||
       clip.audioDetached ||
-      clip.detachedFrom ||
+      (clip.detachedFrom && !whole.masterVoice.includes(clip)) ||
       clip.stem ||
       clip.stemPair ||
-      (clip.track === primary && clip.audioMuted) ||
+      (clip.track === primary && clip.audioMuted && !whole.masterVoice.length) ||
       fx?.reverse ||
       fx?.freeze !== undefined ||
       fx?.speedRamp ||

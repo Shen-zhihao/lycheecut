@@ -24,7 +24,7 @@ export default defineConfig({
           const timeline = id.split('/src/pages/smartEdit/')[1];
           if (
             timeline &&
-            (/^components\/(EditorTimeline|GraphicLayers|MotionBinding|MotionAnalysis|CameraPalette|SourceMonitor|DeliveryControls\/data|AudioMixer|AudioSync|VoiceSeparation|LoudnessMatch|AdjustmentLayers|TimelineActions|TimelineContextMenu|TrackHeader|EditPointMenu|BeatCuts|SceneCuts|Voiceover|MediaVisuals|MediaLibrary|MultitrackProperties)\//.test(
+            (/^components\/(EditorTimeline|SequenceLanes|SequencePanel|GraphicLayers|MotionBinding|MotionAnalysis|CameraPalette|SourceMonitor|DeliveryControls\/data|AudioMixer|AudioSync|VoiceSeparation|LoudnessMatch|AdjustmentLayers|TimelineActions|TimelineContextMenu|TrackHeader|EditPointMenu|BeatCuts|SceneCuts|Voiceover|MediaVisuals|MediaLibrary|MultitrackProperties)\//.test(
               timeline
             ) ||
               /^lib\/(bindMotion|transitionPresets|audioLinks|audioWorkbench|voiceSeparation|clipCollections|clipOperations|clipSpeed|precisionTrim|contextTarget|timelineInteraction|timelineRows|localMediaImport|mediaImport)\//.test(

@@ -1,3 +1,4 @@
+//! 桌面原生入口，管理工程、授权素材和本机媒体任务。
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 mod agent_connections;
 mod llm_usage;
@@ -701,6 +702,30 @@ fn runtime_paths(app: &tauri::AppHandle) -> Result<RuntimePaths, String> {
     })
 }
 
+fn validate_render_input(job: &Value) -> Result<(), String> {
+    if job["schema_version"] != 1
+        || job.get("sequenceSources").is_some()
+        || job.get("nested").is_some()
+    {
+        return Err("合成任务格式不支持。".into());
+    }
+    match job["kind"].as_str() {
+        Some("timeline" | "review-timeline") => project::sequences::validate_job(job),
+        // 试剪只重排普通片段，语义核验的原片和候选也都没有独立的子序列授权上下文。
+        Some("pause-trial") if !project::sequences::is_flat(&job["timeline"]) => {
+            Err("嵌套时间线暂不支持停顿试剪。".into())
+        }
+        Some("semantic-review")
+            if ["source", "candidate"]
+                .iter()
+                .any(|key| !project::sequences::is_flat(&job[*key]["timeline"])) =>
+        {
+            Err("嵌套时间线暂不支持语义删减核验。".into())
+        }
+        _ => Ok(()),
+    }
+}
+
 #[tauri::command]
 async fn start_render(
     window: tauri::WebviewWindow,
@@ -710,6 +735,7 @@ async fn start_render(
     preview: bool,
 ) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || {
+        validate_render_input(&job)?;
         // 下载不占用工作区互斥锁。创建任务时仍按当前工作区重新校验所有素材和输出。
         let media = storage::media_lease(&app, true)?;
         if job.pointer("/delivery/profile").is_none() {
@@ -801,11 +827,10 @@ fn start_prepared_render(
         }
     }
     let timeline = job["kind"] == "timeline" || pause_trial || semantic_review || timeline_review;
-    if job["schema_version"] != 1
-        || (!concat
-            && !timeline
-            && !transcribe
-            && !templates::valid_id(job["template_id"].as_str().unwrap_or("")))
+    if !concat
+        && !timeline
+        && !transcribe
+        && !templates::valid_id(job["template_id"].as_str().unwrap_or(""))
     {
         return Err("合成任务格式不支持。".into());
     }
@@ -1322,6 +1347,147 @@ fn reveal_output(path: PathBuf) -> Result<(), String> {
             .map_err(|_| "无法打开文件夹。")?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod render_input_tests {
+    use super::*;
+
+    fn timeline_job() -> Value {
+        json!({"schema_version":1,"kind":"timeline","output":{"path":""},"editing":{},"subtitles":false,
+            "timeline":{"version":1,"fps":30,"width":320,"height":180,"tracks":[{"id":"v1","kind":"video"}],
+                "clips":[{"id":"take","asset":"lib_video","track":"v1","start":0,"in":0,"duration":30,"volume_db":0,"fade_in":0,"fade_out":0}]},
+            "assets":{"lib_video":{"kind":"video","path":"fixture.mp4","asset_id":format!("{}.mp4","a".repeat(64))}}})
+    }
+
+    fn nest(job: &mut Value) {
+        let mut child = job["timeline"].clone();
+        child["markers"] = json!([]);
+        job["timeline"]["clips"] = json!([]);
+        job["timeline"]["nested"] =
+            json!([{"id":"take","sourceId":"sub","start":0,"in":0,"duration":30}]);
+        job["timeline"]["sequenceSources"] =
+            json!({"sub":{"timeline":child,"editing":{"captions":[]},"subtitles":true}});
+    }
+
+    fn review_job() -> Value {
+        let mut job = timeline_job();
+        job.as_object_mut().unwrap().remove("output");
+        job.as_object_mut().unwrap().remove("subtitles");
+        job["kind"] = json!("review-timeline");
+        job["reviewKey"] = json!(uuid::Uuid::new_v4());
+        job["workspaceId"] = json!("fixture");
+        job["coverage"] = json!([{"startFrame":0,"endFrame":30}]);
+        job["editing"] = json!({"automation":{"version":1,"points":[{"at":0,"speed":1,"gain":1}]}});
+        job["assets"]["lib_video"]["duration"] = json!(1.0);
+        job["assets"]["lib_video"]["has_audio"] = json!(true);
+        job
+    }
+
+    #[test]
+    fn entry_rejects_missing_forged_or_misplaced_sources_for_preview_export_and_review() {
+        let mut export = timeline_job();
+        export["output"]["path"] = json!("movie.mp4");
+        export["verifyMovie"] = json!(true);
+        for mut job in [timeline_job(), export, review_job()] {
+            assert!(validate_render_input(&job).is_ok());
+            nest(&mut job);
+            assert!(validate_render_input(&job).is_ok());
+            let mut bad = job.clone();
+            bad["timeline"]["sequenceSources"]["sub"]["timeline"]["clips"][0]["path"] =
+                json!("other.mp4");
+            assert!(validate_render_input(&bad).is_err());
+            let mut bad = job.clone();
+            bad["assets"] = json!({});
+            assert!(validate_render_input(&bad).is_err());
+            job["sequenceSources"] = job["timeline"]
+                .as_object_mut()
+                .unwrap()
+                .remove("sequenceSources")
+                .unwrap();
+            assert!(validate_render_input(&job).is_err());
+            job.as_object_mut().unwrap().remove("sequenceSources");
+            assert!(validate_render_input(&job).is_err());
+        }
+    }
+
+    #[test]
+    fn linear_review_rejects_nested_edits_in_either_version_but_keeps_plain_requests() {
+        let mut job = timeline_job();
+        let mut plain = job["timeline"].clone();
+        plain["nested"] = json!([]);
+        nest(&mut job);
+        let mut trial = json!({"kind":"pause-trial","schema_version":1,"timeline":plain});
+        assert!(validate_render_input(&trial).is_ok());
+        trial["timeline"] = job["timeline"].clone();
+        assert!(validate_render_input(&trial).is_err());
+        let semantic = json!({"kind":"semantic-review","schema_version":1,"source":{"timeline":plain},"candidate":{"timeline":plain}});
+        assert!(validate_render_input(&semantic).is_ok());
+        for version in ["source", "candidate"] {
+            let mut altered = semantic.clone();
+            altered[version]["timeline"] = job["timeline"].clone();
+            assert!(validate_render_input(&altered).is_err());
+            altered[version]["timeline"]["nested"] = json!([]);
+            assert!(validate_render_input(&altered).is_err());
+        }
+    }
+
+    #[test]
+    fn preview_and_review_keep_multicam_master_audio_and_image_only_sources() {
+        for mut job in [timeline_job(), review_job()] {
+            let mut audio = job["timeline"]["clips"][0].clone();
+            audio["id"] = json!("master");
+            audio["asset"] = json!("lib_master");
+            audio["track"] = json!("a1");
+            audio["detachedFrom"] = json!(format!("multicam_master_{}", "b".repeat(32)));
+            job["assets"]["lib_master"] = job["assets"]["lib_video"].clone();
+            job["assets"]["lib_master"]["asset_id"] = json!(format!("{}.mp4", "b".repeat(64)));
+            job["timeline"]["tracks"]
+                .as_array_mut()
+                .unwrap()
+                .push(json!({"id":"a1","kind":"audio"}));
+            job["timeline"]["clips"][0]["audioMuted"] = json!(true);
+            job["timeline"]["clips"].as_array_mut().unwrap().push(audio);
+            job["timeline"]["nested"] = json!([]);
+            assert!(validate_render_input(&job).is_ok());
+            nest(&mut job);
+            assert!(validate_render_input(&job).is_ok());
+        }
+        let mut job = review_job();
+        job["assets"] = json!({"lib_image":{"kind":"image","path":"fixture.png"}});
+        job["timeline"]["clips"] = json!([]);
+        job["timeline"]["graphics"] = json!([{"id":"logo","kind":"image","asset":"lib_image","start":0,"duration":30,"x":50,"y":50,"width":10,"height":10,"opacity":100}]);
+        nest(&mut job);
+        job["timeline"].as_object_mut().unwrap().remove("graphics");
+        assert!(validate_render_input(&job).is_ok());
+        job["assets"]["lib_image"]["kind"] = json!("video");
+        assert!(validate_render_input(&job).is_err());
+    }
+
+    #[test]
+    fn review_and_framing_accept_only_checked_media_metadata() {
+        let mut job = review_job();
+        assert!(project::sequences::validate_job(&job).is_ok());
+        nest(&mut job);
+        assert!(project::sequences::validate_job(&job).is_ok());
+        job["framing"] = json!(true);
+        job["axis"] = json!("x");
+        job["visible"] = json!(0.5);
+        assert!(project::sequences::validate_job(&job).is_ok());
+        for (key, bad) in [
+            ("has_audio", json!("true")),
+            ("duration", json!(0)),
+            ("duration", json!(3601)),
+            ("duration", json!("1")),
+            ("proxyPath", json!("fake.mp4")),
+        ] {
+            let mut changed = job.clone();
+            changed["assets"]["lib_video"][key] = bad;
+            assert!(project::sequences::validate_job(&changed).is_err(), "{key}");
+        }
+        job["kind"] = json!("timeline");
+        assert!(project::sequences::validate_job(&job).is_err());
+    }
 }
 
 #[cfg(test)]

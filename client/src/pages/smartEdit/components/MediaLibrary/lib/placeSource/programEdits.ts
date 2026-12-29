@@ -1,6 +1,6 @@
 // 节目插入随动字幕和标记；覆盖保留节目时钟，只移除被完整覆盖的字幕。
 import { mapCaptionTime, type MultitrackTimeline } from '@/domain/multitrack';
-import { timelineLimits } from '@/domain/timeline';
+import { timelineFrames, timelineLimits } from '@/domain/timeline';
 import type { EditorController } from '@/pages/smartEdit/lib/editorController';
 
 export function editProgram(
@@ -16,7 +16,7 @@ export function editProgram(
   const epsilon = 1e-7;
   const offset = duration / fps;
   const maxFrames = timelineLimits.projectSeconds * fps;
-  const programDuration = Math.max(0, ...timeline.clips.map((clip) => clip.start + clip.duration)) / fps;
+  const programDuration = timelineFrames(timeline) / fps;
   let removedCaptions = 0;
   let movedCaptions = false;
   const transform = (rows: EditorController['editing']['captions']) =>
@@ -64,6 +64,30 @@ export function editProgram(
       );
     if (timeline.inFrame !== undefined) timeline.inFrame = movePoint(timeline.inFrame);
     if (timeline.outFrame !== undefined) timeline.outFrame = movePoint(timeline.outFrame, false, maxFrames);
+    if (timeline.nested) {
+      timeline.nested = timeline.nested.flatMap((instance) => {
+        const end = instance.start + instance.duration;
+        if (end <= start) return [instance];
+        if (end + duration > maxFrames) throw Error('随动子序列将超过时间线上限。');
+        if (instance.start >= start) return [{ ...instance, start: instance.start + duration }];
+        const left = start - instance.start;
+        return [
+          { ...instance, duration: left },
+          {
+            ...instance,
+            id: crypto.randomUUID(),
+            start: start + duration,
+            in: instance.in + left,
+            duration: instance.duration - left,
+          },
+        ];
+      });
+      if (
+        timeline.nested.length > 64 ||
+        timeline.clips.length + timeline.nested.length > timelineLimits.clips
+      )
+        throw Error('插入后嵌套或片段数量超出上限。');
+    }
     if (timeline.graphics)
       timeline.graphics = timeline.graphics.map((layer) => {
         if (layer.start + layer.duration <= start) return layer;

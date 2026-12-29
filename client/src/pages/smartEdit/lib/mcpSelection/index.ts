@@ -14,6 +14,7 @@ type Asset = {
 export function captureMcpSelection(app: Source, scope: EditScope) {
   const timeline = app.timeline;
   if (!timeline) throw Error('请先打开多轨工程。');
+  if (timeline.nested?.length) throw Error('当前共享协议无法完整表示嵌套时间线，请进入子序列后共享。');
   if (timeline.fps !== 30) throw Error('当前共享协议使用 30 fps，请选择 30 fps 时间线。');
   if (!timeline.clips.length) {
     if (scope.kind !== 'all') throw Error('空时间线只能共享整个工程。');

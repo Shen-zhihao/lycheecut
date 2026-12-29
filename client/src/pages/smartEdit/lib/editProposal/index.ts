@@ -100,6 +100,7 @@ export function captureTimeline(
   skill?: TimelineSkillRequest
 ) {
   const { timeline, editing, assets } = app;
+  if (timeline?.nested?.length) throw Error('请进入子序列后使用 AI 剪辑，避免遗漏嵌套画面。');
   if (!timeline?.clips.length) throw Error('请先把素材加入时间线。');
   const input = timelineContextMedia(timeline, assets);
   if (typeof input === 'string') throw Error(input);

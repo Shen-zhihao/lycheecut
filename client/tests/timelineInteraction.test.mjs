@@ -159,6 +159,23 @@ test('拖入叠化左边缘时保留末帧和素材对齐，不能超过素材�
   assert.deepEqual([closed.start, closed.in, closed.duration, closed.fade_in], [60, 20, 60, 0]);
 });
 
+test('主轨波纹删除会剪掉嵌套序列的对应源帧，保留两侧取材与层级', () => {
+  const timeline = project();
+  timeline.nested = [
+    { id: 'scene', sourceId: 'concert', start: 30, in: 10, duration: 150, volumeDb: -6 },
+    { id: 'over', sourceId: 'news', start: 78, in: 6, duration: 24 },
+  ];
+  const plan = planRipple(timeline, normalizeEditing(), assets, 'middle', 'delete');
+  assert.deepEqual(
+    plan.timeline.nested.map((item) => [item.sourceId, item.start, item.in, item.duration, item.volumeDb]),
+    [
+      ['concert', 30, 10, 30, -6],
+      ['concert', 60, 100, 60, -6],
+    ]
+  );
+  assert.equal(new Set(plan.timeline.nested.map((item) => item.id)).size, 2);
+  assert.equal(timeline.nested[0].duration, 150);
+});
 test('主轨波纹删除联动空闲轨、字幕、区间、标记和全局曲线，跨剪点音乐保持不动', () => {
   const timeline = project();
   timeline.markers = [{ id: 'mark', frame: 134, label: '检查', color: '#113355' }];

@@ -1,5 +1,5 @@
 //! 仅准备桌面多轨后台导出的任务副本，保存位置由队列选择后填写。
-use crate::{check_output_name, clean_path, delivery_profile, media_sha256, storage, templates};
+use crate::{check_output_name, clean_path, delivery_profile, media_sha256, storage};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::{
@@ -24,22 +24,6 @@ pub(super) struct Prepared {
 const INVALID: &str = "请使用当前多轨工程重新创建后台导出任务。";
 const TOO_LARGE: &str = "导出任务内容过大，请缩小工程或分批导出。";
 const CHANGED: &str = "素材内容已变化，请重新关联并确认工程后再导出。";
-
-// 只检查文件引用字段。字幕正文和轨道名称可以包含斜杠等普通文本。
-fn has_file_reference(value: &Value) -> bool {
-    match value {
-        Value::Array(items) => items.iter().any(has_file_reference),
-        Value::Object(fields) => fields.iter().any(|(key, value)| {
-            key.to_ascii_lowercase().ends_with("path")
-                || matches!(
-                    key.as_str(),
-                    "file" | "url" | "work" | "output" | "assets" | "asset_id" | "__proto__"
-                )
-                || has_file_reference(value)
-        }),
-        _ => false,
-    }
-}
 
 fn valid_follow(delivery: &Value, follow: &Value) -> bool {
     let (Some(start), Some(end), Some(points)) = (
@@ -80,22 +64,6 @@ fn valid_follow(delivery: &Value, follow: &Value) -> bool {
 
 fn validate_job(job: &Value) -> Result<(), String> {
     let fields = job.as_object().ok_or(INVALID)?;
-    let timeline = &job["timeline"];
-    let assets = job["assets"].as_object().ok_or(INVALID)?;
-    let clips = timeline["clips"].as_array().ok_or(INVALID)?;
-    let fps = timeline["fps"]
-        .as_u64()
-        .filter(|fps| matches!(fps, 24 | 25 | 30 | 50 | 60))
-        .ok_or(INVALID)?;
-    if let Some(layers) = timeline.get("graphics") {
-        crate::project::graphics::validate(layers, fps, |slot| {
-            assets.get(slot).is_some_and(|a| a["kind"] == "image")
-        })?;
-    }
-    let graphics = timeline["graphics"]
-        .as_array()
-        .map(Vec::as_slice)
-        .unwrap_or_default();
     if job["kind"] != "timeline"
         || job["schema_version"] != 1
         || job["output"] != json!({"path":""})
@@ -112,20 +80,6 @@ fn validate_job(job: &Value) -> Result<(), String> {
                     | "delivery"
             )
         })
-        || job
-            .get("subtitles")
-            .is_some_and(|value| !value.is_boolean())
-        || job
-            .get("editing")
-            .is_some_and(|value| !value.is_object() || has_file_reference(value))
-        || timeline["version"] != 1
-        || !timeline["tracks"]
-            .as_array()
-            .is_some_and(|tracks| (1..=24).contains(&tracks.len()))
-        || clips.len() > 1000
-        || (clips.is_empty() && graphics.is_empty())
-        || assets.len() > 1024
-        || has_file_reference(timeline)
     {
         return Err(INVALID.into());
     }
@@ -144,42 +98,7 @@ fn validate_job(job: &Value) -> Result<(), String> {
             return Err(INVALID.into());
         }
     }
-    for clip in clips {
-        crate::project::visual_effects::validate(
-            &clip["effects"],
-            clip["duration"].as_u64().ok_or(INVALID)?,
-        )?;
-    }
-    let mut used = HashSet::new();
-    for clip in clips
-        .iter()
-        .chain(graphics.iter().filter(|item| item["kind"] == "image"))
-    {
-        let slot = clip["asset"].as_str().ok_or(INVALID)?;
-        if !assets.contains_key(slot) {
-            return Err(INVALID.into());
-        }
-        used.insert(slot);
-    }
-    if used.len() != assets.len() {
-        return Err(INVALID.into());
-    }
-    for (slot, asset) in assets {
-        if !templates::valid_slot(slot)
-            || !matches!(asset["kind"].as_str(), Some("video" | "image" | "audio"))
-            || asset
-                .as_object()
-                .ok_or(INVALID)?
-                .iter()
-                .any(|(key, value)| {
-                    !matches!(key.as_str(), "kind" | "asset_id" | "path" | "sha256")
-                        || !value.is_string()
-                })
-        {
-            return Err(INVALID.into());
-        }
-    }
-    Ok(())
+    crate::project::sequences::validate_job(job)
 }
 
 fn approved_source(raw: &str, approved: &HashSet<PathBuf>) -> Result<PathBuf, String> {
@@ -488,6 +407,193 @@ mod tests {
                   "clips":[{"id":"c1","track":"video","asset":"main","start":0,"in":0,"duration":30,"fade_in":0,"fade_out":0,"volume_db":0}]},
                 "editing":{"captions":[{"text":"12:30 / 片尾"}]},"subtitles":false,"assets":{"main":asset}
             }),
+        }
+    }
+
+    fn nested_input(asset: Value) -> Input {
+        let mut task = input(asset);
+        let root = &mut task.job["timeline"];
+        let mut shot = root.clone();
+        shot["inFrame"] = json!(2);
+        shot["markers"] = json!([]);
+        shot["originals"] = json!([]);
+        root["clips"] = json!([]);
+        root["nested"] = json!([{"id":"one","sourceId":"inner","start":0,"in":0,"duration":30}]);
+        let mut inner = root.clone();
+        inner["nested"][0]["sourceId"] = json!("shot");
+        inner["nested"][0]["disabled"] = json!(true);
+        root["sequenceSources"] = json!({
+            "inner":{"timeline":inner,"editing":{},"subtitles":false},
+            "shot":{"timeline":shot,"editing":{"captions":[]},"subtitles":true}
+        });
+        task
+    }
+
+    #[test]
+    fn nested_batch_freezes_transitive_slots_with_the_original_authorization() {
+        let dir = Temp::new();
+        let file = dir.0.join("shot.mp4");
+        fs::write(&file, b"abc").unwrap();
+        let path = file.canonicalize().unwrap();
+        let task = || nested_input(json!({"kind":"video","path":clean_path(&path)}));
+        let run = |approved| prepare(vec![task()], &config(&dir), &HashSet::new(), &approved);
+        assert!(run(HashSet::new()).is_err());
+        let jobs = run(HashSet::from([path.clone()])).unwrap();
+        assert_eq!(
+            jobs[0].job["assets"]["main"]["sha256"],
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
+        assert_eq!(
+            jobs[0].job["timeline"]["sequenceSources"]["shot"]["timeline"]["inFrame"],
+            2
+        );
+    }
+
+    #[test]
+    fn nested_queue_rejects_unreachable_or_unsafe_sources_and_missing_dependencies() {
+        let mut job = nested_input(json!({"kind":"video","path":"shot.mp4"})).job;
+        let shot = &mut job["timeline"]["sequenceSources"]["shot"]["timeline"];
+        shot["graphics"] = json!([{"id":"logo","kind":"image","asset":"lib_logo","start":0,"duration":30,
+            "x":50,"y":50,"width":10,"height":10,"opacity":100,"motionPath":[{"frame":0,"x":0,"y":0}]}]);
+        job["assets"]["lib_logo"] = json!({"kind":"image","path":"logo.png"});
+        assert!(validate_job(&job).is_ok());
+        for (pointer, key, value) in [
+            ("/timeline/sequenceSources/shot", "assets", json!({})),
+            ("/timeline/sequenceSources/shot", "extra", json!(true)),
+            (
+                "/timeline/sequenceSources/shot/timeline",
+                "sequenceSources",
+                json!({}),
+            ),
+            ("/timeline/sequenceSources/shot/timeline", "fps", json!(24)),
+            (
+                "/timeline/sequenceSources/shot/timeline/clips/0",
+                "path",
+                json!("/fake"),
+            ),
+            (
+                "/timeline/sequenceSources/shot/timeline/clips/0",
+                "asset",
+                json!("absent"),
+            ),
+            (
+                "/timeline/sequenceSources/shot/editing",
+                "other",
+                json!({"proxyPath":"fake"}),
+            ),
+            (
+                "/timeline/sequenceSources/inner/timeline/nested/0",
+                "sourceId",
+                json!("inner"),
+            ),
+            (
+                "/timeline/sequenceSources/inner/timeline/nested/0",
+                "duration",
+                json!(31),
+            ),
+            (
+                "/timeline/sequenceSources",
+                "extra",
+                job["timeline"]["sequenceSources"]["shot"].clone(),
+            ),
+            ("/assets/lib_logo", "kind", json!("audio")),
+            ("/assets", "unused", json!({"kind":"video","path":"a.mp4"})),
+        ] {
+            let mut bad = job.clone();
+            bad.pointer_mut(pointer).unwrap()[key] = value;
+            assert!(validate_job(&bad).is_err(), "{pointer} {key}");
+        }
+        job["assets"].as_object_mut().unwrap().remove("main");
+        assert!(validate_job(&job).is_err());
+    }
+
+    #[test]
+    fn nested_queue_checks_layers_and_clip_budget_in_each_composition() {
+        let mut job = nested_input(json!({"kind":"video","path":"shot.mp4"})).job;
+        let tracks = (0..23)
+            .map(|i| json!({"id":format!("v{i}"),"kind":"video"}))
+            .collect::<Vec<_>>();
+        let inner = &mut job["timeline"]["sequenceSources"]["inner"]["timeline"];
+        inner["tracks"] = json!(tracks);
+        inner["nested"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"id":"two","sourceId":"shot","start":30,"in":0,"duration":1}));
+        assert!(validate_job(&job).is_ok());
+        job["timeline"]["sequenceSources"]["inner"]["timeline"]["nested"][1]["start"] = json!(29);
+        assert!(validate_job(&job).is_err());
+        job["timeline"]["sequenceSources"]["inner"]["timeline"]["nested"][1]["start"] = json!(30);
+        let clip = job["timeline"]["sequenceSources"]["shot"]["timeline"]["clips"][0].clone();
+        job["timeline"]["clips"] = json!((0..1000)
+            .map(|i| {
+                let mut item = clip.clone();
+                item["id"] = json!(format!("c{i}"));
+                item["start"] = json!(i * 30);
+                item
+            })
+            .collect::<Vec<_>>());
+        assert!(validate_job(&job).is_err());
+        job["timeline"]["clips"].as_array_mut().unwrap().pop();
+        assert!(validate_job(&job).is_ok());
+    }
+
+    #[test]
+    fn nested_queue_rejects_chain_of_overlapping_layers_and_hidden_task_fields() {
+        let mut job = nested_input(json!({"kind":"video","path":"shot.mp4"})).job;
+        let root = &mut job["timeline"];
+        root["tracks"] = json!((0..22)
+            .map(|i| json!({"id":format!("v{i}"),"kind":"video"}))
+            .collect::<Vec<_>>());
+        root["nested"]=json!((0..3).map(|i|json!({"id":format!("n{i}"),"sourceId":"inner","start":i*29,"in":0,"duration":30})).collect::<Vec<_>>());
+        assert!(validate_job(&job).is_err());
+        job["timeline"]["nested"][2]["start"] = json!(59);
+        assert!(validate_job(&job).is_ok());
+        for key in [
+            "fileName",
+            "command",
+            "env",
+            "args",
+            "resume_from",
+            "asset_id",
+            "mediaURL",
+            "workDir",
+        ] {
+            let mut bad = job.clone();
+            bad["timeline"]["sequenceSources"]["shot"]["timeline"]["clips"][0]["effects"][key] =
+                json!("elsewhere");
+            assert!(validate_job(&bad).is_err(), "{key}");
+        }
+    }
+
+    #[test]
+    fn nested_queue_rejects_reserved_slots_and_malformed_clip_or_caption_fields() {
+        let job = nested_input(json!({"kind":"video","path":"shot.mp4"})).job;
+        let mut bad = job.clone();
+        bad["timeline"]["sequenceSources"]["shot"]["timeline"]["clips"][0]["asset"] =
+            json!("constructor");
+        bad["assets"] = json!({"constructor":job["assets"]["main"]});
+        assert!(validate_job(&bad).is_err());
+        for (key, value) in [
+            ("in", json!(108001)),
+            ("volume_db", json!(13)),
+            ("fade_in", json!(31)),
+            ("sourceDuration", json!(0)),
+            ("disabled", json!(0)),
+            ("effects", json!("/elsewhere")),
+        ] {
+            let mut bad = job.clone();
+            bad["timeline"]["sequenceSources"]["shot"]["timeline"]["clips"][0][key] = value;
+            assert!(validate_job(&bad).is_err(), "{key}");
+        }
+        for (key, value) in [
+            ("caption_style", json!("file")),
+            ("captions", json!(false)),
+            ("caption_tracks", json!({})),
+            ("caption_primary_enabled", json!(1)),
+        ] {
+            let mut bad = job.clone();
+            bad["timeline"]["sequenceSources"]["shot"]["editing"][key] = value;
+            assert!(validate_job(&bad).is_err(), "{key}");
         }
     }
 

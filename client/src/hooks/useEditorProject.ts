@@ -1,5 +1,5 @@
 // 管理当前账号的剪辑工程，保存与打开均携带本次工作区标识。
-import { readTimeline, readTimelineBook, type TimelineBook } from '@/domain/timelineBook';
+import { readTimeline, readTimelineBook, resolveSequences, type TimelineBook } from '@/domain/timelineBook';
 import { readMediaCatalog, type MediaCatalog } from '@/domain/mediaCatalog';
 import { isProjectAsset, readRelinkReport } from '@/components/EditorProjectBar/lib/relinkAssets';
 import { bindTimelineAssets, timelineLimits } from '@/domain/timeline';
@@ -102,7 +102,10 @@ function draftOf(snapshot: EditorSnapshot, name: string) {
     template_states: snapshot.templateDrafts ?? {},
     timeline: snapshot.timeline ?? null,
     timeline_book:
-      snapshot.timelineBook && snapshot.timelineBook.tabs.length > 1 ? snapshot.timelineBook : undefined,
+      snapshot.timelineBook &&
+      (snapshot.timelineBook.tabs.length > 1 || snapshot.timelineBook.tabs[0]?.name !== '主剪辑')
+        ? snapshot.timelineBook
+        : undefined,
     timeline_active: snapshot.timelineActive ?? Boolean(snapshot.timeline),
     template_id: snapshot.template?.id || 'pip-lineart',
     template_hash: snapshot.template?.hash || '',
@@ -393,6 +396,19 @@ export function useEditorProject(
       const { timeline, assets } = bindTimelineAssets(tab.draft.timeline, next.assets);
       tab.draft.timeline = { ...timeline, originals: readOriginals(tab.draft.timeline.originals) };
       next.assets = assets;
+    }
+    if (next.timeline && next.timelineBook) {
+      const active = {
+        timeline: next.timeline,
+        editing: next.timelineActive
+          ? normalizeEditing(next.editing)
+          : normalizeEditing(next.timeline.inactiveMode?.editing ?? next.editing),
+        subtitles: next.subtitles,
+      };
+      for (const tab of next.timelineBook.tabs) {
+        if ((tab.draft ?? active).timeline.nested?.length)
+          resolveSequences(next.timelineBook, active, tab.id);
+      }
     }
     const restored = restoredSpeech(result.speech, result.assets);
     // 所有可能拒绝存档的解析均先于切换和外部请求的最终确认。

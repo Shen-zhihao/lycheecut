@@ -1,3 +1,4 @@
+//! 无界面工程只向 MCP v1 提供可完整读取和编辑的当前时间线。
 use super::*;
 use serde_json::{json, Value};
 use std::collections::HashSet;
@@ -15,6 +16,7 @@ pub(crate) struct Document {
 
 impl Document {
     pub(crate) fn set_canvas(&mut self, width: u64, height: u64) -> Result<(), &'static str> {
+        self.timeline()?;
         let timeline = self.project.draft.timeline.as_mut().ok_or(INVALID)?;
         timeline["width"] = json!(width);
         timeline["height"] = json!(height);
@@ -111,6 +113,7 @@ impl Document {
     }
 
     pub fn candidate(&self, proposal: &Value) -> Result<Self, &'static str> {
+        self.timeline()?;
         let mut next = self.clone();
         let editing = proposal["editing"].as_object().ok_or("preview_failed")?;
         if !editing["captions"].is_array() {
@@ -303,6 +306,10 @@ impl Document {
 
     pub fn timeline(&self) -> Result<&Value, &'static str> {
         let timeline = self.project.draft.timeline.as_ref().ok_or("not_ready")?;
+        // MCP v1 没有跨标签的画面、字幕和素材授权，不能把父级投影为仅含普通片段的工程。
+        if !sequences::is_flat(timeline) {
+            return Err("not_ready");
+        }
         let tracks = timeline["tracks"].as_array().ok_or("not_ready")?;
         let clips = timeline["clips"].as_array().ok_or("not_ready")?;
         if timeline["fps"] != 30
@@ -360,6 +367,7 @@ impl Document {
 
     // 素材库导入只保留工程内的 lib_ 槽位，不向任何轨道插入片段。
     pub fn import_library(&mut self, file: ProjectAsset) -> Result<(), &'static str> {
+        self.timeline()?;
         self.relink(&file);
         let assets = &mut self.project.draft.assets;
         if !assets
@@ -383,7 +391,7 @@ impl Document {
         validate(&self.project.draft).map_err(|_| INVALID)
     }
 
-    fn relink(&mut self, file: &ProjectAsset) -> bool {
+    fn relink(&mut self, file: &ProjectAsset) {
         if self.missing.remove(&file.asset_id) {
             self.project
                 .unlinked_media
@@ -397,16 +405,15 @@ impl Document {
             {
                 *existing = file.clone();
             }
-            return true;
         }
-        false
     }
 
     pub fn append(&mut self, file: ProjectAsset) -> Result<(), &'static str> {
-        if self.relink(&file) {
+        let timeline = self.timeline()?;
+        if self.missing(&file.asset_id) {
+            self.relink(&file);
             return Ok(());
         }
-        let timeline = self.timeline()?;
         let kind = if file.kind == "audio" {
             "audio"
         } else {
@@ -476,5 +483,165 @@ impl Document {
             "id":Uuid::new_v4(),"asset":slot,"track":track,"start":start,"in":0,"duration":duration,"volume_db":0,"fade_in":0,"fade_out":0
         }));
         validate(&self.project.draft).map_err(|_| INVALID)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn asset() -> ProjectAsset {
+        ProjectAsset {
+            asset_id: format!("{}.mp4", "a".repeat(64)),
+            kind: "video".into(),
+            name: "片段".into(),
+            duration: Some(1.0),
+            has_audio: Some(true),
+        }
+    }
+
+    fn linked(active_parent: bool) -> Document {
+        let mut doc = Document::blank("owner", "嵌套测试").unwrap();
+        doc.append(asset()).unwrap();
+        let mut parent = doc.timeline().unwrap().clone();
+        parent["clips"] = json!([]);
+        parent["nested"] = json!([{"id":"one","sourceId":"child","start":0,"in":10,"duration":20}]);
+        let draft = &mut doc.project.draft;
+        let (active, inactive, other) = if active_parent {
+            ("parent", "child", draft.timeline.replace(parent).unwrap())
+        } else {
+            ("child", "parent", parent)
+        };
+        draft.editing = Some(json!({"captions":[]}));
+        draft.timeline_book = Some(json!({"activeId":active,"tabs":[
+            {"id":active,"name":"当前","purpose":"编辑"},
+            {"id":inactive,"name":"另一条","purpose":"嵌套","draft":{"timeline":other,"editing":{"captions":[]},"subtitles":false}}
+        ]}));
+        validate(draft).unwrap();
+        doc
+    }
+
+    #[test]
+    fn parent_is_never_exposed_as_empty_or_partial_av() {
+        let mut doc = linked(true);
+        assert_eq!(doc.timeline().unwrap_err(), "not_ready");
+        let draft = &mut doc.project.draft;
+        let child = &draft.timeline_book.as_ref().unwrap()["tabs"][1]["draft"];
+        draft.timeline.as_mut().unwrap()["clips"] = child["timeline"]["clips"].clone();
+        draft.timeline.as_mut().unwrap()["nested"][0]["disabled"] = json!(true);
+        validate(draft).unwrap();
+        assert_eq!(doc.timeline().unwrap_err(), "not_ready");
+        assert!(!doc.blank_for_montage());
+    }
+
+    #[test]
+    fn parent_cannot_be_replaced_relinked_or_written_by_av_only_operations() {
+        let mut doc = linked(true);
+        let child = doc.project.draft.timeline_book.as_ref().unwrap()["tabs"][1]["draft"].clone();
+        assert!(doc.candidate(&child).is_err());
+        doc.missing.insert(asset().asset_id.clone());
+        let before = serde_json::to_value(&doc.project.draft).unwrap();
+        assert!(doc.append(asset()).is_err());
+        assert!(doc.import_library(asset()).is_err());
+        assert!(doc.set_canvas(720, 480).is_err());
+        assert!(doc.missing(&asset().asset_id));
+        assert_eq!(serde_json::to_value(&doc.project.draft).unwrap(), before);
+    }
+
+    #[test]
+    fn referenced_child_allows_av_edits_but_rejects_dangling_parent_ranges() {
+        let doc = linked(false);
+        let mut proposal =
+            json!({"timeline":doc.timeline().unwrap(),"editing":{"captions":[]},"subtitles":false});
+        proposal["timeline"]["clips"][0]["volume_db"] = json!(-2);
+        let next = doc.candidate(&proposal).unwrap();
+        assert_eq!(next.timeline().unwrap()["clips"][0]["volume_db"], -2);
+        assert_eq!(
+            next.project.draft.timeline_book,
+            doc.project.draft.timeline_book
+        );
+        proposal["timeline"]["clips"][0]["duration"] = json!(29);
+        assert!(doc.candidate(&proposal).is_err());
+        proposal["timeline"]["clips"][0]["duration"] = json!(30);
+        proposal["editing"]["automation"] =
+            json!({"version":1,"points":[{"at":0,"speed":1,"gain":1},{"at":1,"speed":2,"gain":1}]});
+        assert!(doc.candidate(&proposal).is_err());
+        proposal["editing"]["automation"]["points"][1]["speed"] = json!(0.5);
+        assert!(doc.candidate(&proposal).is_ok());
+    }
+
+    #[test]
+    fn disabled_parent_uses_the_last_rendered_frame_of_the_active_child() {
+        let mut doc = linked(false);
+        let mut proposal =
+            json!({"timeline":doc.timeline().unwrap(),"editing":{"captions":[]},"subtitles":false});
+        for (speed, frames) in [(2.0, 21), (0.5, 42)] {
+            proposal["editing"]["automation"] = json!({"version":1,"points":[{"at":1,"speed":speed,"gain":1},{"at":0,"speed":1,"gain":1}]});
+            let parent = &mut doc.project.draft.timeline_book.as_mut().unwrap()["tabs"][1]["draft"]
+                ["timeline"];
+            parent["nested"][0] = json!({"id":"one","sourceId":"child","disabled":true,"start":0,"in":frames-1,"duration":1});
+            assert!(doc.candidate(&proposal).is_ok());
+            doc.project.draft.timeline_book.as_mut().unwrap()["tabs"][1]["draft"]["timeline"]
+                ["nested"][0]["in"] = json!(frames);
+            assert!(doc.candidate(&proposal).is_err());
+        }
+    }
+
+    #[test]
+    fn headless_open_and_save_preserve_parent_context_and_revision() {
+        struct Workspace(PathBuf);
+        impl Drop for Workspace {
+            fn drop(&mut self) {
+                fs::remove_dir_all(&self.0).unwrap();
+            }
+        }
+        let root = std::env::temp_dir()
+            .canonicalize()
+            .unwrap()
+            .join(Uuid::new_v4().to_string());
+        fs::create_dir(&root).unwrap();
+        let workspace = Workspace(root);
+        let config = storage::StorageConfig::local_workspace(&workspace.0, true).unwrap();
+        let mut parent = linked(true);
+        let saved = persist(&config, &parent.project).unwrap();
+        parent.revision = saved.revision;
+        assert!(matches!(
+            Document::load(&config, "owner", parent.id(), &parent.revision),
+            Err("not_ready")
+        ));
+        assert_eq!(parent.source(&config).unwrap_err(), "not_ready");
+        assert_eq!(
+            parent
+                .save(&config, "owner", || panic!("父级不能进入写入阶段"))
+                .unwrap_err(),
+            "not_ready"
+        );
+        parent.require_current(&config, "owner").unwrap();
+
+        let mut child = linked(false);
+        let book = child.project.draft.timeline_book.clone();
+        child.save(&config, "owner", || Ok(())).unwrap();
+        let mut reopened = Document::load(&config, "owner", child.id(), &child.revision).unwrap();
+        let mut candidate = reopened.timeline().unwrap().clone();
+        candidate["clips"][0]["audioMuted"] = json!(true);
+        reopened = reopened
+            .candidate(&json!({"timeline":candidate,"editing":{"captions":[]},"subtitles":false}))
+            .unwrap();
+        reopened.save(&config, "owner", || Ok(())).unwrap();
+        let revision = reopened.revision.clone();
+        let path = locate(&config, child.id()).unwrap();
+        let original = fs::read(&path).unwrap();
+        reopened.project.draft.timeline.as_mut().unwrap()["clips"][0]["duration"] = json!(29);
+        assert!(reopened
+            .save(&config, "owner", || panic!("越界候选不能写入磁盘"))
+            .is_err());
+        assert_eq!(reopened.revision, revision);
+        assert_eq!(fs::read(&path).unwrap(), original);
+        let confirmed = Document::load(&config, "owner", child.id(), &revision).unwrap();
+        assert_eq!(confirmed.project.draft.timeline_book, book);
+        assert_eq!(
+            confirmed.timeline().unwrap()["clips"][0]["audioMuted"],
+            true
+        );
     }
 }

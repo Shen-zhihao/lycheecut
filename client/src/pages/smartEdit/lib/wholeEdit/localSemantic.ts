@@ -22,7 +22,7 @@ export async function localSemanticProposal(
   if (!timeline?.clips.length) throw Error('请先在主轨添加有原声的视频。');
   if (app.captionProblem || subtitleReview(timeline, assets, editing.captions))
     throw Error('主轨与字幕时码不匹配，请先在文稿中核对。');
-  const { music, frames } = wholeSource(timeline, editing, assets);
+  const { music, masterVoice, frames } = wholeSource(timeline, editing, assets);
   if (music.length) throw Error('本地语义试剪暂不支持独立配乐，请使用纯主轨副本。');
   if (frames !== Math.round(app.sourceDuration * timeline.fps))
     throw Error('当前工程与复核时码不匹配，请重新检查主轨。');
@@ -32,7 +32,8 @@ export async function localSemanticProposal(
   for (const clip of timeline.clips) {
     const problem = automaticCutProblem(timeline, clip);
     if (problem) throw Error(problem);
-    if (clip.stem || clip.stemPair || clip.detachedFrom) throw Error('本地语义试剪需要未分离的原声视频。');
+    if (clip.stem || clip.stemPair || (clip.detachedFrom && !masterVoice.includes(clip)))
+      throw Error('本地语义试剪需要原声视频或连续的多机位主声。');
   }
 
   // 临时识别不更新工程实录缓存，也不替换已有字幕或原稿。

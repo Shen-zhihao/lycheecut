@@ -2,17 +2,21 @@
 import type { MultitrackTimeline } from '@/domain/multitrack';
 import {
   isTimelineFps,
+  timelineFrames,
   timelineLimits,
+  type SequenceInstance,
   validateGraphics,
   validateColorGrade,
   validateRegionMask,
   validateSpeedRamp,
 } from '../../../../packages/editor-core/src/timeline.ts';
+import { createTimeMap } from '../../../../packages/renderer/runtime/automation.js';
 import { normalizeEditing, type Editing } from '../../../../packages/renderer/runtime/editing.js';
 import { validMixChannel, validStem } from '../../../../packages/renderer/runtime/mixerBounds.js';
-import { validClipOverlaps } from '../../../../packages/renderer/runtime/timelineBounds.js';
+import { sequenceLayers, validClipOverlaps } from '../../../../packages/renderer/runtime/timelineBounds.js';
 
 export type TimelineContent = { timeline: MultitrackTimeline; editing: Editing; subtitles: boolean };
+export type RenderTimeline = MultitrackTimeline & { sequenceSources?: Record<string, TimelineContent> };
 export type TimelineBook = {
   activeId: string;
   tabs: { id: string; name: string; purpose: string; draft?: TimelineContent }[];
@@ -37,6 +41,130 @@ const ranges = new Map<string, readonly [number, number]>([
 ]);
 function bounded(value: unknown, low: number, high: number): value is number {
   return typeof value === 'number' && Number.isFinite(value) && value >= low && value <= high;
+}
+
+const sequenceFields = new Set([
+  'id',
+  'sourceId',
+  'start',
+  'in',
+  'duration',
+  'muted',
+  'disabled',
+  'volumeDb',
+]);
+function sequenceId(value: unknown): value is string {
+  return (
+    typeof value === 'string' &&
+    /^[a-zA-Z0-9_-]{1,64}$/.test(value) &&
+    !['__proto__', 'constructor', 'prototype'].includes(value)
+  );
+}
+
+function validReferences(raw: unknown, fps: number): raw is SequenceInstance[] {
+  if (!Array.isArray(raw) || raw.length > 64) return false;
+  const maximum = timelineLimits.projectSeconds * fps;
+  const ids = new Set<string>();
+  for (const item of raw) {
+    if (
+      !record(item) ||
+      Object.keys(item).some((key) => !sequenceFields.has(key)) ||
+      !sequenceId(item.id) ||
+      !sequenceId(item.sourceId) ||
+      ids.has(item.id) ||
+      !bounded(item.duration, 1, maximum) ||
+      !Number.isSafeInteger(item.duration) ||
+      !bounded(item.start, 0, maximum - item.duration) ||
+      !Number.isSafeInteger(item.start) ||
+      !bounded(item.in, 0, maximum - item.duration) ||
+      !Number.isSafeInteger(item.in) ||
+      (item.volumeDb !== undefined && !bounded(item.volumeDb, -60, 12)) ||
+      [item.muted, item.disabled].some((flag) => flag !== undefined && typeof flag !== 'boolean')
+    )
+      return false;
+    ids.add(item.id);
+  }
+  return true;
+}
+
+function renderedFrames(content: TimelineContent) {
+  const { fps } = content.timeline;
+  const frames = timelineFrames(content.timeline);
+  if (!frames) return 0;
+  const speed = content.editing.automation;
+  if (!speed?.points.some((point) => point.speed !== 1)) return frames;
+  return Math.max(1, Math.round(createTimeMap(speed, frames / fps, fps).duration * fps));
+}
+
+// 子序列引用只有编号。每次预览、导出或批量提交时解析本轮草稿，避免旧版本混入。
+export function resolveSequences(
+  book: TimelineBook,
+  active: TimelineContent,
+  rootId = book.activeId,
+  rootContent?: TimelineContent
+) {
+  const tabs = new Map(book.tabs.map((tab) => [tab.id, tab]));
+  const slots = new Set<string>();
+  const sources: Record<string, TimelineContent> = Object.create(null);
+  const visiting = new Set<string>();
+  const lengths = new Map<string, number>();
+  const depths = new Map<string, number>();
+  function visit(id: string, depth: number): number {
+    if (visiting.has(id)) throw Error('不能循环引用时间线。');
+    if (depth > 4) throw Error('嵌套序列最多 4 层。');
+    const visited = depths.get(id);
+    if (visited !== undefined && visited >= depth) return lengths.get(id)!;
+    const tab = tabs.get(id);
+    const source = id === rootId && rootContent ? rootContent : id === book.activeId ? active : tab?.draft;
+    if (!source || !tab) throw Error('引用的子序列已丢失，请检查时间线。');
+    const { timeline } = source;
+    if (timeline.nested !== undefined && !validReferences(timeline.nested, timeline.fps))
+      throw Error('嵌套序列参数无效，请检查起点、时长或音量。');
+    if (timeline.clips.length + (timeline.nested?.length ?? 0) > timelineLimits.clips)
+      throw Error('时间线和嵌套片段合计超过 1000 段。');
+    if (timeline.nested?.length) sequenceLayers(timeline.nested, timeline.tracks.length);
+    visiting.add(id);
+    for (const instance of timeline.nested ?? []) {
+      const available = visit(instance.sourceId, depth + 1);
+      const child = sources[instance.sourceId];
+      if (child.timeline.fps !== timeline.fps) throw Error('子序列与父时间线的帧率不同。');
+      if (instance.in + instance.duration > available)
+        throw Error(
+          '「' + tabs.get(instance.sourceId)?.name + '」的取用范围超出子序列片尾，请在嵌套序列中修剪。'
+        );
+    }
+    visiting.delete(id);
+    for (const clip of timeline.clips) slots.add(clip.asset);
+    for (const layer of timeline.graphics ?? []) if (layer.kind === 'image') slots.add(layer.asset);
+    if (id !== rootId) sources[id] = { timeline, editing: source.editing, subtitles: source.subtitles };
+    const frames = renderedFrames(source);
+    lengths.set(id, frames);
+    depths.set(id, depth);
+    return frames;
+  }
+  visit(rootId, 0);
+  return { sources, slots };
+}
+
+export function sequenceChoices(book: TimelineBook, active: TimelineContent) {
+  return book.tabs
+    .filter((tab) => tab.id !== book.activeId)
+    .map((tab) => {
+      const { id, name, draft } = tab;
+      let frames = 0;
+      let problem: string | undefined;
+      try {
+        if (!draft || !sequenceId(id)) throw Error('无法读取此时间线。');
+        const source = resolveSequences(book, active, id);
+        if (Object.hasOwn(source.sources, book.activeId)) throw Error('不能循环引用时间线。');
+        if (draft.timeline.fps !== active.timeline.fps) throw Error('时间线帧率不同。');
+        frames = renderedFrames(draft);
+        if (frames < 1) throw Error('时间线为空。');
+      } catch (reason) {
+        problem = reason instanceof Error ? reason.message : '无法读取此时间线。';
+      }
+      return { id, name, frames, problem };
+    });
 }
 function validAnimation(effects: unknown, maxFrames: number, duration: unknown) {
   if (effects === undefined) return true;
@@ -124,6 +252,8 @@ function validAdjustments(layers: unknown, maxFrames: number) {
 }
 function validTimeline(value: unknown): value is MultitrackTimeline {
   if (!record(value) || !isTimelineFps(value.fps)) return false;
+  if ('sequenceSources' in value || (value.nested !== undefined && !validReferences(value.nested, value.fps)))
+    return false;
   if (value.graphics !== undefined) validateGraphics(value.graphics, value.fps);
   const maxFrames = timelineLimits.projectSeconds * value.fps;
   const maxSourceFrames = timelineLimits.assetSeconds * value.fps;
@@ -275,15 +405,29 @@ export function readTimelineBook(raw: unknown): TimelineBook {
   return { activeId, tabs };
 }
 
-export function changeTimeline(book: TimelineBook, current: TimelineContent, id: string, create = false) {
+export function changeTimeline(
+  book: TimelineBook,
+  current: TimelineContent,
+  id: string,
+  create: boolean | { timeline: MultitrackTimeline; name: string } = false
+) {
   const target = book.tabs.find((tab) => tab.id === id);
   if (!id || (create ? !!target : !target?.draft)) throw Error('无法切换到指定时间线。');
-  const content = target?.draft ?? structuredClone(current);
+  const content =
+    target?.draft ??
+    (typeof create === 'object'
+      ? { timeline: create.timeline, editing: normalizeEditing(), subtitles: false }
+      : structuredClone(current));
   const tabs: TimelineBook['tabs'] = book.tabs.map((tab) => {
     if (tab.id === book.activeId) return { ...tab, draft: current };
     if (tab.id === id) return { id, name: tab.name, purpose: tab.purpose };
     return tab;
   });
-  if (create) tabs.push({ id, name: '时间线 ' + (tabs.length + 1), purpose: '独立草稿，共用工程素材' });
+  if (create)
+    tabs.push({
+      id,
+      name: (typeof create === 'object' && create.name.trim()) || '时间线 ' + (tabs.length + 1),
+      purpose: '独立草稿，共用工程素材',
+    });
   return { book: { activeId: id, tabs }, content };
 }

@@ -178,8 +178,21 @@ export function isTimelineFps(value: unknown): value is TimelineFps {
   return value === 24 || value === 25 || value === 30 || value === 50 || value === 60;
 }
 
+// start 在父序列的源时钟上，in 在子序列的成片时钟上。两个序列使用相同工程帧率。
+export interface SequenceInstance {
+  id: string;
+  sourceId: string;
+  start: number;
+  in: number;
+  duration: number;
+  muted?: boolean;
+  disabled?: boolean;
+  volumeDb?: number;
+}
+
 export interface Timeline {
   master?: MasterMix;
+  nested?: SequenceInstance[];
   adjustments?: TimelineAdjustment[];
   graphics?: TimelineGraphic[];
   version: 1;
@@ -194,8 +207,12 @@ export interface Timeline {
 }
 
 // 片尾图文与隐藏图层也决定节目时长，隐藏时仍保持时钟。
-export function timelineFrames(timeline: Pick<Timeline, 'clips' | 'graphics'>) {
-  return Math.max(graphicEnd(timeline.graphics), ...timeline.clips.map((clip) => clip.start + clip.duration));
+export function timelineFrames(timeline: Pick<Timeline, 'clips' | 'graphics' | 'nested'>) {
+  return Math.max(
+    graphicEnd(timeline.graphics),
+    ...(timeline.nested ?? []).map((item) => item.start + item.duration),
+    ...timeline.clips.map((clip) => clip.start + clip.duration)
+  );
 }
 
 export function emptyTimeline(fps: TimelineFps = 30): Timeline {

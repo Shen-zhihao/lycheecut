@@ -1,0 +1,198 @@
+/* 监看区按弹窗可用宽度排列，主画面和各机位始终保留完整画幅。 */
+.multicam-monitor {
+  container-type: inline-size;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+  min-width: 0;
+  font-size: var(--font-small);
+}
+.multicam-stage,
+.multicam-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  min-width: 0;
+  gap: var(--space-1);
+}
+.multicam-stage {
+  background: var(--stage);
+  border-radius: var(--radius-panel);
+  overflow: hidden;
+  grid-template-rows: min(28cqi, 38dvh);
+}
+.multicam-stage[data-count='2'] {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  grid-template-rows: min(37cqi, 38dvh);
+}
+.multicam-stage[data-count='2'] .multicam-grid {
+  grid-template-columns: minmax(0, 1fr);
+}
+.multicam-stage[data-count='3'] .multicam-angle:last-child {
+  grid-column: span 2;
+}
+.multicam-grid {
+  grid-template-rows: repeat(2, minmax(0, 1fr));
+}
+.multicam-angle,
+.multicam-program {
+  position: relative;
+  padding: 0;
+  min-width: 0;
+  min-height: 0;
+  display: grid;
+  overflow: hidden;
+  background: var(--stage);
+}
+.multicam-angle video,
+.multicam-program canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  pointer-events: none;
+}
+.multicam-angle::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.multicam-angle[aria-pressed='true']::after {
+  box-shadow: inset 0 0 0 3px var(--primary);
+}
+.multicam-angle:focus-visible,
+.multicam-angle:hover:enabled {
+  outline: 2px solid var(--paper);
+  outline-offset: -4px;
+  z-index: 1;
+}
+.multicam-caption,
+.multicam-status {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  position: absolute;
+  background: var(--paper-mask);
+  color: var(--ink);
+}
+.multicam-caption {
+  inset: auto var(--space-1) var(--space-1);
+  width: fit-content;
+  max-width: calc(100% - 2 * var(--space-1));
+  padding-right: var(--space-1);
+  font-size: var(--font-caption);
+  border-radius: var(--space-1);
+  overflow: hidden;
+  white-space: nowrap;
+}
+.multicam-caption :is(kbd, strong) {
+  padding: 0 var(--space-1);
+  font: 600 var(--font-small)/1.6 var(--font);
+}
+.multicam-angle[aria-pressed='true'] kbd,
+.multicam-caption strong {
+  background: var(--primary);
+  color: var(--on-primary);
+}
+.multicam-caption span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.multicam-status {
+  inset: 0;
+  justify-content: center;
+  padding: var(--space-2);
+  text-align: center;
+}
+.multicam-transport,
+.multicam-edit,
+.multicam-controls,
+.multicam-sound {
+  display: flex;
+  gap: var(--space-1);
+  align-items: center;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+.multicam-transport,
+.multicam-edit {
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+.multicam-sound {
+  color: var(--muted);
+}
+.multicam-monitor time {
+  font: var(--font-small) var(--mono);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.multicam-scrub {
+  position: relative;
+  min-width: 0;
+  flex: 1;
+}
+.multicam-scrub input.ui-range[type='range'] {
+  display: block;
+  width: 100%;
+  height: var(--control-small);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  accent-color: var(--primary);
+  background: transparent;
+}
+.multicam-scrub input:focus-visible {
+  outline: 2px solid var(--primary);
+}
+.multicam-scrub div {
+  position: absolute;
+  inset: auto var(--space-2) 0;
+  height: var(--space-1);
+  pointer-events: none;
+}
+.multicam-scrub i {
+  position: absolute;
+  height: 100%;
+  width: 2px;
+  background: var(--muted);
+}
+@container (max-width: 540px) {
+  .multicam-stage,
+  .multicam-stage[data-count='2'] {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: min(47cqi, 24dvh) min(52cqi, 26dvh);
+  }
+  .multicam-stage[data-count='2'] {
+    grid-template-rows: min(28cqi, 18dvh) min(52cqi, 26dvh);
+  }
+  .multicam-stage[data-count='2'] .multicam-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: minmax(0, 1fr);
+  }
+  .multicam-scrub {
+    flex-basis: 100%;
+    order: -1;
+  }
+  .multicam-transport,
+  .multicam-edit {
+    row-gap: var(--space-1);
+  }
+}
+@container (max-width: 320px) {
+  .multicam-transport time span {
+    display: none;
+  }
+  .multicam-stage {
+    grid-template-rows: min(45cqi, 22dvh) min(49cqi, 23dvh);
+  }
+  .multicam-transport,
+  .multicam-edit,
+  .multicam-controls {
+    justify-content: center;
+  }
+  .multicam-controls .ui-button[data-size='sm']:not(.ui-icon-button) {
+    padding-inline: var(--space-1);
+  }
+}

@@ -34,7 +34,7 @@ function intersect(range: ReviewRange, coverage: ReviewRange[]) {
 
 export function prepareReview(app: EditorController, candidate: TimelinePlan | undefined, scope: EditScope) {
   const { timeline, editing, timeMap } = candidate ?? app;
-  if (!timeline || (!timeline.clips.length && !timeline.graphics?.length))
+  if (!timeline || (!timeline.clips.length && !timeline.graphics?.length && !timeline.nested?.length))
     throw Error('请先将素材加入时间线。');
   const source = app.compose('', candidate);
   if (!('kind' in source)) throw Error('请先打开多轨工程。');
@@ -95,17 +95,19 @@ export function prepareReview(app: EditorController, candidate: TimelinePlan | u
     reviewKey: crypto.randomUUID(),
     workspaceId: app.editorProject.workspaceId,
     coverage,
-    timeline: {
-      version,
-      fps,
-      width,
-      height,
-      tracks,
-      clips,
-      ...(master && { master }),
-      ...(adjustments && { adjustments }),
-      ...(timeline.graphics && { graphics: timeline.graphics }),
-    },
+    timeline: timeline.nested?.length
+      ? source.timeline
+      : {
+          version,
+          fps,
+          width,
+          height,
+          tracks,
+          clips,
+          ...(master && { master }),
+          ...(adjustments && { adjustments }),
+          ...(timeline.graphics && { graphics: timeline.graphics }),
+        },
     editing: { automation: editing.automation },
     assets,
   };

@@ -62,7 +62,8 @@ export function useDelivery(app: EditorController) {
     : undefined;
   const width = size?.width ?? source.width,
     height = size?.height ?? source.height;
-  const duration = clips.length || source.graphics?.length ? app.timeMap.duration : 0;
+  const duration =
+    clips.length || source.graphics?.length || source.nested?.length ? app.timeMap.duration : 0;
   const seconds = (options.rangeOnly && range ? range.end - range.start : Math.round(duration * fps)) / fps;
   const { profile, problem: invalid } = encoding(settings, width, height, seconds, fps);
   const plan = planDelivery(source, duration, range, {

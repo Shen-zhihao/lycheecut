@@ -1,4 +1,4 @@
-//! Editable project files are independent from compose jobs and contain no absolute media paths.
+//! 保存与重开可编辑工程，核对成片来源，工程仅记录托管素材引用。
 use crate::movie_receipt::{self, matches_movie};
 use crate::{clean_path, lock_error, media_sha256, storage, SelectedAsset};
 use serde::{Deserialize, Serialize};
@@ -20,6 +20,7 @@ mod backup;
 mod catalog;
 pub(crate) mod graphics;
 mod relink;
+pub(crate) mod sequences;
 pub(crate) mod visual_effects;
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -175,8 +176,8 @@ fn valid_source_id(value: &str) -> bool {
 }
 fn validate_timeline(
     timeline: &serde_json::Value,
-    assets: &BTreeMap<String, ProjectAsset>,
-) -> Result<(), String> {
+    is_image: impl Fn(&str) -> bool,
+) -> Result<u64, String> {
     let invalid = "工程时间线的帧率、轨道、片段数量或时长无效。";
     let fields = timeline.as_object().ok_or(invalid)?;
     let fps = match fields.get("fps") {
@@ -187,9 +188,7 @@ fn validate_timeline(
             .ok_or(invalid)?,
     };
     if let Some(layers) = fields.get("graphics") {
-        graphics::validate(layers, fps, |slot| {
-            assets.get(slot).is_some_and(|asset| asset.kind == "image")
-        })?;
+        graphics::validate(layers, fps, is_image)?;
     }
     if let Some(tracks) = fields.get("tracks") {
         let tracks = tracks.as_array().ok_or(invalid)?;
@@ -224,23 +223,14 @@ fn validate_timeline(
             }
         }
     }
-    Ok(())
+    Ok(fps)
 }
 
 fn validate(draft: &ProjectDraft) -> Result<(), String> {
     if let Some(raw) = &draft.media_catalog {
         catalog::validate(raw, &draft.assets)?;
     }
-    if let Some(timeline) = &draft.timeline {
-        validate_timeline(timeline, &draft.assets)?;
-    }
-    if let Some(book) = &draft.timeline_book {
-        for tab in book["tabs"].as_array().ok_or("工程时间线列表无效。")? {
-            if let Some(timeline) = tab.pointer("/draft/timeline") {
-                validate_timeline(timeline, &draft.assets)?;
-            }
-        }
-    }
+    sequences::validate_project(draft)?;
     if draft.template_states.len() > 60 {
         return Err("工程中模板版本过多，请另存工程。".into());
     }
@@ -831,47 +821,13 @@ fn same_movie_source(draft: &ProjectDraft, job: &serde_json::Value) -> bool {
     let Some(timeline) = draft.timeline.as_ref() else {
         return false;
     };
-    let Some(clips) = timeline["clips"].as_array() else {
-        return false;
-    };
     draft.timeline_active != Some(false)
         && job["kind"] == "timeline"
         && job.get("delivery").is_none()
         && job["verifyMovie"] == true
         && job["subtitles"] == draft.subtitles
         && draft.editing.as_ref() == Some(&job["editing"])
-        && [
-            "version",
-            "fps",
-            "width",
-            "height",
-            "tracks",
-            "clips",
-            "adjustments",
-            "graphics",
-            "master",
-        ]
-        .iter()
-        .all(|key| timeline[*key] == job["timeline"][*key])
-        && !clips.is_empty()
-        && clips
-            .iter()
-            .chain(
-                timeline["graphics"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .filter(|item| item["kind"] == "image"),
-            )
-            .all(|clip| {
-                let Some(slot) = clip["asset"].as_str() else {
-                    return false;
-                };
-                draft.assets.get(slot).is_some_and(|asset| {
-                    job["assets"][slot]["asset_id"] == asset.asset_id
-                        && job["assets"][slot]["kind"] == asset.kind
-                })
-            })
+        && sequences::matches_saved(draft, timeline, job)
 }
 
 #[tauri::command]
@@ -1294,6 +1250,211 @@ mod tests {
             serde_json::to_value(next).unwrap()["draft"]["timeline_book"],
             value["draft"]["timeline_book"]
         );
+    }
+
+    fn nested_project() -> serde_json::Value {
+        let mut draft = legacy("test")["draft"].clone();
+        draft["assets"]["lib_shot"] =
+            json!({"asset_id":format!("{}.mp4", "a".repeat(64)),"name":"素材","kind":"video"});
+        draft["editing"] = json!({"captions":[]});
+        let mut source = json!({"version":1,"fps":30,"width":640,"height":360,"clips":[],
+            "tracks":[{"id":"v","kind":"video","muted":false,"hidden":false,"name":"画面"}]});
+        draft["timeline"] = source.clone();
+        draft["timeline"]["markers"] = json!([]);
+        draft["timeline"]["nested"] =
+            json!([{"id":"entry","sourceId":"sub","start":0,"in":5,"duration":10,"volumeDb":-1.5}]);
+        source["clips"] = json!([{"id":"shot","track":"v","asset":"lib_shot","in":0,"start":0,"duration":30,"fade_in":0,"fade_out":0,"volume_db":0}]);
+        source["markers"] = json!([{"id":"m","frame":1,"label":"记号","color":"#ffffff"}]);
+        draft["timeline_book"] = json!({"activeId":"main","tabs":[
+            {"id":"main","name":"主线","purpose":"当前"},
+            {"id":"sub","name":"子线","purpose":"画面","draft":{"timeline":source,"subtitles":true,
+                "editing":{"captions":[],"automation":{"version":1,"points":[{"at":0,"speed":2,"gain":1}]}}}}
+        ]});
+        draft
+    }
+
+    #[test]
+    fn nested_project_checks_instances_and_constant_output_frames() {
+        let draft = nested_project();
+        let valid = |value| validate(&serde_json::from_value(value).unwrap()).is_ok();
+        assert!(valid(draft.clone()));
+        for (key, bad) in [
+            ("id", json!("")),
+            ("id", json!("a".repeat(65))),
+            ("sourceId", json!("main")),
+            ("sourceId", json!("missing")),
+            ("sourceId", json!("../sub")),
+            ("start", json!(216000)),
+            ("start", json!(-1)),
+            ("in", json!(6)),
+            ("in", json!(u64::MAX)),
+            ("duration", json!(0)),
+            ("duration", json!(1.5)),
+            ("volumeDb", json!(-61)),
+            ("volumeDb", json!(13)),
+            ("disabled", json!(0)),
+            ("muted", json!(null)),
+            ("extra", json!(false)),
+        ] {
+            let mut invalid = draft.clone();
+            invalid["timeline"]["nested"][0][key] = bad;
+            assert!(!valid(invalid), "{key}");
+        }
+        for (pointer, bad) in [
+            ("/timeline/nested", json!(null)),
+            ("/timeline_book", json!(null)),
+            ("/timeline_book/activeId", json!("missing")),
+            ("/timeline_book/tabs/1/id", json!("main")),
+            ("/timeline_book/tabs/0/name", json!(" ")),
+            ("/timeline_book/tabs/1/purpose", json!(false)),
+            ("/timeline_book/tabs/1/draft/timeline/fps", json!(25)),
+            (
+                "/timeline_book/tabs/1/draft/timeline/clips/0/asset",
+                json!("other"),
+            ),
+            (
+                "/timeline_book/tabs/1/draft/editing/automation/points/0/speed",
+                json!(0),
+            ),
+        ] {
+            let mut invalid = draft.clone();
+            *invalid.pointer_mut(pointer).unwrap() = bad;
+            assert!(!valid(invalid), "{pointer}");
+        }
+        let mut slow = draft;
+        slow["timeline_book"]["tabs"][1]["draft"]["editing"]["automation"]["points"][0]["speed"] =
+            json!(0.5);
+        slow["timeline"]["nested"][0]["in"] = json!(50);
+        assert!(valid(slow.clone()));
+        slow["timeline"]["nested"][0]["in"] = json!(51);
+        assert!(!valid(slow));
+    }
+
+    #[test]
+    fn nested_project_checks_all_tabs_shared_depth_and_disabled_instances() {
+        let mut draft = nested_project();
+        let valid = |value| validate(&serde_json::from_value(value).unwrap()).is_ok();
+        let mut parent = draft["timeline"].clone();
+        parent["nested"][0] =
+            json!({"id":"item","sourceId":"sub","disabled":true,"in":0,"start":10,"duration":5});
+        for id in ["two", "three", "four", "five"] {
+            draft["timeline_book"]["tabs"]
+                .as_array_mut()
+                .unwrap()
+                .push(json!({"id":id,"name":id,"purpose":"备选",
+                "draft":{"timeline":parent,"editing":{},"subtitles":false}}));
+            parent["nested"][0]["sourceId"] = json!(id);
+            parent["nested"][0]["in"] = json!(10);
+        }
+        assert!(valid(draft.clone()));
+        draft["timeline"]["nested"][0]["sourceId"] = json!("five");
+        assert!(!valid(draft.clone()));
+        draft["timeline"]["nested"][0]["sourceId"] = json!("sub");
+        draft["timeline_book"]["tabs"][2]["draft"]["timeline"]["nested"][0]["sourceId"] =
+            json!("five");
+        assert!(!valid(draft));
+    }
+
+    #[test]
+    fn nested_project_rejects_snapshots_paths_and_duplicate_or_excess_instances() {
+        let mut draft = nested_project();
+        let valid = |value| validate(&serde_json::from_value(value).unwrap()).is_ok();
+        for (pointer, key) in [
+            ("/timeline", "sequenceSources"),
+            ("/timeline_book/tabs/1/draft/timeline", "sequenceSources"),
+            ("/timeline_book/tabs/1/draft/timeline", "speechCache"),
+            ("/timeline_book/tabs/1/draft/timeline/clips/0", "proxyPath"),
+            ("/timeline_book/tabs/1/draft/editing", "assets"),
+        ] {
+            let mut bad = draft.clone();
+            bad.pointer_mut(pointer).unwrap()[key] = json!({});
+            assert!(!valid(bad), "{pointer} {key}");
+        }
+        let instances = draft["timeline"]["nested"].as_array_mut().unwrap();
+        instances.push(instances[0].clone());
+        assert!(!valid(draft.clone()));
+        draft["timeline"]["nested"] = json!((0..64)
+            .map(|i| json!({"id":format!("n{i}"),"sourceId":"sub","start":i,"in":0,"duration":1}))
+            .collect::<Vec<_>>());
+        assert!(valid(draft.clone()));
+        draft["timeline"]["nested"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"id":"extra","sourceId":"sub","start":0,"in":0,"duration":1}));
+        assert!(!valid(draft));
+    }
+
+    #[test]
+    fn nested_project_preserves_legacy_source_without_ambiguous_aliases() {
+        let mut draft = nested_project();
+        draft["timeline_book"]["tabs"][1]["draft"]["timeline"]["clips"][0]["asset"] = json!("main");
+        draft["assets"]["source_main"] = draft["assets"]["lib_shot"].clone();
+        draft["timeline"]["speechCache"] = json!({"references":{}});
+        assert!(validate(&serde_json::from_value(draft.clone()).unwrap()).is_ok());
+        draft["assets"]["main"] =
+            json!({"kind":"video","name":"另一条","asset_id":format!("{}.mp4","c".repeat(64))});
+        assert!(validate(&serde_json::from_value(draft).unwrap()).is_err());
+    }
+
+    #[test]
+    fn nested_movie_accepts_empty_instances_as_legacy_without_sources() {
+        let mut draft = nested_project();
+        let clips = draft["timeline_book"]["tabs"][1]["draft"]["timeline"]["clips"].clone();
+        draft["timeline"]["clips"] = clips;
+        draft["timeline"]["nested"] = json!([]);
+        let mut job = json!({"kind":"timeline","verifyMovie":true,"subtitles":false,"editing":draft["editing"],
+            "timeline":draft["timeline"], "assets":{"lib_shot":{"kind":"video","asset_id":draft["assets"]["lib_shot"]["asset_id"]}}});
+        let saved: ProjectDraft = serde_json::from_value(draft).unwrap();
+        let root = job["timeline"].as_object_mut().unwrap();
+        root.remove("nested");
+        root.remove("markers");
+        assert!(same_movie_source(&saved, &job));
+        job["timeline"]["sequenceSources"] = json!({});
+        assert!(!same_movie_source(&saved, &job));
+    }
+
+    #[test]
+    fn nested_movie_matches_full_reachable_drafts_and_bound_media_only() {
+        let draft = nested_project();
+        let saved: ProjectDraft = serde_json::from_value(draft.clone()).unwrap();
+        let mut job = json!({"kind":"timeline","verifyMovie":true,"timeline":draft["timeline"],"assets":{"lib_shot":{
+            "asset_id":draft["assets"]["lib_shot"]["asset_id"],"kind":"video"}},"editing":draft["editing"],"subtitles":false});
+        job["timeline"].as_object_mut().unwrap().remove("markers");
+        job["timeline"]["sequenceSources"] =
+            json!({"sub":draft["timeline_book"]["tabs"][1]["draft"]});
+        assert!(same_movie_source(&saved, &job));
+        let mut changed = job.clone();
+        changed["assets"]["lib_shot"]["proxyPath"] = json!("other.mp4");
+        assert!(!same_movie_source(&saved, &changed));
+        changed = job.clone();
+        changed["assets"]["lib_shot"]["sha256"] = json!("b".repeat(64));
+        assert!(!same_movie_source(&saved, &changed));
+        changed = job.clone();
+        changed["assets"]["extra"] = job["assets"]["lib_shot"].clone();
+        assert!(!same_movie_source(&saved, &changed));
+        for (pointer, bad) in [
+            ("/timeline/nested/0/start", json!(1)),
+            ("/timeline/sequenceSources", json!({})),
+            ("/timeline/sequenceSources/sub/subtitles", json!(false)),
+            ("/timeline/sequenceSources/sub/timeline/markers", json!([])),
+            (
+                "/timeline/sequenceSources/sub/timeline/clips/0/in",
+                json!(1),
+            ),
+            (
+                "/timeline/sequenceSources/sub/editing/captions",
+                json!([{"text":"修改"}]),
+            ),
+            ("/assets/lib_shot/asset_id", json!("another")),
+            ("/assets", json!({})),
+        ] {
+            let mut changed = job.clone();
+            *changed.pointer_mut(pointer).unwrap() = bad;
+            assert!(!same_movie_source(&saved, &changed), "{pointer}");
+        }
+        job["timeline"]["sequenceSources"]["extra"] =
+            job["timeline"]["sequenceSources"]["sub"].clone();
+        assert!(!same_movie_source(&saved, &job));
     }
 
     #[test]

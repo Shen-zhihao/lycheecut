@@ -96,7 +96,7 @@ fn reject_nonportable(value: &Value) -> Result<(), String> {
                         | "speechcache"
                         | "aisource"
                         | "apibase"
-                ) || (field.ends_with("path")
+                ) || (field.ends_with("path") && !super::sequences::motion_points(key, item)
                     || field.ends_with("paths")
                     || field.ends_with("url"))
                     && !item.is_null()
@@ -163,16 +163,8 @@ fn timeline_values(draft: &ProjectDraft) -> Result<Vec<&Value>, String> {
         let active = book["activeId"].as_str().ok_or(INVALID)?;
         let mut seen = BTreeSet::new();
         for tab in tabs {
-            let id = tab["id"]
-                .as_str()
-                .filter(|id| !id.is_empty())
-                .ok_or(INVALID)?;
-            if !seen.insert(id)
-                || tab["name"]
-                    .as_str()
-                    .is_none_or(|name| name.trim().is_empty())
-                || !tab["purpose"].is_string()
-            {
+            let id = super::sequences::tab_id(tab)?;
+            if !seen.insert(id) {
                 return Err(INVALID.into());
             }
             if id == active {
@@ -369,24 +361,7 @@ fn dependencies(draft: &ProjectDraft) -> Result<MediaIds, String> {
                 return Err(INVALID.into());
             }
             let slot = clip["asset"].as_str().ok_or(REFERENCE)?;
-            let asset = draft
-                .assets
-                .get(slot)
-                .or_else(|| {
-                    if slot == "main" {
-                        draft.assets.get("source_main")
-                    } else {
-                        None
-                    }
-                })
-                .ok_or(REFERENCE)?;
-            if slot == "main"
-                && (asset.kind != "video"
-                    || draft
-                        .assets
-                        .get("source_main")
-                        .is_some_and(|source| source.asset_id != asset.asset_id))
-            {
+            if !super::sequences::bound_slot(draft, slot) {
                 return Err(REFERENCE.into());
             }
             verify_lut(&clip["effects"])?;
@@ -1452,6 +1427,76 @@ mod tests {
             directory_count(&Path::new(&to.active_root).join("staging")),
             0
         );
+    }
+
+    #[test]
+    fn nested_archive_roundtrip_keeps_motion_and_refuses_tampered_graph_before_publish() {
+        let fixture = Fixture::new();
+        let from = fixture.workspace("from");
+        let to = fixture.workspace("to");
+        let dest = fixture.folder("export");
+        let mut data = draft();
+        let mut parent = timeline("unused");
+        parent["clips"] = json!([]);
+        parent["nested"] = json!([{"id":"card","sourceId":"child","start":0,"in":0,"duration":30}]);
+        let mut child = timeline("lib_video");
+        child["graphics"] = json!([{"id":"box","kind":"shape","shape":"ellipse","color":"#ffffff","start":0,"duration":30,
+            "x":50,"y":50,"width":10,"height":20,"opacity":100,"motionPath":[{"frame":0,"x":0,"y":0}]}]);
+        data["timeline"] = parent.clone();
+        data["editing"] = json!({});
+        data["timeline_book"] = json!({"activeId":"root","tabs":[{"id":"root","name":"主剪辑","purpose":"当前"},
+            {"id":"child","name":"子线","purpose":"嵌套","draft":{"timeline":child,"editing":{},"subtitles":true}}]});
+        let asset_id = format!("{HASH}.mp4");
+        put_media(&from, &asset_id, b"abc");
+        data["assets"]["lib_video"] = json!({"name":"子片","kind":"video","asset_id":asset_id});
+        let id = Uuid::new_v4().to_string();
+        let mut project: StoredProject = serde_json::from_value(json!({
+            "format":"likeai-editor-project","schema_version":2,"id":id,"owner_scope":OWNER,
+            "template_id":"pip-lineart","renderer_version":"0.1.0","updated_at":1,"draft":data
+        }))
+        .unwrap();
+        let revision = super::super::persist(&from, &project).unwrap().revision;
+        project.draft.timeline.as_mut().unwrap()["nested"][0]["in"] = json!(1);
+        assert!(super::super::persist(&from, &project).is_err());
+        let (reopened, actual) = read(&locate(&from, &id).unwrap(), &id, OWNER).unwrap();
+        assert_eq!(actual, revision);
+        assert_eq!(reopened.draft.timeline.as_ref(), Some(&parent));
+        export_fixture(&from, &id, &revision, &dest).unwrap();
+        let archive = only_child(&dest);
+        let result = import_fixture(&to, &archive).unwrap();
+        let imported = result.project_id.unwrap();
+        let (opened, _) = read(
+            &locate(&to, &imported).unwrap(),
+            &imported,
+            "second-machine-owner",
+        )
+        .unwrap();
+        assert_eq!(opened.draft.timeline, Some(parent));
+        assert_eq!(
+            opened.draft.timeline_book.as_ref(),
+            Some(&data["timeline_book"])
+        );
+        assert_eq!(fs::read(media(&to, &asset_id)).unwrap(), b"abc");
+        let fresh = fixture.workspace("fresh");
+        data["timeline_book"]["tabs"][1]["draft"]["timeline"]["nested"] =
+            json!([{"id":"back","sourceId":"root","start":0,"in":0,"duration":1}]);
+        let bytes = serde_json::to_vec(&data).unwrap();
+        let mut manifest: Manifest =
+            serde_json::from_slice(&fs::read(archive.join(MANIFEST)).unwrap()).unwrap();
+        manifest.draft_sha256 = sha256(&bytes);
+        fs::write(archive.join(DRAFT), bytes).unwrap();
+        fs::write(
+            archive.join(MANIFEST),
+            serde_json::to_vec(&manifest).unwrap(),
+        )
+        .unwrap();
+        assert!(import_fixture(&fresh, &archive).is_err());
+        for name in ["projects", "media", "staging"] {
+            assert_eq!(
+                directory_count(&Path::new(&fresh.active_root).join(name)),
+                0
+            );
+        }
     }
 
     #[test]

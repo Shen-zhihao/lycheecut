@@ -21,6 +21,7 @@ import {
   chooseGaps,
   chooseGapsInScope,
   mergeCuts,
+  wholeSource,
   pauseList,
   reviewedCuts,
 } from '../../packages/renderer/runtime/wholeEdit.js';
@@ -66,6 +67,58 @@ const timeline = {
   clips: [clip, { ...clip, track: 'a1', id: 'music', asset: 'music', volume_db: -15 }],
 };
 const editing = normalizeEditing({ captions });
+test('多机位压缩停顿时跨切镜同步收拢主声，后续试剪仍可识别连续主声', async () => {
+  const { requireLinearSource } = await import('../../packages/renderer/headlessCandidates.cjs');
+  const { multicamMasterId, mainAudioClips } = await import('../src/domain/multitrack/index.ts');
+  const master = { ...clip, id: 'voice', track: 'a1', in: 32, detachedFrom: multicamMasterId() };
+  const original = {
+    ...timeline,
+    clips: [
+      { ...clip, duration: 46, audioMuted: true },
+      { ...clip, id: 'side', asset: 'side', start: 46, in: 46, duration: 8954, audioMuted: true },
+      master,
+    ],
+  };
+  const assets = { main: { kind: 'video', has_audio: true }, side: { kind: 'video', has_audio: false } };
+  const source = wholeSource(original, editing, assets);
+  assert.equal(source.music.length, 0);
+  assert.equal(requireLinearSource({ timeline: original, assets }, editing).frames, 9000);
+  const result = mergeCuts(original, editing, [
+    { index: 0, start: 36, end: 60 },
+    { index: 1, start: 108, end: 126 },
+  ]);
+  assert.deepEqual(
+    mainAudioClips(result.timeline).map((item) => [item.start, item.in, item.duration]),
+    [
+      [0, 32, 36],
+      [36, 92, 48],
+      [84, 158, 8874],
+    ]
+  );
+  assert.equal(requireLinearSource({ timeline: result.timeline, assets }, result.editing).frames, 8958);
+  assert.equal(master.duration, 9000);
+  for (const patch of [
+    { detachedFrom: 'unknown' },
+    { disabled: true },
+    { duration: 8999 },
+    { audioMuted: true },
+    { splitLinked: true },
+    { start: 2 },
+    { detachedFrom: 'main' },
+  ]) {
+    assert.throws(
+      () =>
+        requireLinearSource(
+          {
+            timeline: { ...original, clips: [...original.clips.slice(0, 2), { ...master, ...patch }] },
+            assets,
+          },
+          editing
+        ),
+      /not_ready/
+    );
+  }
+});
 const options = pauseList(captions, 12);
 test('整片精剪按完整帧计算净删减，避免为一帧切出碎片', () => {
   const lines = (from, to) => [

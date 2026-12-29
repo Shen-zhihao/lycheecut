@@ -71,7 +71,8 @@ export function MultitrackProperties({ app, editing, onSplit, locked }: Multitra
     : '';
   const track = t.tracks.find((item) => item.id === clip?.track);
   const readOnly = locked || (!!clip && (!track || !!track.locked));
-  const hasContent = t.clips.length > 0 || Boolean(t.adjustments?.length || t.graphics?.length);
+  const hasContent =
+    t.clips.length > 0 || Boolean(t.adjustments?.length || t.graphics?.length || t.nested?.length);
   const asset = clip && app.assets[clip.asset];
   const audioOnly = track?.kind === 'audio';
   const image = asset?.kind === 'image';

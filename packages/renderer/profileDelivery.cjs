@@ -257,4 +257,4 @@ async function exportProfile(job, { probes, projection, signal, emit, report }) 
     fs.rmSync(work, { recursive: true, force: true });
   }
 }
-module.exports = { exportProfile };
+module.exports = { exportProfile, hasSound };

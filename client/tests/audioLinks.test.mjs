@@ -1,13 +1,32 @@
-// 分离与重链只改工程数据，投影、字幕时码和渲染绑定共用原视频素材。
+// 核对分离、重链及多机位剪辑的原视频引用、帧时码和独立音轨。
 import assert from 'node:assert/strict';
-import test from 'node:test';
-import { emptyTimeline, splitClip } from '../../packages/editor-core/src/timeline.ts';
-import { cutTimelineRanges, transcriptSource } from '../../packages/editor-core/src/multitrack.ts';
-import { projectSpeech, speechSources } from '../../packages/editor-core/src/timelineSpeech.ts';
-import { createTimeMap } from '../../packages/renderer/runtime/automation.js';
-import { clipClock } from '../../packages/renderer/clipClock.cjs';
-import { detachAudio, relinkAudio } from '../src/pages/smartEdit/lib/audioLinks/index.ts';
-import { timelineRows } from '../src/pages/smartEdit/lib/timelineRows/index.ts';
+import { registerHooks } from 'node:module';
+import { after, test } from 'node:test';
+
+const hooks = registerHooks({
+  resolve(name, context, next) {
+    if (name === './uploadState') return next('./uploadState.ts', context);
+    if (name === '@/native') return next(new URL('../src/native.ts', import.meta.url).href, context);
+    if (name.startsWith('@/packages/'))
+      return next(new URL('../../' + name.slice(2), import.meta.url).href, context);
+    if (!name.startsWith('@/')) return next(name, context);
+    const suffix = name.endsWith('.ts') ? '' : '/index.ts';
+    return next(new URL('../src/' + name.slice(2) + suffix, import.meta.url).href, context);
+  },
+});
+after(() => hooks.deregister());
+const { emptyTimeline, splitClip } = await import('@/domain/timeline');
+const { cutTimelineRanges, mainAudioClips, transcriptSource, subtitleReview } =
+  await import('@/domain/multitrack');
+const { planSemanticEdits, semanticWords } = await import('@/domain/semanticEdit');
+const { projectSpeech, speechSources } = await import('@/domain/timelineSpeech');
+const { readTimeline } = await import('@/domain/timelineBook');
+const { createTimeMap } = await import('@/packages/renderer/runtime/automation.js');
+const { clipClock } = await import('@/packages/renderer/clipClock.cjs');
+const { validateTimeline } = await import('@/packages/renderer/timeline.cjs');
+const { detachAudio, relinkAudio } = await import('@/pages/smartEdit/lib/audioLinks');
+const { timelineRows } = await import('@/pages/smartEdit/lib/timelineRows');
+const { syncWindow, planMulticam, matchCameras } = await import('@/pages/smartEdit/lib/multicam');
 
 const assets = {
   camera: { kind: 'video', path: '/camera', asset_id: 'movie', name: '访谈', has_audio: true, duration: 8 },
@@ -298,4 +317,389 @@ test('自由曲线随原声分离，重链前逐点核对，拒绝把不同曲�
   );
   assert.throws(() => relinkAudio(changed, 'take', assets), /变速/);
   assert.throws(() => splitClip(original, 'take', 70), /自由变速/);
+});
+
+function camera(slot, offsetFrames, duration = 8, has_audio = true) {
+  return {
+    slot,
+    asset: { ...assets.camera, path: '/' + slot, asset_id: 'media_' + slot, duration, has_audio },
+    offsetFrames,
+  };
+}
+
+const settings = { fps: 25, width: 1920, height: 1080 };
+const cameras = [camera('left', -35), camera('main', -10, 7), camera('right', 15, 6, false)];
+
+test('多机位按最晚起点和最早出点取交集，重复机位合并，画面可再切且固定原声独立', () => {
+  const cuts = [
+    { frame: 0, slot: 'right' },
+    { frame: 12, slot: 'right' },
+    { frame: 30, slot: 'left' },
+    { frame: 149, slot: 'right' },
+  ];
+  const before = structuredClone({ cameras, cuts });
+  const { angles, duration } = syncWindow(cameras, 'main', 25);
+  assert.equal(duration, 150);
+  assert.deepEqual(
+    angles.map(({ slot, inFrame }) => [slot, inFrame]),
+    [
+      ['left', 50],
+      ['main', 25],
+      ['right', 0],
+    ]
+  );
+  angles.forEach(({ asset }, index) => assert.equal(asset, cameras[index].asset));
+  const plan = planMulticam(cameras, 'main', cuts, settings);
+  assert.deepEqual({ cameras, cuts }, before);
+  assert.deepEqual([plan.fps, plan.width, plan.height], [25, 1920, 1080]);
+  const bound = Object.fromEntries(cameras.map(({ slot, asset }) => [slot, asset]));
+  assert.deepEqual(readTimeline(JSON.parse(JSON.stringify(plan))), plan);
+  assert.equal(validateTimeline(plan, bound), 150);
+  const video = plan.clips.filter((item) => item.track === 'v1');
+  assert.deepEqual(
+    video.map((item) => [item.asset, item.start, item.in, item.duration, item.audioMuted]),
+    [
+      ['right', 0, 0, 30, true],
+      ['left', 30, 80, 119, true],
+      ['right', 149, 149, 1, true],
+    ]
+  );
+  const [audio] = plan.clips.filter((item) => item.track === 'a1');
+  assert.equal(plan.clips.length, 4);
+  assert.deepEqual([audio.asset, audio.start, audio.in, audio.duration], ['main', 0, 25, 150]);
+  assert.ok(audio.detachedFrom && !audio.splitLinked && !audio.audioMuted);
+  assert.ok(!plan.clips.some((item) => item.id === audio.detachedFrom));
+  const edited = splitClip(plan, video[1].id, 60);
+  assert.equal(validateTimeline(edited, bound), 150);
+  assert.deepEqual(
+    edited.clips.filter((item) => item.track === 'a1'),
+    [audio]
+  );
+});
+
+test('多机位主声独立于画面切点，重开、拆分和语义删词后仍能按真实源帧转写', () => {
+  const plan = planMulticam(
+    cameras,
+    'main',
+    [
+      { frame: 0, slot: 'left' },
+      { frame: 30, slot: 'right' },
+    ],
+    settings
+  );
+  const reopened = readTimeline(JSON.parse(JSON.stringify(plan)));
+  const bound = Object.fromEntries(cameras.map(({ slot, asset }) => [slot, asset]));
+  const audio = reopened.clips.find((item) => item.track === 'a1');
+  assert.deepEqual(mainAudioClips(reopened), [audio]);
+  assert.deepEqual([...speechSources(reopened, bound).keys()], ['media_main']);
+  const source = transcriptSource(reopened, bound);
+  assert.deepEqual(JSON.parse(source), { fps: 25, ranges: [['media_main', 0, 25, 150]] });
+  assert.equal(transcriptSource(splitClip(reopened, audio.id, 50), bound), source);
+  const switched = planMulticam(cameras, 'main', [{ frame: 0, slot: 'main' }], settings);
+  assert.equal(transcriptSource(switched, bound), source);
+  const evidence = new Map([
+    [
+      'media_main',
+      {
+        captions: [{ start: 1.2, end: 3, text: '先说嗯再说' }],
+        words: [
+          { start: 1.2, end: 1.8, text: '先说', level: 'token' },
+          { start: 2, end: 2.4, text: '嗯', level: 'token' },
+          { start: 2.6, end: 3, text: '再说', level: 'token' },
+        ],
+        silence: [],
+      },
+    ],
+  ]);
+  const speech = projectSpeech(reopened, bound, evidence);
+  assert.deepEqual(speech.unverified, []);
+  const words = semanticWords(speech, speech.captions, 25);
+  assert.deepEqual(
+    words.map((word) => [word.text, word.startFrame, word.endFrame]),
+    [
+      ['先说', 5, 20],
+      ['嗯', 25, 35],
+      ['再说', 40, 50],
+    ]
+  );
+  const edit = planSemanticEdits(
+    reopened,
+    { captions: speech.captions, automation: { version: 1, points: [] } },
+    words,
+    [{ reason: 'filler', wordIds: ['w2'] }]
+  );
+  assert.equal(validateTimeline(edit.timeline, bound), 140);
+  assert.deepEqual(
+    mainAudioClips(edit.timeline).map((item) => [item.start, item.in, item.duration]),
+    [
+      [0, 25, 25],
+      [25, 60, 115],
+    ]
+  );
+  assert.deepEqual(
+    projectSpeech(edit.timeline, bound, evidence).words.map((word) => word.text),
+    ['先说', '再说']
+  );
+  assert.ok(subtitleReview({ ...edit.timeline, transcriptSource: source }, bound, speech.captions));
+});
+
+test('普通孤立原声不参与主轨转写，多机位标记只在独立音轨生效，真实关联优先', () => {
+  const plan = planMulticam(cameras, 'main', [{ frame: 0, slot: 'left' }], settings);
+  const [picture, audio] = plan.clips;
+  const heard = (sound, video = picture, tracks = plan.tracks) =>
+    mainAudioClips({ ...plan, tracks, clips: [video, sound] });
+  assert.deepEqual(heard(audio), [audio]);
+  const old = { ...audio, detachedFrom: crypto.randomUUID() };
+  assert.equal(transcriptSource({ ...timeline, clips: [clip, old] }, assets), '[["movie",30,60,90]]');
+  for (const patch of [
+    { detachedFrom: old.detachedFrom },
+    { detachedFrom: 'old_picture' },
+    { detachedFrom: audio.detachedFrom + 'x' },
+    { splitLinked: true },
+    { audioMuted: true },
+    { disabled: true },
+    { stem: 'background' },
+  ])
+    assert.deepEqual(heard({ ...audio, ...patch }), []);
+  assert.deepEqual(
+    heard(
+      audio,
+      picture,
+      plan.tracks.map((track) => ({ ...track, muted: track.id === 'a1' }))
+    ),
+    []
+  );
+  assert.deepEqual(
+    heard(
+      audio,
+      picture,
+      plan.tracks.map((track) => ({ ...track, solo: track.id === 'v1' }))
+    ),
+    []
+  );
+  const real = { ...picture, id: audio.detachedFrom, audioDetached: true };
+  assert.deepEqual(heard(audio, real), []);
+  const linked = { ...real, asset: audio.asset };
+  assert.deepEqual(heard(audio, { ...linked, audioDetached: false }), []);
+  assert.deepEqual(heard(audio, linked), [{ ...audio, id: linked.id }]);
+  const upper = { ...plan.tracks.find((track) => track.kind === 'video'), id: 'v2' };
+  assert.deepEqual(heard({ ...audio, track: 'v2' }, picture, [...plan.tracks, upper]), []);
+  assert.deepEqual(heard(audio, { ...linked, track: 'v2' }, [...plan.tracks, upper]), []);
+});
+
+test('无声主机位不借用其他机位原声，全静音仍能重开，各帧率精确接受一秒', () => {
+  for (const fps of [24, 25, 30, 50, 60]) {
+    const input = [camera('a', -2 * fps, 3, false), camera('b', -fps, 2, fps === 25)];
+    const plan = planMulticam(input, 'a', [{ frame: 0, slot: 'b' }], { ...settings, fps });
+    assert.equal(validateTimeline(readTimeline(plan), { b: input[1].asset }), 2 * fps);
+    assert.equal(plan.clips.length, 1);
+    assert.equal(plan.clips[0].audioMuted, true);
+    assert.deepEqual(mainAudioClips(plan), []);
+    input[1].offsetFrames = 0;
+    assert.equal(syncWindow(input, 'a', fps).duration, fps);
+    input[1].offsetFrames = 1;
+    assert.throws(() => syncWindow(input, 'a', fps), /共同|重叠/);
+  }
+});
+
+test('多机位拒绝无效绑定和切点，按合并后的画面与固定原声合计检查片段上限', () => {
+  const first = { frame: 0, slot: 'left' };
+  const second = { frame: 1, slot: 'right' };
+  for (const cuts of [
+    [],
+    [second],
+    [first, first],
+    [first, second, first],
+    [first, { ...first, frame: 0.5 }],
+    [first, { ...first, frame: 150 }],
+    [{ ...first, slot: 'other' }],
+  ])
+    assert.throws(() => planMulticam(cameras, 'main', cuts, settings), /切|机位/);
+  for (const patch of [{ fps: 29.97 }, { width: 1921 }, { height: 4098 }])
+    assert.throws(() => planMulticam(cameras, 'main', [first], { ...settings, ...patch }));
+  assert.throws(() => syncWindow(cameras, 'unknown', 25));
+  const [left, main] = cameras;
+  for (const slot of ['', 'bad/slot', 'a'.repeat(33)])
+    assert.throws(() => syncWindow([main, { ...left, slot }], 'main', 25), /机位|素材/);
+  for (const input of [
+    [main],
+    [...cameras, camera('d', 0), camera('e', 0)],
+    [main, main],
+    [main, { ...main, slot: 'other' }],
+    [main, camera('b', 0.5)],
+  ])
+    assert.throws(() => syncWindow(input, 'main', 25));
+  for (const patch of [
+    { missing: true },
+    { path: '' },
+    { asset_id: '' },
+    { kind: 'audio' },
+    { duration: NaN },
+    { duration: 3600.001 },
+  ])
+    assert.throws(() => syncWindow([main, { ...left, asset: { ...left.asset, ...patch } }], 'main', 25));
+  const long = [camera('left', 0, 3600), camera('right', 0, 3600)];
+  const many = Array.from({ length: 1000 }, (_, frame) => ({ frame, slot: frame % 2 ? 'right' : 'left' }));
+  assert.throws(() => planMulticam(long, 'left', many, settings), /1000/);
+  many[1].slot = 'left';
+  assert.equal(planMulticam(long, 'left', many, settings).clips.length, 999);
+});
+
+function cameraProject(context, invoke) {
+  const previous = globalThis.window;
+  context.after(() => {
+    if (previous === undefined) delete globalThis.window;
+    else globalThis.window = previous;
+  });
+  globalThis.window = { __TAURI__: { core: { invoke } } };
+  const input = [camera('left', 800, 6), camera('main', -10), camera('right', -20, 7)];
+  const app = {
+    timeline: { ...emptyTimeline(25), clips: [clip] },
+    timelineActive: false,
+    editing: { automation: { version: 1, points: [{ at: 0, speed: 2, gain: 0 }] } },
+    editorProject: { workspaceId: 'session', generation: 2 },
+    assets: { ...assets, ...Object.fromEntries(input.map(({ slot, asset }) => [slot, asset])) },
+  };
+  return { app, input };
+}
+
+test('自动同步逐台只送主机位和目标的原速视频，以主机位手动偏移为锚，不写回工程', async (context) => {
+  const calls = [];
+  const { app, input } = cameraProject(context, async (command, { request }) => {
+    calls.push([command, request]);
+    await Promise.resolve();
+    return { offsetFrames: calls.length === 1 ? -12 : 18, matchedFrames: 100, confidence: 0.95 };
+  });
+  const before = structuredClone({ app, input });
+  const events = [];
+  const result = await matchCameras(app, input, 'main', context.signal, (slot, done) =>
+    events.push([slot, done, calls.length])
+  );
+  assert.deepEqual(events, [
+    ['left', 1, 1],
+    ['right', 2, 2],
+  ]);
+  assert.deepEqual(
+    result.map((item) => item.offsetFrames),
+    [-22, -10, 8]
+  );
+  assert.deepEqual({ app, input }, before);
+  assert.equal(calls.length, 2);
+  for (const [index, [command, request]] of calls.entries()) {
+    const target = index ? 'right' : 'left';
+    assert.deepEqual(
+      [command, request.mode, request.workspaceId, request.timeline.fps],
+      ['audio_workbench', 'sync', 'session', 25]
+    );
+    assert.deepEqual(request.assets, { main: 'media_main', [target]: 'media_' + target });
+    assert.ok(!request.automation.points.some((point) => point.speed !== 1 || point.gain !== 1));
+    assert.equal(request.timeline.clips.length, 2);
+    assert.deepEqual(
+      request.clipIds,
+      request.timeline.clips.map((part) => part.id)
+    );
+    assert.deepEqual(
+      request.timeline.clips.map((part) => [part.asset, part.start, part.in, part.duration]),
+      [
+        ['main', 0, 0, 200],
+        [target, 0, 0, index ? 175 : 150],
+      ]
+    );
+    assert.equal(validateTimeline(request.timeline, app.assets), 200);
+  }
+});
+
+test('不可靠、各自有交集却没有共同一秒或中途取消时不返回部分偏移', async (context) => {
+  const valid = { offsetFrames: 0, confidence: 0.8, matchedFrames: 80 };
+  const answers = [];
+  const { app, input } = cameraProject(context, async () => {
+    const answer = answers.shift();
+    if (answer instanceof Error) throw answer;
+    return answer;
+  });
+  const before = structuredClone(input);
+  for (const bad of [
+    { ...valid, confidence: 0.49 },
+    { ...valid, matchedFrames: 12 },
+    { ...valid, matchedFrames: 176 },
+    new Error('ambiguous'),
+  ]) {
+    answers.push(valid, bad);
+    await assert.rejects(
+      matchCameras(app, input, 'main', context.signal, () => {}),
+      /手动|人工/
+    );
+    assert.equal(answers.length, 0);
+    assert.deepEqual(input, before);
+  }
+  answers.push({ ...valid, offsetFrames: -60 }, { ...valid, offsetFrames: 100 });
+  await assert.rejects(
+    matchCameras(app, input, 'main', context.signal, () => {}),
+    /共同|重叠/
+  );
+  const abort = new AbortController();
+  answers.push(valid, valid);
+  await assert.rejects(
+    matchCameras(app, input, 'main', abort.signal, () => abort.abort()),
+    { name: 'AbortError' }
+  );
+  assert.equal(answers.length, 1);
+  assert.deepEqual(input, before);
+  app.assets.left = { ...app.assets.left, asset_id: 'replaced' };
+  await assert.rejects(
+    matchCameras(app, input, 'main', context.signal, () => {}),
+    /素材|机位/
+  );
+  app.assets.left = input[0].asset;
+  input[2].asset.has_audio = false;
+  await assert.rejects(
+    matchCameras(app, input, 'main', context.signal, () => {}),
+    /手动|人工/
+  );
+  assert.equal(answers.length, 1);
+});
+
+test('同步期间切换工程、帧率或重新绑定机位后，不再读取下一个素材或返回旧结果', async (context) => {
+  const calls = [];
+  const { app, input } = cameraProject(context, async (command, { request }) => {
+    calls.push(request.assets);
+    return { offsetFrames: 0, matchedFrames: 75, confidence: 0.98 };
+  });
+  for (const change of [
+    (current) => {
+      current.editorProject.generation++;
+    },
+    (current) => {
+      current.timeline.fps = 30;
+    },
+    (current) => {
+      current.assets.right = { ...current.assets.right, asset_id: 'another' };
+    },
+  ]) {
+    calls.length = 0;
+    const current = structuredClone(app);
+    await assert.rejects(
+      matchCameras(current, input, 'main', context.signal, () => change(current)),
+      /变化|重新/
+    );
+    assert.deepEqual(calls, [{ main: 'media_main', left: 'media_left' }]);
+  }
+});
+
+test('波形分析中取消只停止当前任务，忽略晚到的成功回执', async (context) => {
+  const controller = new AbortController();
+  const calls = [];
+  const { app, input } = cameraProject(context, async (command, args) => {
+    calls.push([command, args.request?.id ?? args.id]);
+    if (command === 'audio_workbench') controller.abort();
+    return { offsetFrames: 0, matchedFrames: 100, confidence: 0.99 };
+  });
+  await assert.rejects(matchCameras(app, input, 'main', controller.signal, assert.fail), {
+    name: 'AbortError',
+  });
+  assert.ok(calls[0][1]);
+  assert.deepEqual(calls, [
+    ['audio_workbench', calls[0][1]],
+    ['cancel_audio_workbench', calls[0][1]],
+  ]);
 });

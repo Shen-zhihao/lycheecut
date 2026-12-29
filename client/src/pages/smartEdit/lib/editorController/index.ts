@@ -80,13 +80,14 @@ export interface EditorController {
   parsedParams: () => Record<string, unknown>;
   compose: (
     path?: string,
-    preview?: { timeline: Timeline; editing: Editing; subtitles: boolean }
+    preview?: { timeline: Timeline; editing: Editing; subtitles: boolean },
+    rootId?: string
   ) =>
     | ComposeTask
     | {
         schema_version: 1;
         kind: 'timeline';
-        timeline: Timeline;
+        timeline: import('@/domain/timelineBook').RenderTimeline;
         editing: Editing;
         subtitles: boolean;
         assets: ReturnType<typeof import('@/native').rendererAssets>;

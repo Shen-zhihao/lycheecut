@@ -5,6 +5,7 @@ const { framingSamples } = require('./framing.cjs');
 const { summarize } = require('./movieQuality.cjs');
 const { normalizeEditing } = require('./runtime/editing.js');
 const { timelineProjection } = require('./timeline.cjs');
+const { mediaSlots } = require('./sequenceGraph.cjs');
 const { runTimeline } = require('./timeline-run.cjs');
 const { measureMovie, cutEdgeFindings, mergeVisual } = require('./wholeReview.cjs');
 
@@ -36,17 +37,16 @@ async function runTimelineReview(job, { signal, emit }) {
       Object.hasOwn(job, key)
     ) ||
     !Array.isArray(timeline?.clips) ||
-    (!timeline.clips.length && !timeline.graphics?.length) ||
+    (!timeline.clips.length && !timeline.graphics?.length && !timeline.nested?.length) ||
     !job.assets ||
     !process.env.LIKEAI_WORK_DIR
   )
     throw Error('审片任务格式无效。');
-  const assets = Object.fromEntries(
-    [...timeline.clips, ...(timeline.graphics ?? []).filter((layer) => layer.kind === 'image')].map(
-      (clip) => [clip.asset, { ...job.assets[clip.asset] }]
-    )
-  );
   const editing = normalizeEditing({ automation: job.editing?.automation });
+  // 嵌套任务交由渲染入口统一核对完整依赖，保留非嵌套审片原有的局部素材选择。
+  const assets = timeline.nested?.length
+    ? job.assets
+    : Object.fromEntries(Array.from(mediaSlots(timeline), (slot) => [slot, { ...job.assets[slot] }]));
   const { total, map } = timelineProjection(timeline, assets, editing);
   if (
     !Array.isArray(coverage) ||
@@ -75,13 +75,15 @@ async function runTimelineReview(job, { signal, emit }) {
     throw Error('取景范围无效。');
   const full = coverage.length === 1 && coverage[0].startFrame === 0 && coverage[0].endFrame === total;
   const boundaries = new Set();
-  let audio = false;
-  for (const clip of timeline.clips) {
-    const track = timeline.tracks.find((item) => item.id === clip.track);
-    const asset = assets[clip.asset];
-    if (!track.muted && (asset.kind === 'audio' || (asset.kind === 'video' && asset.has_audio === true)))
-      audio = true;
-    if (track.kind !== 'video' || track.hidden) continue;
+  let audio = timeline.nested?.some((item) => !item.muted && !item.disabled) ?? false;
+  for (const clip of [...timeline.clips, ...(timeline.nested ?? []).filter((item) => !item.disabled)]) {
+    if (clip.track !== undefined) {
+      const track = timeline.tracks.find((item) => item.id === clip.track);
+      const asset = assets[clip.asset];
+      if (!track.muted && (asset.kind === 'audio' || (asset.kind === 'video' && asset.has_audio === true)))
+        audio = true;
+      if (track.kind !== 'video' || track.hidden) continue;
+    }
     for (const edge of [clip.start, clip.start + clip.duration]) {
       const frame = Math.round(map.toOutput(edge / timeline.fps) * timeline.fps);
       if (

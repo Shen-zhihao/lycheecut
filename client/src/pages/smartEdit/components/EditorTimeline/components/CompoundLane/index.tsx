@@ -1,6 +1,6 @@
 // 复合片段是原时间线的一层折叠视图。进入后原轨道就地展开，所有成员仍共用一份历史。
 import type { KeyboardEvent, MouseEvent, PointerEvent } from 'react';
-import { Button, Icon } from '@/components/ui';
+import { Button, Icon, IconButton } from '@/components/ui';
 import type { Compound } from '@/pages/smartEdit/lib/clipCollections';
 import type { MultitrackEditing } from '@/pages/smartEdit/hooks/useMultitrack';
 import type { TrackItem, TrackRow } from '@/pages/smartEdit/lib/timelineRows';
@@ -15,10 +15,21 @@ type Props = {
   map: TimeMap;
   pxSec: number;
   locked: boolean;
+  onExtract?: (id: string, name: string) => void;
   onMove: (e: PointerEvent, id: string) => void;
   onMenu: (e: MouseEvent<HTMLElement> | KeyboardEvent<HTMLElement>, row: TrackRow, item: TrackItem) => void;
 };
-export default function CompoundLane({ item, editing, selected, map, pxSec, locked, onMove, onMenu }: Props) {
+export default function CompoundLane({
+  item,
+  editing,
+  selected,
+  map,
+  pxSec,
+  locked,
+  onMove,
+  onMenu,
+  onExtract,
+}: Props) {
   const { t } = editing;
   const first = t.clips.find((c) => c.id === item.ids[0]);
   const track = t.tracks.find((t) => t.id === first?.track);
@@ -53,6 +64,16 @@ export default function CompoundLane({ item, editing, selected, map, pxSec, lock
         >
           {open ? '完成编辑' : '复合片段'}
         </Button>
+        {onExtract && (
+          <IconButton
+            variant="ghost"
+            size="sm"
+            label={'转为子序列 ' + item.name}
+            icon={<Icon name="layers" size={15} />}
+            disabled={locked || anyLocked}
+            onClick={() => onExtract(item.id, item.name)}
+          />
+        )}
       </div>
       <div className="editor-track-lane">
         <div

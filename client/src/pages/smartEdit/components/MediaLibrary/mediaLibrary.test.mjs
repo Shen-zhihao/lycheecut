@@ -131,6 +131,20 @@ function place(app, changes = {}) {
   return placeSource(app, { ...options, ...changes });
 }
 
+test('主轨插入跨越子序列时在插入点让出空位，不改变子取材时间', () => {
+  const app = project();
+  app.timeline.nested = [{ id: 'part', sourceId: 'group', start: 30, in: 12, duration: 60, muted: true }];
+  const { timeline } = place(app);
+  assert.deepEqual(
+    timeline.nested.map((item) => [item.start, item.in, item.duration, item.muted]),
+    [
+      [30, 12, 15, true],
+      [60, 27, 45, true],
+    ]
+  );
+  assert.notEqual(timeline.nested[0].id, timeline.nested[1].id);
+  assert.equal(app.timeline.nested.length, 1);
+});
 test('插入只顺移目标轨，片内切开保留原入点、音量与后续片段，原工程不变', () => {
   const app = project();
   const before = structuredClone(app);

@@ -29,7 +29,11 @@ function toggle(selected: string[], id: string) {
 export function BatchExport({ app, state, busy, error, onSubmit, onClose }: BatchExportProps) {
   const { timelineBook, timelineActive, timeline, editing, subtitles, timeMap, assets, captionProblem } = app;
   const { settings, options } = state;
-  const [tabIds, setTabIds] = useState(() => (timeline?.clips.length ? [timelineBook.activeId] : []));
+  const [tabIds, setTabIds] = useState(() =>
+    timeline?.clips.length || timeline?.nested?.length || timeline?.graphics?.length
+      ? [timelineBook.activeId]
+      : []
+  );
   const [presetIds, setPresetIds] = useState(['current']);
   const [issue, setIssue] = useState('');
   const plan = useMemo(
@@ -115,7 +119,9 @@ export function BatchExport({ app, state, busy, error, onSubmit, onClose }: Batc
             {timelineBook.tabs.map((tab) => {
               const active = tab.id === timelineBook.activeId;
               const source = active ? timeline : tab.draft?.timeline;
-              const empty = !source?.clips.length;
+              const count =
+                (source?.clips.length ?? 0) + (source?.nested?.length ?? 0) + (source?.graphics?.length ?? 0);
+              const empty = !source || !count;
               const range = options.rangeOnly && plan.tasks.find((task) => task.tab.id === tab.id)?.frames;
               return (
                 <label key={tab.id} className="batch-export-option">
@@ -142,7 +148,7 @@ export function BatchExport({ app, state, busy, error, onSubmit, onClose }: Batc
                             frameTime(range.start, source.fps) +
                             ' – O ' +
                             frameTime(range.end - 1, source.fps)
-                          : source.clips.length + ' 个片段 · ' + source.width + ' × ' + source.height}
+                          : count + ' 个片段 · ' + source.width + ' × ' + source.height}
                     </span>
                   </span>
                 </label>

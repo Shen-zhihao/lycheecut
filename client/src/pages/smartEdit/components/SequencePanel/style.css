@@ -1,0 +1,110 @@
+/* 嵌套引用列表独立滚动，编辑区在窄窗口下排列到列表下方。 */
+.sequence-workbench {
+  display: grid;
+  grid-template-columns: minmax(240px, 2fr) minmax(0, 3fr);
+  gap: var(--space-5);
+  font-size: var(--font-body);
+  color: var(--ink);
+}
+.sequence-workbench header,
+.sequence-row,
+.sequence-input,
+.sequence-switches,
+.sequence-issue {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.sequence-list,
+.sequence-editor {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: var(--space-3);
+}
+.sequence-list {
+  padding-right: var(--space-4);
+  border-right: 1px solid var(--line);
+}
+.sequence-workbench header > strong,
+.sequence-row > span:first-of-type,
+.sequence-input .ui-input {
+  flex: 1;
+  min-width: 0;
+}
+.sequence-workbench header > strong,
+.sequence-row b,
+.sequence-row small {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.sequence-rows {
+  max-height: min(42dvh, 320px);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.sequence-row.ui-bare {
+  width: 100%;
+  padding: var(--space-2);
+  border-radius: var(--space-2);
+  text-align: left;
+  font-size: var(--font-small);
+  color: var(--hint);
+}
+.sequence-row:hover {
+  background: var(--raise);
+}
+.sequence-row[aria-pressed='true'] {
+  background: var(--scene-soft);
+  box-shadow: inset 3px 0 var(--scene);
+}
+.sequence-row > strong {
+  color: var(--scene);
+  font-family: var(--mono);
+}
+.sequence-row small,
+.sequence-summary {
+  font: var(--font-caption) / 1.6 var(--mono);
+  color: var(--muted);
+}
+.sequence-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3) var(--space-4);
+}
+.sequence-switches {
+  gap: var(--space-5);
+}
+.sequence-down svg {
+  transform: rotate(180deg);
+}
+.sequence-issue {
+  color: var(--err);
+  font-size: var(--font-small);
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
+}
+.sequence-panel .sequence-remove {
+  margin-right: auto;
+  color: var(--err);
+}
+@media (max-width: 740px) {
+  .sequence-workbench {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-3);
+  }
+  .sequence-list {
+    border-right: 0;
+    padding-right: 0;
+  }
+  .sequence-rows {
+    max-height: 20dvh;
+  }
+}
+@media (max-width: 400px) {
+  .sequence-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

@@ -65,7 +65,7 @@ export function wholeSource(
   timeline: Timeline,
   editing: Editing,
   assets: Record<string, { kind: string; has_audio?: boolean; missing?: boolean }>
-): { voice: Clip[]; music: Clip[]; frames: number };
+): { voice: Clip[]; masterVoice: Clip[]; music: Clip[]; frames: number };
 export function mergeCuts<T extends Timeline>(
   timeline: T,
   editing: Editing,

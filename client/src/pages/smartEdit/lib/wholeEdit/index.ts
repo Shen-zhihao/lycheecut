@@ -64,6 +64,7 @@ export function wholeJob(
 ) {
   const source = app.compose();
   if (!('kind' in source) || !app.timeline) throw Error('请先打开多轨工程。');
+  if (source.timeline.nested?.length) throw Error('请进入子序列后压缩停顿。');
   if (app.captionProblem && captions === app.editing.captions) throw Error('请先核对字幕与主轨时间。');
   const { timeline } = source;
   keepFrames = Math.max(1, Math.round((keepFrames * timeline.fps) / 30));

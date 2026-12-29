@@ -9,13 +9,22 @@ const { timelineProgress } = require('./timelineProgress.cjs');
 const { timelineProjection, timelineXML, sequenceLayout } = require('./timeline.cjs');
 const { probeMediaDuration } = require('./runtime/mediaDuration.js');
 const { verifyAssets } = require('./job.cjs');
+const { hashFile } = require('./media-cache.cjs');
 const { normalizeEditing } = require('./runtime/editing.js');
 const { captionRows, hasVisibleCaptions, visibleCaptionTracks } = require('./runtime/caption-layer.js');
 const { analysisProfile } = require('./analysis-profile.cjs');
 const { mediaFailure, runMediaTool } = require('./media-process.cjs');
 const { planRange, finalMedia } = require('./timelineExport.cjs');
 const { serveCached } = require('./timeline-cache.cjs');
-const { previewSettings, createPreviewSession, snapshotPreviewSources } = require('./previewProxy.cjs');
+const { prepareSequences } = require('./sequenceRender.cjs');
+const { mediaSlots } = require('./sequenceGraph.cjs');
+const { watchDiskSpace } = require('./resources.cjs');
+const {
+  previewSettings,
+  createPreviewSession,
+  snapshotPreviewSources,
+  sourceStamp,
+} = require('./previewProxy.cjs');
 const { mltOptions, budget, encodeWithFallback } = require('./media-encoding.cjs');
 function encodingOptions({ preview = false, analysis = false, duration, width, height, plan }) {
   if (preview && analysis) throw Error('分析编码不能使用交互预览模式');
@@ -44,6 +53,9 @@ function encodingOptions({ preview = false, analysis = false, duration, width, h
 }
 async function inspectAssets(assets, signal, finalExport) {
   await verifyAssets(assets);
+  return probeAssets(assets, signal, finalExport);
+}
+async function probeAssets(assets, signal, finalExport, nested = false) {
   const probes = new Map();
   for (const [id, a] of Object.entries(assets))
     if (a.kind !== 'image') {
@@ -54,7 +66,23 @@ async function inspectAssets(assets, signal, finalExport) {
       const data = await new Promise((resolve, reject) => {
         const p = spawn(
           process.env.LIKEAI_FFPROBE || 'ffprobe',
-          ['-v', 'error', '-show_entries', entries, '-of', 'json', a.path],
+          [
+            '-v',
+            'error',
+            ...(nested
+              ? [
+                  '-protocol_whitelist',
+                  'file',
+                  '-format_whitelist',
+                  'mov,matroska,webm,avi,mpeg,mpegts,mp3,wav,flac,ogg,aac',
+                ]
+              : []),
+            '-show_entries',
+            entries,
+            '-of',
+            'json',
+            a.path,
+          ],
           { windowsHide: true, signal, timeout: 20000 }
         );
         let text = '';
@@ -151,9 +179,99 @@ async function servePreviewCache(req, res, url, status, session, total, work) {
   }
 }
 
-async function runTimeline(
+async function verifySequenceAssets(job, signal) {
+  const assets = structuredClone(job.assets);
+  const slots = mediaSlots(job.timeline);
+  for (const source of Object.values(job.timeline.sequenceSources ?? {}))
+    for (const slot of mediaSlots(source?.timeline)) slots.add(slot);
+  if (
+    !assets ||
+    typeof assets !== 'object' ||
+    Array.isArray(assets) ||
+    slots.size > 1024 ||
+    Object.keys(assets).length !== slots.size
+  )
+    throw Error('嵌套工程素材表与引用不匹配。');
+  const originals = new Map();
+  for (const slot of slots) {
+    const asset =
+      typeof slot === 'string' &&
+      /^[a-z][a-z0-9_]{0,31}$/.test(slot) &&
+      Object.hasOwn(assets, slot) &&
+      assets[slot];
+    const file = asset?.path;
+    if (
+      !['image', 'audio', 'video'].includes(asset?.kind) ||
+      typeof file !== 'string' ||
+      !path.isAbsolute(file) ||
+      /^[\\/]{2}|[\r\n\0]/.test(file) ||
+      !fs.lstatSync(file, { throwIfNoEntry: false })?.isFile() ||
+      (asset.sha256 !== undefined &&
+        (typeof asset.sha256 !== 'string' || !/^[a-f0-9]{64}$/i.test(asset.sha256)))
+    )
+      throw Error('子序列素材槽位、路径或摘要无效。');
+    originals.set(file, sourceStamp(file));
+  }
+  const digests = new Map();
+  for (const asset of Object.values(assets)) {
+    signal.throwIfAborted();
+    const digest = digests.get(asset.path) ?? (await hashFile(asset.path, signal));
+    digests.set(asset.path, digest);
+    if (asset.sha256 !== undefined && asset.sha256.toLowerCase() !== digest)
+      throw Error('素材在任务保存后发生变化。');
+    asset.sha256 = digest;
+  }
+  return { assets, originals };
+}
+
+async function runTimeline(job, options) {
+  const { signal, preview, analysis, workDir, emit } = options;
+  signal.throwIfAborted();
+  if (!job.timeline?.nested?.length) return renderTimeline(job, options);
+  const { assets, originals } = await verifySequenceAssets(job, signal);
+  const sequenceFiles = preview ? new Map() : undefined;
+  const probes = await probeAssets(assets, signal, true, true);
+  const projection = timelineProjection(job.timeline, assets, job.editing, { analysis });
+  if (job.delivery?.profile?.kind === 'subtitles')
+    return renderTimeline(job, options, { probes, projection, originals });
+  const base = path.resolve(workDir || process.env.LIKEAI_WORK_DIR);
+  fs.mkdirSync(base, { recursive: true });
+  if (!fs.lstatSync(base).isDirectory()) throw Error('子序列工作目录无效。');
+  const work = fs.mkdtempSync(path.join(base, 'sequences-'));
+  try {
+    const disk = new AbortController();
+    const active = AbortSignal.any([signal, disk.signal]);
+    const guard = watchDiskSpace([work], (error) => disk.abort(error));
+    let flat;
+    try {
+      active.throwIfAborted();
+      flat = await prepareSequences({ ...job, assets }, projection.sequences, probes, {
+        work,
+        signal: active,
+        report: (value) => emit('progress', value),
+        requireCaptionRenderer,
+        sequenceFiles,
+      });
+      guard.inspect();
+      active.throwIfAborted();
+    } catch (error) {
+      throw disk.signal.reason ?? error;
+    } finally {
+      guard.stop();
+    }
+    signal.throwIfAborted();
+    for (const [file, stamp] of originals)
+      if (sourceStamp(file) !== stamp) throw Error('子序列素材已变化，请重新打开工程。');
+    return await renderTimeline(flat, options, { probes, projection, originals, sequenceFiles });
+  } finally {
+    fs.rmSync(work, { recursive: true, force: true });
+  }
+}
+
+async function renderTimeline(
   job,
-  { preview, analysis = false, cacheBase = true, signal, emit, workDir, inspectMovie }
+  { preview, analysis = false, cacheBase = true, signal, emit, workDir, inspectMovie },
+  preparedSequences
 ) {
   job = { ...job, editing: normalizeEditing(job.editing) };
   const settings = preview === true ? previewSettings(job.previewSettings) : undefined;
@@ -171,8 +289,13 @@ async function runTimeline(
       : [];
   if (captionTracks.length) await requireCaptionRenderer(signal);
   const originals = settings && snapshotPreviewSources(job);
-  let probes = await inspectAssets(job.assets, signal, finalExport || !!job.delivery || preview === true);
-  let projection = timelineProjection(job.timeline, job.assets, job.editing, { analysis });
+  if (originals && preparedSequences)
+    for (const [file, stamp] of preparedSequences.originals) originals.set(file, stamp);
+  let probes =
+    preparedSequences?.probes ??
+    (await inspectAssets(job.assets, signal, finalExport || !!job.delivery || preview === true));
+  let projection =
+    preparedSequences?.projection ?? timelineProjection(job.timeline, job.assets, job.editing, { analysis });
   // 选区可能裁掉整条主轨或最长的一句。先按目标画幅分配全片行位，仅保存本次渲染的排版，
   // 不把选区外的文字和时码带进切片。普通导出和视频预设共用这一份行位。
   if (
@@ -185,8 +308,9 @@ async function runTimeline(
       rows.map(({ id, style, height, offset }) => [id, { style, height, offset }])
     );
   }
-  // 非 30 帧序列沿用显式编码通道，避免旧版分段拼接/直出假定每帧 1600 个采样。
-  if (!detailed && finalExport && projection.fps !== 30 && !job.verifyMovie) {
+  // 旧版缓存探测限制一小时，分段拼接假定每帧 1600 个采样。超长嵌套和非 30 帧序列使用显式编码。
+  const longSequence = preparedSequences && projection.total > 3600 * projection.fps;
+  if (!detailed && finalExport && (projection.fps !== 30 || longSequence) && !job.verifyMovie) {
     const { width, height } = job.timeline;
     const delivery = job.delivery ?? { width, height, start: 0, end: projection.total, x: 0.5, y: 0.5 };
     job = {
@@ -221,7 +345,16 @@ async function runTimeline(
   const work = path.resolve(workDir || process.env.LIKEAI_WORK_DIR);
   const frames = job.delivery ? job.delivery.end - job.delivery.start : total;
   const session =
-    settings && createPreviewSession(job, probes, { settings, total, work, signal, report, originals });
+    settings &&
+    createPreviewSession(job, probes, {
+      settings,
+      total,
+      work,
+      signal,
+      report,
+      originals,
+      sequenceFiles: preparedSequences?.sequenceFiles,
+    });
   const runtime = timelineBackend(job.timeline, {
     preferFfmpeg: session?.windowed || job.preferFfmpeg === true,
   });
@@ -429,6 +562,7 @@ async function runTimeline(
                 report,
                 runtime,
                 sequence,
+                nested: !!preparedSequences,
                 sourceTotal,
                 map,
                 total,

@@ -285,6 +285,676 @@ test('MLT 可执行时普通时间线仍优先使用它，特效路径的工具�
 
 const graphicBox = { id: 'plate', start: 3, duration: 7, x: 50, y: 50, width: 50, height: 50, opacity: 100 };
 const redPlate = { ...graphicBox, kind: 'shape', shape: 'rectangle', color: '#ff0000' };
+const instance = { id: 'take', sourceId: 'child', start: 0, in: 0, duration: 10 };
+const sequence = (canvas, editing = {}, subtitles = false) => ({ timeline: canvas, editing, subtitles });
+const parent = (nested, sequenceSources) => ({
+  ...timeline,
+  tracks: [],
+  clips: [],
+  nested,
+  ...(sequenceSources && { sequenceSources }),
+});
+const plateSequence = sequence({ ...timeline, clips: [], graphics: [redPlate] });
+
+test('嵌套按子序列变速后的帧数裁剪，禁用尾段仍参与父级时长', () => {
+  const fast = { automation: { version: 1, points: [{ at: 0, speed: 2, gain: 1 }] } };
+  const child = sequence(plateSequence.timeline, fast);
+  const take = { ...instance, in: 2, duration: 3 };
+  const canvas = parent([take, { ...take, id: 'tail', start: 21, disabled: true }], { child });
+  const { sourceTotal, total } = timelineProjection(canvas, {}, fast);
+  assert.deepEqual([sourceTotal, total], [24, 12]);
+  assert.throws(() => timelineProjection(parent([{ ...take, in: 3 }], { child }), {}), /子序列.*(范围|时长)/);
+  const slow = { automation: { version: 1, points: [{ at: 0, speed: 0.25, gain: 1 }] } };
+  const long = sequence(
+    { ...timeline, clips: [], graphics: [{ ...redPlate, start: 0, duration: 54000 }] },
+    slow
+  );
+  assert.equal(timelineProjection(parent([{ ...instance, in: 215990 }], { child: long }), {}).total, 10);
+});
+
+test('嵌套图拒绝循环、缺失、异帧率、不可达快照及从短路径复用的第五层', () => {
+  const child = sequence(parent([instance]));
+  const ref = (sourceId) => ({ ...instance, id: sourceId, sourceId });
+  const graph = {
+    child: plateSequence,
+    b: child,
+    c: sequence(parent([ref('b')])),
+    d: sequence(parent([ref('c')])),
+  };
+  const nested = [instance, { ...ref('d'), start: 10 }];
+  assert.equal(timelineProjection(parent(nested, graph), {}).total, 20);
+  const invalid = [
+    parent([instance]),
+    parent([instance], {}),
+    parent([{ ...instance, disabled: true }], { child }),
+    parent([instance], { child: sequence(parent([ref('b')])), b: child }),
+    parent([instance], { child: sequence({ ...plateSequence.timeline, fps: 25 }) }),
+    parent([instance], graph),
+    parent([instance, ref('e')], { ...graph, e: sequence(parent([ref('d')])) }),
+    parent([], { child: plateSequence }),
+  ];
+  for (const canvas of invalid) assert.throws(() => timelineProjection(canvas, {}), /嵌套|子序列/);
+});
+
+test('嵌套实例、快照和素材只允许工程字段，拒绝路径、任务参数和继承槽位', () => {
+  const canvas = {
+    ...timeline,
+    clips: [],
+    graphics: [redPlate],
+    nested: [instance],
+    sequenceSources: { child: plateSequence },
+  };
+  const takes = Array.from({ length: 64 }, (_, index) => ({
+    ...instance,
+    id: 'i' + index,
+    start: index * 10,
+  }));
+  assert.equal(timelineProjection({ ...canvas, nested: takes }, {}).total, 640);
+  for (const nested of [null, {}, [null], [instance, instance], [...takes, instance]])
+    assert.throws(() => timelineProjection({ ...canvas, nested }, {}));
+  for (const patch of [
+    { id: 'a'.repeat(65) },
+    { sourceId: '../child' },
+    { sourceId: 'constructor' },
+    { in: -1 },
+    { start: 0.5 },
+    { start: 216000 },
+    { duration: 0 },
+    { muted: 1 },
+    { disabled: 'false' },
+    { volumeDb: -61 },
+    { volumeDb: 12.1 },
+    { volumeDb: NaN },
+    { path: '/no-media' },
+  ])
+    assert.throws(() => timelineProjection({ ...canvas, nested: [{ ...instance, ...patch }] }, {}));
+  for (const patch of [
+    { assets: {} },
+    { job: {} },
+    { output: { path: '/no-output' } },
+    { subtitles: 'true' },
+    { editing: { delivery: {} } },
+    { editing: { caption_style: { path: '/no-font' } } },
+    { timeline: { ...plateSequence.timeline, sequenceSources: {} } },
+    { timeline: { ...plateSequence.timeline, workDir: '/no-work' } },
+    { timeline: { ...timeline, clips: [{ ...clip, asset: 'constructor' }] } },
+    { timeline: { ...timeline, clips: [{ ...clip, asset: ['red'] }] } },
+    { timeline: { ...timeline, clips: [{ ...clip, effects: { lut: { path: '/no-lut' } } }] } },
+  ])
+    assert.throws(() =>
+      timelineProjection(
+        { ...canvas, sequenceSources: { child: { ...plateSequence, ...patch } } },
+        { red: { kind: 'video', duration: 1 } }
+      )
+    );
+});
+
+function nestedRender(context) {
+  const media = setup(context);
+  const { root, env, run } = media;
+  for (const key of [
+    'LIKEAI_MEDIA_CACHE_DIR',
+    'LIKEAI_WORK_DIR',
+    'LIKEAI_MEDIA_HARDWARE',
+    'LIKEAI_MLT_ROOT',
+  ]) {
+    const previous = process.env[key];
+    process.env[key] = key === 'LIKEAI_WORK_DIR' ? root : env[key];
+    context.after(() => {
+      if (previous === undefined) delete process.env[key];
+      else process.env[key] = previous;
+    });
+  }
+  let index = 0;
+  async function render(source, delivery, extension = 'mp4') {
+    const file = path.join(root, 'result-' + ++index + '.' + extension);
+    const events = [];
+    let intermediates;
+    await runTimeline(
+      { kind: 'timeline', ...source, delivery, output: { path: file } },
+      {
+        preview: false,
+        workDir: root,
+        signal: AbortSignal.timeout(25000),
+        emit(type, data) {
+          events.push({ type, ...data });
+          if (type === 'result')
+            intermediates = fs
+              .readdirSync(root, { recursive: true })
+              .filter((name) => path.basename(name) === 'sequence.mov').length;
+        },
+      }
+    );
+    const results = events.filter((event) => event.type === 'result');
+    assert.equal(results.length, 1);
+    assert.equal(results[0].verifiedSha256, digest(file));
+    return { file, events, receipt: results[0], intermediates };
+  }
+  function pixels(file, width = 192, height = 128) {
+    const rgb = run(['-xerror', '-i', file, '-an', '-f', 'rawvideo', '-pix_fmt', 'rgb24', 'pipe:1']);
+    return (frame, x = width / 2, y = height / 2) => {
+      const start = ((frame * height + y) * width + x) * 3;
+      return [...rgb.subarray(start, start + 3)];
+    };
+  }
+  return { ...media, render, pixels };
+}
+
+const selection = { width: 192, height: 128, x: 0.5, y: 0.5, start: 0, end: 30 };
+test('嵌套子画面按数组顺序合成，父图文在上，重复实例复用同一份音画并保持源快照', async (context) => {
+  const { asset, render, pixels, root } = nestedRender(context);
+  const assets = { red: asset('red', 450), blue: asset('blue', 900) };
+  const child = sequence({
+    ...timeline,
+    clips: [{ ...clip, asset: 'blue' }],
+    graphics: [{ ...redPlate, start: 12, duration: 6 }],
+  });
+  const source = {
+    assets,
+    timeline: {
+      ...timeline,
+      nested: [
+        { ...instance, start: 5, in: 2, duration: 20 },
+        { ...instance, id: 'top', start: 17, in: 1, duration: 4, muted: true },
+        { ...instance, id: 'tail', start: 30, disabled: true },
+      ],
+      sequenceSources: { child },
+      graphics: [{ ...redPlate, start: 16, duration: 2, color: '#00ff00' }],
+    },
+    editing: {},
+    subtitles: false,
+  };
+  const before = structuredClone(source);
+  const { file, receipt, intermediates } = await render(source);
+  assert.equal(intermediates, 1);
+  assert.deepEqual(source, before);
+  assert.equal(receipt.verifiedFrames, 40);
+  const rgb = pixels(file);
+  for (const [frame, channel] of [
+    [4, 0],
+    [5, 2],
+    [14, 2],
+    [15, 0],
+    [16, 1],
+    [17, 1],
+    [18, 2],
+    [21, 2],
+    [24, 2],
+    [25, 0],
+  ])
+    assert.ok(rgb(frame)[channel] > 210, frame + ' ' + rgb(frame));
+  assert.ok(rgb(39).every((v) => v < 15));
+  assert.ok((await render(source)).events.some((e) => e.stage === 'cache-hit'));
+  assert.ok(!fs.readdirSync(root).some((name) => name.startsWith('sequences-')));
+});
+
+test('嵌套在五档工程帧率下按子级快放后的出点取帧，跨层选区正确换算自定义帧率', async (context) => {
+  const { render, pixels } = nestedRender(context);
+  for (const fps of [24, 25, 30, 50, 60]) {
+    const child = sequence(
+      { ...timeline, fps, clips: [], graphics: [{ ...redPlate, start: 8, duration: 12 }] },
+      { automation: { version: 1, points: [{ at: 0, speed: 2, gain: 1 }] } }
+    );
+    const sub = sequence({ ...parent([{ ...instance, in: 1, duration: 9 }]), fps });
+    const canvas = { ...parent([{ ...instance, sourceId: 'sub', in: 1, duration: 8 }], { child, sub }), fps };
+    const source = { timeline: canvas, assets: {}, editing: {}, subtitles: false };
+    const { file, receipt } = await render(source);
+    assert.equal(receipt.verifiedFrames, 8);
+    const pixel = pixels(file);
+    assert.deepEqual(
+      [1, 2, 7].map((i) => pixel(i)[0] > 200),
+      [false, true, true],
+      String(fps)
+    );
+    const custom = await render(
+      source,
+      {
+        ...selection,
+        start: 1,
+        end: 8,
+        profile: { kind: 'video', codec: 'h264', container: 'mov', audio: 'pcm', fps: 60, encoder: 'cpu' },
+      },
+      'mov'
+    );
+    assert.equal(custom.receipt.verifiedFrames, Math.round((7 * 60) / fps));
+    assert.equal(custom.receipt.audioSamples, 7 * (48000 / fps));
+    const selected = pixels(custom.file);
+    assert.ok(selected(0)[0] < 15 && selected(custom.receipt.verifiedFrames - 1)[0] > 200);
+  }
+});
+
+test('嵌套混音保留父子两路声音、实例静音及增益，WAV 选区精确到采样', async (context) => {
+  const { render, asset, run } = nestedRender(context);
+  const assets = { red: asset('red', 450), blue: asset('blue', 900) };
+  const child = sequence({ ...timeline, clips: [{ ...clip, asset: 'blue' }] });
+  const nested = [
+    instance,
+    { ...instance, id: 'quiet', start: 10, volumeDb: -6 },
+    { ...instance, id: 'mute', start: 20, muted: true },
+  ];
+  const source = {
+    timeline: { ...timeline, nested, sequenceSources: { child } },
+    assets,
+    editing: {},
+    subtitles: false,
+  };
+  const delivery = { ...selection, start: 1, end: 29, profile: { kind: 'audio', codec: 'wav' } };
+  const { file, receipt } = await render(source, delivery, 'wav');
+  assert.equal(receipt.audioSamples, 44800);
+  const bytes = run(['-i', file, '-ac', '1', '-f', 's16le', 'pipe:1']);
+  const amplitude = (start, hz) => {
+    let x = 0,
+      y = 0;
+    for (let i = 0; i < 4800; i++) {
+      const sample = bytes.readInt16LE(2 * (start * 1600 + i));
+      const angle = (2 * Math.PI * hz * i) / 48000;
+      x += sample * Math.cos(angle);
+      y += sample * Math.sin(angle);
+    }
+    return Math.hypot(x, y) / 2400;
+  };
+  const first = amplitude(2, 900);
+  assert.ok(first > 1800 && Math.abs(amplitude(12, 900) / first - 0.5) < 0.025 && amplitude(22, 900) < 80);
+  for (const start of [2, 12, 22]) assert.ok(amplitude(start, 450) > 1800);
+  const muted = {
+    ...source,
+    assets: { blue: assets.blue },
+    timeline: { ...source.timeline, clips: [], nested: [{ ...instance, muted: true }] },
+  };
+  await assert.rejects(render(muted, { ...delivery, end: 10 }, 'wav'), /声音/);
+});
+
+test('嵌套子字幕按子画幅烧录，父字幕关闭仍可见，样式改变不能复用旧画面', async (context) => {
+  const { render, run } = nestedRender(context);
+  const source = {
+    timeline: parent([{ ...instance, duration: 18 }], {
+      child: sequence(
+        {
+          ...timeline,
+          width: 128,
+          height: 192,
+          clips: [],
+          graphics: [{ ...redPlate, start: 0, duration: 18, disabled: true }],
+        },
+        {
+          captions: [{ id: 'line', start: 0.1, end: 0.5, text: '字幕' }],
+          caption_style: { font_size: 72, x: 50, y: 50, color: '#FF0000', outline_width: 0 },
+        },
+        true
+      ),
+    }),
+    assets: {},
+    editing: {},
+    subtitles: false,
+  };
+  if (!/\bass\s+V->V/.test(run(['-hide_banner', '-filters']).toString())) {
+    await assert.rejects(render(source), { code: 'not_ready' });
+    return;
+  }
+  const colors = async (channel) => {
+    const { file, events } = await render(source);
+    const bytes = run(['-i', file, '-an', '-pix_fmt', 'rgb24', '-f', 'rawvideo', 'pipe:1']);
+    const size = 192 * 128 * 3;
+    const lit = (frame) =>
+      bytes.subarray(frame * size, (frame + 1) * size).some((v, i) => i % 3 === channel && v > 120);
+    assert.deepEqual([2, 3, 14, 15].map(lit), [false, true, true, false]);
+    assert.ok(!events.some((event) => event.stage === 'cache-hit'));
+  };
+  await colors(0);
+  source.timeline.sequenceSources.child.editing.caption_style.color = '#00FF00';
+  await colors(1);
+});
+
+test('嵌套审片读取传递依赖、抽取真实混音、保留边界且回收工作目录', async (context) => {
+  const { root, asset } = nestedRender(context);
+  const { runTimelineReview } = require('./reviewTimeline.cjs');
+  const source = {
+    schema_version: 1,
+    kind: 'review-timeline',
+    timeline: parent([{ ...instance, duration: 30 }], { child: sequence(timeline) }),
+    assets: { red: asset('red', 450) },
+    editing: {},
+    coverage: [{ startFrame: 0, endFrame: 30 }],
+  };
+  const events = [];
+  await runTimelineReview(source, {
+    signal: AbortSignal.timeout(10000),
+    emit(type, value) {
+      if (type === 'review-timeline') events.push(value);
+    },
+  });
+  assert.equal(events.length, 1);
+  assert.equal(events[0].frames, 30);
+  assert.ok(events[0].audioSamples >= 48000);
+  assert.deepEqual(events[0].quiet, []);
+  assert.ok(!fs.readdirSync(root).some((name) => name.startsWith('review-timeline-')));
+});
+
+test('嵌套预览跨会话命中预热窗口，子素材变化后停止复用并回收中间文件', async (context) => {
+  const { root, asset, pixels } = nestedRender(context);
+  const red = asset('red', 450);
+  const source = {
+    timeline: parent([{ ...instance, duration: 30 }], { child: sequence(timeline) }),
+    assets: { red },
+    editing: {},
+    subtitles: false,
+    previewSettings: { proxy: true, maxSide: 360 },
+  };
+  async function preview(check) {
+    const controller = new AbortController();
+    const { promise, resolve } = Promise.withResolvers();
+    const running = runTimeline(source, {
+      preview: true,
+      workDir: root,
+      signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]),
+      emit(type, data) {
+        if (type === 'preview') resolve(data.url);
+      },
+    });
+    try {
+      const url = await Promise.race([promise, running]);
+      const local = new URL(url);
+      assert.equal(local.hostname, '127.0.0.1');
+      const request = (suffix, method = 'GET') =>
+        fetch(url + suffix, { method, signal: AbortSignal.timeout(5000) });
+      await check(request);
+    } finally {
+      controller.abort();
+      await running;
+    }
+    assert.ok(!fs.readdirSync(root).some((name) => name.startsWith('sequences-')));
+  }
+  await preview(async (request) => {
+    const first = await (await request('prerender?frame=0&endFrame=30', 'POST')).json();
+    assert.equal(first.reused, false);
+    const file = path.join(root, 'preview.mp4');
+    fs.writeFileSync(file, Buffer.from(await (await request('stream?frame=8')).arrayBuffer()));
+    assert.ok(pixels(file)(0)[0] > 210);
+  });
+  await preview(async (request) => {
+    const ranges = async () => (await (await request('cache-status')).json()).ranges;
+    assert.deepEqual(await ranges(), [{ start: 0, end: 30 }]);
+    fs.appendFileSync(red.path, 'changed');
+    assert.deepEqual(await ranges(), []);
+    assert.equal((await request('prerender?frame=0&endFrame=30', 'POST')).status, 409);
+  });
+  await assert.rejects(
+    preview(() => assert.fail('变更素材不得开始播放')),
+    /素材.*变化/
+  );
+});
+
+test('嵌套按原生入口拒绝保留标识、隐藏任务字段、伪造运动路径和工程外时码', () => {
+  const assets = { red: { kind: 'video', duration: 1 } };
+  for (const key of [
+    'mediaURL',
+    'tempPaths',
+    'asset_id',
+    'work',
+    'targetDirectory',
+    'assetId',
+    'motionPath',
+  ]) {
+    const child = sequence({ ...timeline, clips: [{ ...clip, effects: { [key]: 'forbidden' } }] });
+    assert.throws(() => timelineProjection(parent([instance], { child }), assets), /子序列/, key);
+  }
+  for (const id of ['constructor', 'prototype', '__proto__']) {
+    assert.throws(() => timelineProjection(parent([{ ...instance, id }], { child: plateSequence }), {}));
+    assert.throws(() =>
+      timelineProjection(parent([{ ...instance, sourceId: id }], { [id]: plateSequence }), {})
+    );
+  }
+  const slow = sequence(
+    { ...timeline, clips: [], graphics: [{ ...redPlate, start: 0, duration: 60000 }] },
+    { automation: { version: 1, points: [{ at: 0, speed: 0.25, gain: 1 }] } }
+  );
+  assert.throws(() => timelineProjection(parent([{ ...instance, in: 215991 }], { child: slow }), {}));
+});
+
+test('嵌套叠放链按数组顺序占用轨道，直切复用轨道，实例计入总片段限制', () => {
+  const tracks = Array.from({ length: 22 }, (_, index) => ({ ...track, id: 'v' + index }));
+  const nested = [0, 9, 18].map((start, index) => ({ ...instance, id: 'part' + index, start }));
+  const canvas = { ...parent(nested, { child: plateSequence }), tracks };
+  assert.throws(() => timelineProjection(canvas, {}), /24/);
+  nested[2].start = 19;
+  assert.equal(timelineProjection(canvas, {}).total, 29);
+  const clips = Array.from({ length: 998 }, (_, index) => ({
+    ...clip,
+    track: 'v0',
+    id: 'clip' + index,
+    start: index * 30,
+  }));
+  assert.throws(
+    () => timelineProjection({ ...canvas, clips }, { red: { kind: 'video', duration: 1 } }),
+    /1000/
+  );
+  assert.equal(
+    timelineProjection({ ...canvas, clips: clips.slice(0, 997) }, { red: { kind: 'video', duration: 1 } })
+      .total,
+    29910
+  );
+});
+
+test('嵌套只能使用已声明的本地普通文件，拒绝相对路径、链接、错误摘要和多余槽位', async (context) => {
+  const { render, asset, root } = nestedRender(context);
+  const red = asset('red', 450);
+  const link = path.join(root, 'link.mp4');
+  fs.symlinkSync(red.path, link);
+  const canvas = parent([instance], { child: sequence(timeline) });
+  for (const assets of [
+    { red: { ...red, path: path.relative(process.cwd(), red.path) } },
+    { red: { ...red, path: link } },
+    { red: { ...red, sha256: '' } },
+    { red, unused: red },
+  ])
+    await assert.rejects(render({ timeline: canvas, assets, editing: {}, subtitles: false }), /素材/);
+  assert.deepEqual(fs.readdirSync(root).sort(), ['link.mp4', 'red.mp4']);
+});
+
+test('嵌套前后台 CLI 选区一致，复用同一份成片缓存且不遗留导出锁', (context) => {
+  const { env, root, asset, pixels } = nestedRender(context);
+  const red = asset('red', 450);
+  const job = {
+    schema_version: 1,
+    kind: 'timeline',
+    timeline: parent([{ ...instance, duration: 30 }], { child: sequence(timeline) }),
+    assets: { red: { kind: red.kind, path: red.path, sha256: red.sha256 } },
+    editing: {},
+    subtitles: false,
+    delivery: { ...selection, start: 7, end: 23 },
+  };
+  const input = path.join(root, 'task.json');
+  const hashes = [];
+  for (const background of [false, true]) {
+    const output = path.join(root, background ? 'background.mp4' : 'foreground.mp4');
+    fs.writeFileSync(input, JSON.stringify({ ...job, output: { path: output } }));
+    const result = execFileSync(
+      process.execPath,
+      [path.join(__dirname, 'cli.cjs'), '--job', input, ...(background ? ['--background-export'] : [])],
+      {
+        cwd: root,
+        env: { ...env, LIKEAI_WORK_DIR: root, LIKEAI_EXPORT_QUEUE_SLOT: '1' },
+        input: '',
+        encoding: 'utf8',
+        timeout: 20000,
+      }
+    );
+    const events = result
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line));
+    assert.equal(events.filter((e) => e.type === 'result').length, 1);
+    assert.equal(events.at(-1).verifiedFrames, 16);
+    assert.equal(events.at(-1).verifiedSha256, digest(output));
+    assert.equal(
+      events.some((e) => e.stage === 'cache-hit'),
+      background
+    );
+    assert.ok(pixels(output)(15)[0] > 220);
+    hashes.push(digest(output));
+    assert.ok(fs.readdirSync(env.LIKEAI_MEDIA_CACHE_DIR).every((name) => name.startsWith('entry-')));
+  }
+  assert.equal(hashes[0], hashes[1]);
+});
+
+test('嵌套编码取消和子序列合成失败均不发布文件，不清理已有工作', async (context) => {
+  const { root } = nestedRender(context);
+  const sentinel = path.join(root, 'keep');
+  fs.writeFileSync(sentinel, 'original');
+  const controller = new AbortController();
+  const events = [];
+  const job = {
+    timeline: parent([instance], { child: plateSequence }),
+    assets: {},
+    editing: {},
+    subtitles: false,
+    output: { path: path.join(root, 'cancel.mp4') },
+  };
+  await assert.rejects(
+    runTimeline(job, {
+      workDir: root,
+      preview: false,
+      signal: controller.signal,
+      emit(type, value) {
+        events.push(type);
+        if (type === 'progress' && value.stage === 'prepare' && Number.isFinite(value.percent))
+          controller.abort();
+      },
+    })
+  );
+  assert.ok(controller.signal.aborted && !events.includes('result'));
+  const bad = {
+    ...job,
+    timeline: parent([instance], {
+      child: sequence({ ...timeline, clips: [], graphics: [{ ...title, text: '😀' }] }),
+    }),
+  };
+  await assert.rejects(
+    runTimeline(bad, { workDir: root, preview: false, signal: AbortSignal.timeout(5000), emit() {} }),
+    /图文/
+  );
+  assert.deepEqual(fs.readdirSync(root), ['keep']);
+  assert.equal(fs.readFileSync(sentinel, 'utf8'), 'original');
+});
+
+test('嵌套引用一小时以后的子画面，选区切片不套用原素材时长上限', async (context) => {
+  const { render, pixels } = nestedRender(context);
+  const child = sequence({
+    ...timeline,
+    width: 16,
+    height: 16,
+    fps: 24,
+    clips: [],
+    graphics: [{ ...redPlate, start: 86400, duration: 12 }],
+  });
+  const source = {
+    timeline: { ...parent([{ ...instance, duration: 12, in: 86400 }], { child }), fps: 24 },
+    editing: {},
+    subtitles: false,
+    assets: {},
+  };
+  const { receipt, file } = await render(source, { ...selection, start: 1, end: 11 });
+  assert.equal(receipt.verifiedFrames, 10);
+  assert.ok(pixels(file)(9)[0] > 220);
+});
+
+test('嵌套私有目录磁盘不足时终止，不能留下子文件或成片', async (context) => {
+  const { root, render } = nestedRender(context);
+  const statfs = fs.statfsSync;
+  context.mock.method(fs, 'statfsSync', (file, options) =>
+    String(file).includes('sequences-') ? { bavail: 1n, bsize: 4096n } : statfs(file, options)
+  );
+  const source = {
+    timeline: parent([instance], { child: plateSequence }),
+    assets: {},
+    editing: {},
+    subtitles: false,
+  };
+  await assert.rejects(render(source), /磁盘/);
+  assert.deepEqual(fs.readdirSync(root), []);
+});
+
+test('嵌套禁用仅保留时长，父级独立字幕导出不依赖子视频编码', async (context) => {
+  const { render, pixels } = nestedRender(context);
+  const child = sequence({
+    ...timeline,
+    clips: [],
+    graphics: [{ ...title, text: '😀', start: 0, duration: 30 }],
+  });
+  const source = {
+    timeline: parent([{ ...instance, disabled: true }], { child }),
+    assets: {},
+    subtitles: false,
+    editing: { captions: [{ id: 'one', start: 0, end: 0.2, text: '父字幕' }] },
+  };
+  for (const duration of [10, 11]) {
+    source.timeline.nested[0].duration = duration;
+    const { file, receipt } = await render(source);
+    assert.equal(receipt.verifiedFrames, duration);
+    const pixel = pixels(file);
+    assert.ok(pixel(duration - 1).every((channel) => channel < 10));
+  }
+  source.timeline.nested[0].disabled = false;
+  for (const format of ['srt', 'ass']) {
+    const { file } = await render(
+      source,
+      { ...selection, end: 10, profile: { kind: 'subtitles', format } },
+      format
+    );
+    assert.match(fs.readFileSync(file, 'utf8'), /父字幕/);
+  }
+});
+
+test('嵌套子画面或混音开关类型错误时拒绝，不能静默隐藏片段或关闭原声', () => {
+  for (const patch of [
+    { tracks: [{ ...track, hidden: 'false' }] },
+    { tracks: [{ ...track, solo: 1 }] },
+    { clips: [{ ...clip, effects: 7 }] },
+    { clips: [{ ...clip, effects: { disabled: 'false' } }] },
+    { clips: [{ ...clip, effects: { reverse: 'no' } }] },
+    { adjustments: {} },
+  ]) {
+    const child = sequence({ ...timeline, ...patch });
+    assert.throws(() =>
+      timelineProjection(parent([instance], { child }), { red: { kind: 'video', duration: 1 } })
+    );
+  }
+});
+
+test('嵌套四层共享来源保留首尾单帧，内部编号避开工程槽位、轨道和片段', async (context) => {
+  const { render, asset, pixels } = nestedRender(context);
+  const reference = (sourceId) => ({ ...instance, sourceId, duration: 10 });
+  const branch = (sourceId) => sequence(parent([reference(sourceId)]));
+  const child = sequence({
+    ...timeline,
+    clips: [],
+    graphics: [
+      { ...redPlate, start: 0, duration: 1 },
+      { ...redPlate, id: 'end', start: 9, duration: 1 },
+    ],
+  });
+  const source = {
+    assets: { sequence_0: asset('blue', 450) },
+    editing: {},
+    subtitles: false,
+    timeline: {
+      ...timeline,
+      tracks: [{ ...track, id: 'sequence_track_0' }],
+      clips: [{ ...clip, id: 'sequence_clip_0', track: 'sequence_track_0', asset: 'sequence_0' }],
+      nested: [reference('child'), { ...reference('d'), id: 'deep', start: 11 }],
+      sequenceSources: { child, b: branch('child'), c: branch('b'), d: branch('c') },
+    },
+  };
+  const { file, intermediates } = await render(source);
+  assert.equal(intermediates, 4);
+  const pixel = pixels(file);
+  assert.deepEqual(
+    [0, 1, 8, 9, 11, 12, 19, 20].map((i) => pixel(i)[0] > 210),
+    [true, false, false, true, true, false, false, true]
+  );
+  assert.ok(pixel(10)[2] > 210 && pixel(21)[2] > 210);
+});
+
 const title = {
   ...graphicBox,
   kind: 'text',

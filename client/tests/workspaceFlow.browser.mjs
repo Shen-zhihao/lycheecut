@@ -21,6 +21,8 @@ function installBridge({
   range,
   automation,
   sourceMonitor,
+  multicam,
+  compound,
 }) {
   if (macMode) Object.defineProperty(navigator, 'platform', { value: 'MacIntel' });
   const account = '1'.repeat(64);
@@ -123,6 +125,14 @@ function installBridge({
       path: '/fixture/video.mp4',
     },
   };
+  if (multicam) {
+    assets.asset_second = {
+      ...assets.asset_test,
+      asset_id: 'b'.repeat(64) + '.mp4',
+      name: '侧机位.mp4',
+      path: '/fixture/side.mp4',
+    };
+  }
   const timeline = {
     version: 1,
     fps: 30,
@@ -148,6 +158,10 @@ function installBridge({
     ],
     transcriptSource: JSON.stringify([['sample', 0, 0, 300]]),
   };
+  if (compound) {
+    const clip = { ...timeline.clips[0], duration: 150, compoundId: 'angleGroup', compoundName: '开场' };
+    timeline.clips = [clip, { ...clip, id: 'clip02', in: 150, start: 150 }];
+  }
   if (music) {
     assets.asset_music = {
       asset_id: 'mock-audio',
@@ -579,6 +593,8 @@ function installBridge({
             return !window.movieChanged && args.id === saved.id && args.revision === saved.revision;
           case 'start_render': {
             const id = 'render' + ++task;
+            if (args.preview && args.job.timeline?.nested?.length)
+              window.nestedPreview = structuredClone(args.job);
             if (args.job.kind === 'review-timeline' && args.job.framing === true) {
               const { reviewKey, coverage } = args.job;
               const receive = reviews.get('review-timeline-' + reviewKey);
@@ -826,6 +842,118 @@ test('窗口、工作台标志和可选登录弹窗使用荔剪名称，跳过�
     await heading.waitFor({ state: 'hidden' });
     assert.ok(await mark.isVisible());
   }));
+
+test('只有主时间线时自定义名称可保存重开', (t) =>
+  exercise(t, async ({ page, button, open }) => {
+    await button('重命名时间线').click();
+    await page.getByLabel('时间线名称', { exact: true }).fill('演出现场');
+    await button('确定').click();
+    await page.waitForFunction(() => window.savedDraft().timeline_book?.tabs[0].name === '演出现场');
+    await open();
+    await page.getByRole('tab', { name: '演出现场', selected: true }).waitFor();
+  }));
+test('父时间线只有嵌套序列时可预览、返回、撤销和重开，子草稿不写入渲染快照', (t) =>
+  exercise(t, async ({ page, button, open }) => {
+    await button('新建空白时间线').click();
+    await page.getByRole('tab', { name: '时间线 2', selected: true }).waitFor();
+    await button('重命名时间线').click();
+    await page.getByLabel('时间线名称', { exact: true }).fill('总剪');
+    await button('确定').click();
+    await button('嵌套序列').click();
+    const dialog = page.getByRole('dialog', { name: '嵌套序列' });
+    await dialog.getByRole('button', { name: '插入', exact: true }).click();
+    await dialog.getByRole('button', { name: '进入子序列' }).click();
+    await page.getByRole('tab', { name: '主剪辑', selected: true }).waitFor();
+    await button('返回父时间线 总剪').click();
+    await page.waitForFunction(
+      () => window.nestedPreview?.timeline?.sequenceSources?.main?.timeline?.clips?.length === 1
+    );
+    assert.deepEqual(await page.evaluate(() => Object.keys(window.nestedPreview.assets)), ['asset_test']);
+    await button('撤销').click();
+    await page.waitForFunction(
+      () =>
+        window.savedDraft().timeline_book?.tabs?.length === 2 &&
+        !window.savedDraft().timeline.nested &&
+        !window.savedDraft().timeline.clips.length
+    );
+    await button('重做').click();
+    await page.waitForFunction(() => window.savedDraft().timeline.nested?.length === 1);
+    const saved = await page.evaluate(() => window.savedDraft());
+    assert.equal('sequenceSources' in saved.timeline, false);
+    assert.equal(saved.timeline.nested[0].duration, 300);
+    await open();
+    await page.getByRole('tab', { name: '总剪', selected: true }).waitFor();
+    await button('嵌套序列').click();
+    await dialog.locator('.sequence-row').first().click();
+    await dialog.getByLabel('时长（帧）').fill('120');
+    await dialog.getByRole('button', { name: '应用', exact: true }).click();
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => window.savedDraft().timeline.nested?.[0].duration === 120);
+  }));
+
+test('多机位取消对齐保留偏移，实时切镜后生成独立时间线并保留完整主声', (t) =>
+  exercise(
+    t,
+    async ({ page, button }) => {
+      await button('多机位').click();
+      const dialog = page.locator('dialog.camera-desk');
+      const action = (name) => dialog.getByRole('button', { name, exact: true });
+      await action('片头.mp4').click();
+      await action('侧机位.mp4').click();
+      const offset = dialog.getByLabel('机位 2 偏移帧');
+      await offset.fill('0.5');
+      await offset.blur();
+      assert.equal(await action('进入监看').isDisabled(), true);
+      await offset.fill('');
+      assert.equal(await action('进入监看').isDisabled(), true);
+      await offset.fill('5');
+      await page.evaluate(() => (window.deferAudio = true));
+      await action('按原声对齐').click();
+      await page.waitForFunction(() => window.audioCalls.some((call) => call.mode === 'sync'));
+      await action('取消对齐').click();
+      await page.waitForFunction(() => window.handled.includes('cancel_audio_workbench'));
+      assert.equal(await offset.inputValue(), '5');
+      await page.evaluate(() => (window.deferAudio = false));
+      await action('按原声对齐').click();
+      await dialog.getByText('已对齐 2 路原声').waitFor();
+      assert.equal(await offset.inputValue(), '90');
+      await page.setViewportSize({ width: 660, height: 720 });
+      const summary = await dialog.locator('.camera-setup footer').boundingBox();
+      const actions = await dialog.locator('.ui-dialog-footer').boundingBox();
+      assert.ok(summary && actions && summary.y + summary.height <= actions.y + 1);
+      await page.setViewportSize({ width: 1360, height: 900 });
+      if (!process.env.CC_SOURCE_SAMPLE) {
+        await page.keyboard.press('Escape');
+        await dialog.waitFor({ state: 'detached' });
+        assert.equal(await page.evaluate(() => window.savedDraft().timeline.clips.length), 1);
+        return;
+      }
+      await action('进入监看').click();
+      await action('播放多机位').click();
+      await page.waitForFunction(
+        () => Number(document.querySelector('input[aria-label="多机位位置"]').value) > 4
+      );
+      await page.keyboard.press('2');
+      await dialog.getByRole('img', { name: '主画面 · 机位 2' }).waitFor();
+      await action('暂停多机位').click();
+      await action('生成多机位时间线').click();
+      await page.waitForFunction(() => window.savedDraft().timeline.clips.length === 3);
+      const { timeline, timeline_book } = await page.evaluate(() => window.savedDraft());
+      assert.equal(timeline_book.tabs[0].draft.timeline.clips[0].duration, 300);
+      assert.equal(timeline.clips[0].in, 90);
+      assert.equal(timeline.clips[1].asset, 'asset_second');
+      assert.ok(timeline.clips.slice(0, 2).every((clip) => clip.audioMuted));
+      assert.deepEqual(
+        timeline.clips
+          .filter((clip) => clip.track === 'a1')
+          .map((clip) => [clip.asset, clip.start, clip.in, clip.duration]),
+        [['asset_test', 0, 90, 210]]
+      );
+    },
+    false,
+    false,
+    { sourceMonitor: true, multicam: true }
+  ));
 
 test('副本切回主剪辑不产生撤销，重开保留两条画幅', (t) =>
   exercise(t, async ({ page, button, open }) => {
@@ -2553,6 +2681,42 @@ test('精剪 · 框选保留选区并整体拖动，编组、逐帧微调和撤�
     await page.waitForFunction(() => !window.savedDraft().timeline.clips[1].groupId);
     assert.equal((await saved()).clips[2].groupId, undefined);
   }));
+test('复合片段转为子序列后能撤销、重做和独立编辑，返回后保留改动', (t) =>
+  exercise(
+    t,
+    async ({ page, button }) => {
+      await button('转为子序列 开场').click();
+      await page.waitForFunction(() => window.savedDraft().timeline.nested?.length === 1);
+      const snapshot = await page.evaluate(() => window.savedDraft());
+      assert.equal(snapshot.timeline.clips.length, 0);
+      const sourceId = snapshot.timeline.nested[0].sourceId;
+      const child = snapshot.timeline_book.tabs.find((tab) => tab.id === sourceId);
+      assert.equal(child.draft.timeline.clips.length, 2);
+      assert.equal(child.draft.subtitles, false);
+      assert.ok(child.draft.timeline.clips.every((clip) => !clip.compoundId));
+      await button('撤销').click();
+      await page.waitForFunction(
+        () => window.savedDraft().timeline.clips.length === 2 && !window.savedDraft().timeline_book
+      );
+      await button('重做').click();
+      await button('进入子序列 开场').click();
+      await page.getByRole('tab', { name: '开场', selected: true }).waitFor();
+      await button('重命名时间线').click();
+      await page.getByLabel('时间线名称', { exact: true }).fill('开场 · 第二版');
+      await button('确定').click();
+      await button('返回父时间线 主剪辑').click();
+      await button('进入子序列 开场 · 第二版').waitFor();
+      await button('撤销').click();
+      await page.waitForFunction(
+        () =>
+          window.savedDraft().timeline.clips.length === 2 &&
+          window.savedDraft().timeline_book?.tabs[1].name === '开场 · 第二版'
+      );
+    },
+    false,
+    false,
+    { compound: true }
+  ));
 test('精剪 · 跨轨复合片段折叠、展开、保存重开和拆开保留素材及时间', (t) =>
   timelineCase(t, async ({ page, button, open, right, click, music, video, saved }) => {
     const old = await saved();

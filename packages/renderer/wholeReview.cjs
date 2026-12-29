@@ -284,7 +284,8 @@ function preserveReason(levels, row, keepFrames, quiet, attempt) {
 async function runWholeReview(job, { signal, emit, checkEdge }) {
   const { timeline, assets, scope } = job;
   const editing = normalizeEditing(job.editing);
-  const { voice, music, frames } = wholeSource(timeline, editing, assets);
+  const { voice, masterVoice, music, frames } = wholeSource(timeline, editing, assets);
+  const isMaster = (clip) => masterVoice.length > 0 && clip.detachedFrom === masterVoice[0].detachedFrom;
   const { indices, keepFrames } = scope;
   const list = pauseList(editing.captions, keepFrames, timeline.fps);
   if (
@@ -359,7 +360,7 @@ async function runWholeReview(job, { signal, emit, checkEdge }) {
     };
     // 以原始增益检查人声，不能因用户调低音量而把台词当成静音。
     const originalGain = (clips) => clips.map((clip) => ({ ...clip, volume_db: 0 }));
-    const before = await render(originalGain(voice), frames, 'whole-source');
+    const before = await render(originalGain([...voice, ...masterVoice]), frames, 'whole-source');
     const quiet = quietThreshold(before.levels);
     const original = editing.captions;
     let final,
@@ -384,7 +385,7 @@ async function runWholeReview(job, { signal, emit, checkEdge }) {
       )
         throw Error('合并后的时码不一致。');
       const after = await render(
-        originalGain(merged.timeline.clips.filter((c) => c.track === voice[0].track)),
+        originalGain(merged.timeline.clips.filter((c) => c.track === voice[0].track || isMaster(c))),
         merged.frames,
         'whole-review-' + pass
       );
@@ -445,7 +446,11 @@ async function runWholeReview(job, { signal, emit, checkEdge }) {
     const mergedVisual = mergeVisual(pictureReview.visual, cutFindings, pictureReview.visualTruncated);
     let musicState = music.length ? 'unchecked' : 'absent';
     if (final && music.length) {
-      const isolated = await render(final.timeline.clips, final.frames, 'whole-music');
+      const isolated = await render(
+        final.timeline.clips.filter((clip) => !isMaster(clip)),
+        final.frames,
+        'whole-music'
+      );
       let silent = 0;
       musicCheck = {
         startFrame: 0,

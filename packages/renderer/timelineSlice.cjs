@@ -233,6 +233,12 @@ function sliceTimeline(job, start, end, probes) {
   }
   const images = sliced.graphics?.filter((graphic) => graphic.kind === 'image') ?? [];
   const assets = Object.fromEntries([...clips, ...images].map(({ asset }) => [asset, job.assets[asset]]));
+  // 已核验的子序列可长于一小时，也可额外占用内部槽位。保留整片时钟裁切，不把中间片当作原素材重新入库校验。
+  if (
+    Object.keys(assets).length > 1024 ||
+    Object.values(assets).some((asset) => asset?.kind === 'video' && asset.duration > 3600)
+  )
+    return null;
   const result = {
     ...job,
     timeline: sliced,

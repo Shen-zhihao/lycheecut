@@ -11,10 +11,11 @@ const { validateRegionMask } = require('./runtime/regionMask.js');
 const { validateSpeedRamp } = require('./runtime/speedRamp.js');
 const { validateGraphics, graphicEnd } = require('./runtime/graphics.js');
 const { timelineFps, MAX_TIMELINE_SECONDS } = require('./clipClock.cjs');
+const { planSequences } = require('./sequenceGraph.cjs');
 const ID = /^[a-zA-Z0-9_-]{1,80}$/;
 const identifier = (id) => typeof id === 'string' && ID.test(id);
 const integer = (v, min, max) => Number.isSafeInteger(v) && v >= min && v <= max;
-function validateTimeline(t, assets) {
+function validateBase(t, assets, instances = 0) {
   if (!t || t.version !== 1 || ![t.width, t.height].every((v) => integer(v, 16, 4096) && v % 2 === 0))
     throw Error('多轨工程画幅或时间基准不支持');
   const fps = timelineFps(t);
@@ -24,10 +25,10 @@ function validateTimeline(t, assets) {
     !Array.isArray(t.tracks) ||
     t.tracks.length > 24 ||
     !Array.isArray(t.clips) ||
-    (t.clips.length ? !t.tracks.length : !graphics.length) ||
-    t.clips.length > 1000
+    (t.clips.length ? !t.tracks.length : !graphics.length && !instances) ||
+    t.clips.length + instances > 1000
   )
-    throw Error('多轨工程最多支持 24 轨、1000 个片段，至少需要一个片段或图文元素。');
+    throw Error('多轨工程最多支持 24 轨、1000 个片段，至少需要一个片段、图文或嵌套实例。');
   if (!assets || typeof assets !== 'object' || Array.isArray(assets) || Object.keys(assets).length > 1024)
     throw Error('工程素材表无效或超过 1024 项。');
   for (const graphic of graphics) {
@@ -56,7 +57,7 @@ function validateTimeline(t, assets) {
   }
   const ids = new Set();
   for (const c of t.clips) {
-    const a = assets[c?.asset];
+    const a = typeof c?.asset === 'string' && Object.hasOwn(assets, c.asset) && assets[c.asset];
     if (
       !identifier(c?.id) ||
       ids.has(c.id) ||
@@ -138,6 +139,17 @@ function validateTimeline(t, assets) {
   if (!validClipOverlaps(t.clips)) throw Error('同轨重叠必须等于后片段的淡入帧数，且不能重叠三个片段');
   return Math.max(graphicEnd(graphics), ...t.clips.map((c) => c.start + c.duration));
 }
+function timelinePlan(t, assets) {
+  if (
+    t?.sequenceSources !== undefined ||
+    (t?.nested !== undefined && (!Array.isArray(t.nested) || t.nested.length))
+  )
+    return planSequences(t, assets, validateBase);
+  return { sourceTotal: validateBase(t, assets) };
+}
+function validateTimeline(t, assets) {
+  return timelinePlan(t, assets).sourceTotal;
+}
 const xml = (s) =>
   String(s).replace(
     /[<>&"']/g,
@@ -165,11 +177,11 @@ function compactLinearKeys(keys) {
   return stack.map((p) => p.text);
 }
 function timelineProjection(t, assets, editing, { analysis = false } = {}) {
-  const sourceTotal = validateTimeline(t, assets),
+  const plan = timelinePlan(t, assets),
     { fps: projectFps = 30 } = t,
-    map = createTimeMap(editing?.automation, sourceTotal / projectFps, projectFps),
+    map = createTimeMap(editing?.automation, plan.sourceTotal / projectFps, projectFps),
     fps = analysis ? FPS : projectFps;
-  return { sourceTotal, map, fps, total: Math.max(1, Math.round(map.duration * fps)) };
+  return { ...plan, map, fps, total: Math.max(1, Math.round(map.duration * fps)) };
 }
 // 仅正式导出传入本次探测的流信息。空轨不参与合成，画幅允许短边取整相差一个输出像素。
 function sequenceLayout(timeline, editing, probes) {

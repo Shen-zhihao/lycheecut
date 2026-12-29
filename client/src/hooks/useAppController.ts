@@ -1,7 +1,7 @@
 // 统一管理桌面会话、剪辑工程、素材和本机预览导出。
 import { withCaptionWords } from '@/components/CaptionEditor/lib/captionWords';
 import { exportExtension, type Delivery } from '@/domain/delivery';
-import { initialTimelineBook } from '@/domain/timelineBook';
+import { initialTimelineBook, resolveSequences, type RenderTimeline } from '@/domain/timelineBook';
 import { emptyMediaCatalog, readMediaCatalog } from '@/domain/mediaCatalog';
 import { parseQuality, type QualityReport } from '@/domain/exportQuality';
 import {
@@ -359,8 +359,20 @@ export function useAppController(
   const paramsInput = useRef<HTMLInputElement>(null);
   const textInput = useRef<HTMLInputElement>(null);
   const assetInput = useRef<HTMLInputElement>(null);
+  const sequenceVersions = useMemo(() => {
+    if (!timeline?.nested?.length) return;
+    try {
+      return resolveSequences(timelineBook, { timeline, editing, subtitles }).sources;
+    } catch (reason) {
+      return {
+        problem: reason instanceof Error ? reason.message : '无法读取嵌套序列。',
+        tabs: timelineBook.tabs,
+      };
+    }
+  }, [timelineBook, timeline, editing, subtitles]);
   const fingerprint = pretty({
     timelineId: timelineBook.activeId,
+    sequenceVersions,
     timelineActive,
     timeline,
     template,
@@ -718,13 +730,14 @@ export function useAppController(
   type PreviewEdit = { timeline: Timeline; editing: typeof editing; subtitles: boolean };
   function compose(
     path = '',
-    preview?: PreviewEdit
+    preview?: PreviewEdit,
+    rootId = timelineBook.activeId
   ):
     | ComposeTask
     | {
         schema_version: 1;
         kind: 'timeline';
-        timeline: Timeline;
+        timeline: RenderTimeline;
         editing: typeof editing;
         subtitles: boolean;
         assets: ReturnType<typeof rendererAssets>;
@@ -732,8 +745,7 @@ export function useAppController(
       } {
     if (timelineActive) {
       const source = preview?.timeline ?? timeline;
-      if (!source || (!source.clips.length && !source.graphics?.length))
-        throw Error('请先添加剪辑片段或图文。');
+      if (!source || !timelineFrames(source)) throw Error('请先添加剪辑片段或图文。');
       if (!isTimelineFps(source.fps)) throw Error('时间线帧率无效，请重新打开工程。');
       if (source.tracks.length > timelineLimits.tracks || source.clips.length > timelineLimits.clips)
         throw Error('工程轨道或片段数量超出上限，请精简后重试。');
@@ -743,7 +755,31 @@ export function useAppController(
         throw Error('变速前的时间线不能超过 2 小时。');
       if (!validClipOverlaps(source.clips)) throw Error('同轨叠化无效，请检查片段的重叠区间。');
       const graphics = validateGraphics(source.graphics, source.fps);
-      const slots = new Set(source.clips.map((clip) => clip.asset));
+      const graph = source.nested?.length
+        ? resolveSequences(
+            timelineBook,
+            { timeline: timeline ?? source, editing, subtitles },
+            rootId,
+            preview
+          )
+        : undefined;
+      const slots = graph?.slots ?? new Set(source.clips.map((clip) => clip.asset));
+      if (graph) {
+        for (const child of Object.values(graph.sources)) {
+          if (
+            child.timeline.graphics?.some(
+              (layer) => layer.kind === 'image' && assets[layer.asset]?.kind !== 'image'
+            )
+          )
+            throw Error('子序列中的图片素材缺失，请重新关联。');
+          if (
+            child.subtitles &&
+            child.editing.caption_primary_enabled !== false &&
+            subtitleReview(child.timeline, assets, child.editing.captions)
+          )
+            throw Error('子序列的字幕与素材不一致，请先检查子序列。');
+        }
+      }
       for (const layer of graphics) {
         if (layer.kind !== 'image') continue;
         if (assets[layer.asset]?.kind !== 'image') throw Error('图文中的图片素材缺失，请重新关联。');
@@ -766,6 +802,7 @@ export function useAppController(
           clips,
           ...(adjustments && { adjustments }),
           ...(source.graphics && { graphics }),
+          ...(graph && { nested: source.nested, sequenceSources: graph.sources }),
           ...(master && { master }),
         },
         editing: preview

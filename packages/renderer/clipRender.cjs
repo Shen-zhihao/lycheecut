@@ -16,6 +16,7 @@ function requiresEffects(timeline) {
   if (timeline.adjustments !== undefined && !Array.isArray(timeline.adjustments))
     throw Error('调整图层列表无效。');
   return (
+    !!timeline.nested?.length ||
     !!timeline.graphics?.length ||
     timeline.adjustments?.some((layer) => !layer?.disabled && !layer?.effects?.disabled) ||
     timeline.master !== undefined ||
@@ -365,7 +366,7 @@ function appendInput(inputs, asset, clip, reversed, inputOffset, projectFps) {
       '-threads',
       '1',
       ...(image
-        ? ['-loop', '1', '-framerate', String(projectFps)]
+        ? ['-f', 'image2', '-pattern_type', 'none', '-loop', '1', '-framerate', String(projectFps)]
         : ['-ss', String(inputOffset + clip.in / projectFps)]),
       '-t',
       String((clip.sourceDuration ?? clip.duration) / projectFps),
@@ -414,6 +415,8 @@ function mergeStraightCuts(clips) {
 // 纯画面分段和独立混音分别省略另一条支路，源入点与片段时钟仍共用。
 function compositionGraph(job, probes, map, total, { work, prepared, video, videoOnly, trackId, meters }) {
   const timeline = job.timeline;
+  if (timeline.nested?.length || timeline.sequenceSources !== undefined)
+    throw Error('嵌套时间线需要先合成子序列。');
   const projectFps = timelineFps(timeline);
   const { width, height, fps = projectFps } = video ?? {};
   const canMerge = map.points.every((point) => point.speed === 1 && point.gain === 1);
@@ -524,7 +527,8 @@ function compositionGraph(job, probes, map, total, { work, prepared, video, vide
         total,
         work,
       });
-    graph.push(background + (video.prores ? 'format=yuv422p10le[video]' : 'format=yuv420p[video]'));
+    const format = video.losslessRgb ? 'rgb24' : video.prores ? 'yuv422p10le' : 'yuv420p';
+    graph.push(background + 'format=' + format + '[video]');
   }
   const outputs = videoOnly
     ? []

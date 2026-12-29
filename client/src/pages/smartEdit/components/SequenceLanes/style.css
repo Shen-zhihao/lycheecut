@@ -1,0 +1,93 @@
+/* 子序列沿用时间线轨头和标尺宽度，保留独立的修剪热区与状态。 */
+.multitrack-time .editor-track-row.sequence-lane {
+  height: calc(var(--control-small) + var(--space-1));
+  min-height: var(--control-small);
+  color: var(--scene);
+}
+.sequence-lane .track-label > svg {
+  flex: none;
+}
+.sequence-title.ui-bare,
+.sequence-strip.ui-bare {
+  display: block;
+  border: 0;
+  padding: 0;
+  font: 500 var(--font-caption) / 1.2 var(--font);
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.sequence-title.ui-bare {
+  flex: 1;
+  min-width: 0;
+  color: var(--ink);
+  text-overflow: ellipsis;
+}
+.sequence-track {
+  flex: 1;
+  position: relative;
+  min-width: 0;
+  background: var(--ed-lane, var(--raise));
+}
+.sequence-strip.ui-bare {
+  position: absolute;
+  inset-block: 2px;
+  border: 1px solid color-mix(in srgb, currentColor 50%, transparent);
+  border-radius: var(--space-1);
+  background: var(--scene-soft);
+  color: var(--scene);
+  touch-action: none;
+  user-select: none;
+  cursor: grab;
+}
+.sequence-strip.ui-bare[data-disabled] {
+  border-style: dashed;
+  background: var(--soft);
+  color: var(--muted);
+}
+.sequence-lane[data-problem] .sequence-strip {
+  color: var(--err);
+  background: var(--err-soft);
+}
+.sequence-lane[data-problem] .track-label > svg {
+  color: var(--err);
+}
+.sequence-strip:is(:focus-visible, [data-dragging]) {
+  box-shadow: inset 0 0 0 1px var(--primary);
+}
+.sequence-strip:active {
+  cursor: grabbing;
+}
+.sequence-strip:disabled {
+  cursor: default;
+}
+.sequence-strip span {
+  display: block;
+  max-width: 100%;
+  padding-inline: var(--space-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+}
+.sequence-strip i {
+  position: absolute;
+  inset-block: 0;
+  width: 9px;
+  z-index: 1;
+  cursor: ew-resize;
+}
+.sequence-strip i::after {
+  content: '';
+  position: absolute;
+  inset: 23% var(--space-1);
+  background: currentColor;
+}
+.sequence-strip [data-edge='left'] {
+  left: 0;
+}
+.sequence-strip [data-edge='right'] {
+  right: 0;
+}
+.sequence-strip i:hover {
+  background: var(--accent-soft);
+}

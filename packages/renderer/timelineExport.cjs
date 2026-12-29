@@ -115,15 +115,18 @@ async function finalMedia(ctx, produceBase) {
   const fps = timelineFps(timeline);
   const ffmpeg = process.env.LIKEAI_FFMPEG || 'ffmpeg';
   const base = await timelineCacheSpec(job, map, work, signal, report, runtime);
+  // 禁用实例可能仅延长片尾。缓存保留原始长度，避免直出把裁掉的原片画面重新带进留白。
+  if (ctx.nested) base.identity.nestedSourceTotal = sourceTotal;
   if (timeline.graphics?.length) base.identity.graphics = graphicIdentity(timeline.graphics);
   if (sequence) base.identity.purpose = 'timeline-sequence-base-v2';
   const captionTracks = job.subtitles === true ? visibleCaptionTracks(editing) : [];
   const burn = captionTracks.length > 0;
   const entire = !delivery || (delivery.start === 0 && delivery.end === total);
   const resizing = delivery && (delivery.width !== timeline.width || delivery.height !== timeline.height);
-  const original = fps === 30 && entire && !resizing && !burn ? originalMovie(job, probes, total) : null;
+  const original =
+    !ctx.nested && fps === 30 && entire && !resizing && !burn ? originalMovie(job, probes, total) : null;
   const passthrough =
-    fps === 30 && !original && !delivery && !burn ? originalPicture(job, probes, total) : null;
+    !ctx.nested && fps === 30 && !original && !delivery && !burn ? originalPicture(job, probes, total) : null;
   const parts = !original && !passthrough && entire ? segmentPlan(job, total, probes) : null;
   const fused = entire && (burn || resizing || parts);
   const frames = delivery ? delivery.end - delivery.start : total;

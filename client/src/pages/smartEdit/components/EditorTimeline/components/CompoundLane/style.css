@@ -4,7 +4,12 @@
 }
 .compound-lane .track-label .ui-button {
   justify-content: flex-start;
+  padding-inline: var(--space-1);
   color: var(--ink);
+}
+.compound-lane .track-label .ui-icon-button {
+  margin-left: auto;
+  flex-shrink: 0;
 }
 .multitrack-time .compound-lane .compound-strip {
   top: 3px;

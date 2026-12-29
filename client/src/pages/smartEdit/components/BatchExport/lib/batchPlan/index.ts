@@ -3,7 +3,7 @@ import { timelineFrames } from '@/domain/timeline';
 import { planDelivery, type Delivery } from '@/domain/delivery';
 import type { QueueInput } from '@/domain/exportQueue';
 import { subtitleReview } from '@/domain/multitrack';
-import type { TimelineBook } from '@/domain/timelineBook';
+import { resolveSequences, type TimelineBook } from '@/domain/timelineBook';
 import {
   encoding,
   presetOptions,
@@ -59,8 +59,34 @@ export function planBatch(
     const current = tab.id === app.timelineBook.activeId;
     const content = current ? app : tab.draft;
     const source = content?.timeline;
-    if (!content || !source || (!source.clips.length && !source.graphics?.length))
-      return invalid('“' + tab.name + '”还没有片段。');
+    if (!content || !source || !timelineFrames(source)) return invalid('“' + tab.name + '”还没有片段。');
+    if (source.nested?.length) {
+      if (!app.timeline) return invalid('请先打开当前时间线。');
+      try {
+        const { slots, sources } = resolveSequences(
+          app.timelineBook,
+          { timeline: app.timeline, editing: app.editing, subtitles: app.subtitles },
+          tab.id
+        );
+        for (const slot of slots) {
+          const asset = app.assets[slot];
+          if (!asset || asset.missing || (!asset.asset_id && !asset.path))
+            return invalid('“' + tab.name + '”的嵌套序列有缺失素材，请先重新关联。');
+        }
+        for (const child of Object.values(sources)) {
+          if (
+            child.timeline.graphics?.some(
+              (layer) => layer.kind === 'image' && app.assets[layer.asset]?.kind !== 'image'
+            )
+          )
+            return invalid('“' + tab.name + '”的嵌套序列有图片素材缺失。');
+        }
+      } catch (reason) {
+        return invalid(
+          '“' + tab.name + '” · ' + (reason instanceof Error ? reason.message : '无法解析嵌套序列。')
+        );
+      }
+    }
     if (
       source.graphics?.some(
         (graphic) =>
@@ -158,7 +184,11 @@ export function composeBatch(app: Pick<EditorController, 'compose'>, tasks: Batc
   return tasks.map(({ tab, label, delivery }) => {
     let source = sources.get(tab.id);
     if (!source) {
-      const job = tab.draft ? app.compose('', tab.draft) : app.compose();
+      const job = tab.draft?.timeline.nested?.length
+        ? app.compose('', tab.draft, tab.id)
+        : tab.draft
+          ? app.compose('', tab.draft)
+          : app.compose();
       if (!('kind' in job) || job.kind !== 'timeline') throw Error('请在多轨时间线中批量导出。');
       source = job;
       sources.set(tab.id, source);

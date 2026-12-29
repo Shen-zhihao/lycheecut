@@ -40,6 +40,9 @@ export function useMultitrackHistory(
   });
   const activeId = app.timelineBook.activeId;
   const histories = useRef(new Map<string, typeof history.current>());
+  const extractions = useRef(
+    new WeakMap<NonNullable<Edit['timeline']>, EditorController['timelineBook']['tabs'][number]>()
+  );
   const previousId = useRef(activeId);
   const pendingBatch = useRef<{
     before: Edit;
@@ -102,6 +105,22 @@ export function useMultitrackHistory(
     const state = history.current;
     const next = state[direction].pop();
     if (!next) return;
+    const extraction = direction === 'past' ? state.present.timeline : next.timeline;
+    const child = extraction && extractions.current.get(extraction);
+    if (child) {
+      const { tabs } = app.timelineBook;
+      const currentTab = tabs.find((tab) => tab.id === child.id);
+      // 仅随撤销移走未经独立编辑、未被其他时间线使用的新子草稿。
+      if (
+        direction === 'past' &&
+        currentTab === child &&
+        !tabs.some((tab) => tab.draft?.timeline.nested?.some((instance) => instance.sourceId === child.id))
+      ) {
+        app.setTimelineBook({ ...app.timelineBook, tabs: tabs.filter((tab) => tab !== child) });
+      } else if (direction === 'future' && !currentTab) {
+        app.setTimelineBook({ ...app.timelineBook, tabs: [...tabs, child] });
+      }
+    }
     batch.current = pendingBatch.current = null;
     const opposite = state[direction === 'past' ? 'future' : 'past'];
     opposite.push(state.present);
@@ -133,10 +152,10 @@ export function useMultitrackHistory(
     const item = batch.current;
     return Boolean(
       item &&
-        item.generation === app.editorProject.generation &&
-        history.current.present === item.after &&
-        current === item.after &&
-        history.current.past.at(-1) === item.before
+      item.generation === app.editorProject.generation &&
+      history.current.present === item.after &&
+      current === item.after &&
+      history.current.past.at(-1) === item.before
     );
   }
 
@@ -145,6 +164,17 @@ export function useMultitrackHistory(
     historyLimit,
     canUndo: available.undoCount > 0,
     canRedo: available.redoCount > 0,
+    extract(
+      book: EditorController['timelineBook'],
+      sourceId: string,
+      timeline: NonNullable<Edit['timeline']>
+    ) {
+      const child = book.tabs.find((tab) => tab.id === sourceId);
+      if (!child?.draft || book.activeId !== activeId) throw Error('子序列草稿已失效，请重新选择复合片段。');
+      extractions.current.set(timeline, child);
+      app.setTimelineBook(book);
+      app.setTimeline(timeline);
+    },
     saveLimit(value: number) {
       if (!Number.isInteger(value) || value < 1 || value > maxHistoryLimit)
         throw Error(`请输入 1 到 ${maxHistoryLimit} 之间的整数。`);

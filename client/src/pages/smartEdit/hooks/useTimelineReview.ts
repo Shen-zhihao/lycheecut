@@ -63,7 +63,7 @@ export function useTimelineReview(
   const disabled =
     !isDesktop ||
     blocked ||
-    (!app.timeline?.clips.length && !app.timeline?.graphics?.length) ||
+    (!app.timeline?.clips.length && !app.timeline?.graphics?.length && !app.timeline?.nested?.length) ||
     (app.mcpActivity !== undefined && app.mcpActivity !== 'connected');
   const prioritizing = priority?.phase === 'confirming' || priority?.phase === 'sending';
   useLayoutEffect(() => {

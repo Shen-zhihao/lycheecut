@@ -32,7 +32,12 @@ export default function TimelineOverview({ app, playback, script, enabled }: Ove
   const end = Math.max(0, Math.ceil(duration * fps) - 1);
   const frame = Math.min(end, scrub ?? playback.state.target ?? playback.state.frame);
   const lanes = [...((!script || !voice) && video ? [video] : []), ...(voice ? [voice] : [])];
-  if (!timeline || !timeline.clips.length || !duration) return null;
+  if (
+    !timeline ||
+    !(timeline.clips.length || timeline.nested?.length || timeline.graphics?.length) ||
+    !duration
+  )
+    return null;
   function commit(value: number) {
     setScrub(undefined);
     if (playback.state.ready) playback.seek(value);
@@ -87,6 +92,20 @@ export default function TimelineOverview({ app, playback, script, enabled }: Ove
           })}
         </div>
       ))}
+      {timeline.nested?.map((instance) => {
+        if (instance.disabled) return null;
+        const start = app.timeMap.toOutput(instance.start / fps);
+        const end = app.timeMap.toOutput((instance.start + instance.duration) / fps);
+        return (
+          <span
+            key={'sequence-' + instance.id}
+            className="overview-fragment overview-sequence"
+            style={{ left: (100 * start) / duration + '%', width: (100 * (end - start)) / duration + '%' }}
+          >
+            {app.timelineBook.tabs.find((tab) => tab.id === instance.sourceId)?.name}
+          </span>
+        );
+      })}
       {script &&
         app.editing.captions.map((c) => (
           <i

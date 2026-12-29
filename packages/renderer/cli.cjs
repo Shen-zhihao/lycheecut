@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-/** Local renderer JSONL protocol. Never contacts a model provider. */
+// 本地渲染器的 JSONL 入口。仅执行本机任务，不访问模型服务。
 const fs = require('node:fs');
 const path = require('node:path');
 const readline = require('node:readline');
@@ -41,7 +41,9 @@ async function main() {
       ? raw
       : readJob(args[index + 1], { preview });
   if (args.includes('--concat') && job.kind !== 'talking-concat') throw new Error('拼接任务类型无效');
-  if (!pauseTrial && !timelineReview && job.kind !== 'transcribe') await verifyAssets(job.assets);
+  // 嵌套工程在注册取消信号并核对工程槽位后，统一校验全部素材摘要。
+  const nested = job.kind === 'timeline' && job.timeline?.nested?.length;
+  if (!nested && !pauseTrial && !timelineReview && job.kind !== 'transcribe') await verifyAssets(job.assets);
   const controller = new AbortController();
   const input = readline.createInterface({ input: process.stdin, terminal: false });
   input.on('line', (line) => {

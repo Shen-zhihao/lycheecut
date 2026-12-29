@@ -18,7 +18,11 @@ export function DeliveryOverlay({ state, disabled, frame }: DeliveryProps & { fr
   }, [disabled, options.size, source.width, source.height]);
 
   const horizontal = crop.width < 1;
-  if ((!horizontal && crop.height === 1) || (!source.clips.length && !source.graphics?.length)) return null;
+  if (
+    (!horizontal && crop.height === 1) ||
+    (!source.clips.length && !source.graphics?.length && !source.nested?.length)
+  )
+    return null;
   const coordinate = horizontal ? 'clientX' : 'clientY';
   const dimension = horizontal ? 'width' : 'height';
   const aspect = source.width / source.height;

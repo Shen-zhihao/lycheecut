@@ -3,6 +3,7 @@ import { pauseBounds, pauseCut, projectPause } from './pauseCut.js';
 import { hasAutomation } from './automation.js';
 import { cutGraphics, shiftLanguageCaptions } from './overlayTiming.js';
 import { graphicEnd } from './graphics.js';
+import { isMulticamMasterId } from './timelineBounds.js';
 
 export function pauseList(captions, keepFrames, fps = 30) {
   if (!Number.isSafeInteger(keepFrames) || keepFrames < 1 || keepFrames > 90)
@@ -113,6 +114,7 @@ export function chooseGapsInScope(captions, keepFrames, speech, capacity, indice
 
 // 旧整片重排按素材帧直接拼接，无法表达变速时钟或跨片段的联动关系。
 export function checkLinearEdit(timeline) {
+  if (timeline.nested?.length) throw Error('请进入子序列后使用整片精剪。');
   if (
     timeline.adjustments?.length ||
     timeline.clips.some(
@@ -128,13 +130,63 @@ export function checkLinearEdit(timeline) {
   )
     throw Error('当前整片重排无法保留变速、关键帧、编组或调整图层，请先在时间线副本中处理。');
 }
+// 只有独立、未静音、无间隙的多机位主声才能随画面重排。普通分离原声不参与。
+function multicamSound(timeline, primary, frames) {
+  const sound = timeline.clips
+    .filter((clip) => isMulticamMasterId(clip.detachedFrom))
+    .sort((left, right) => left.start - right.start);
+  if (!sound.length) return sound;
+  const master = sound[0];
+  const track = timeline.tracks.find((item) => item.id === master.track);
+  if (
+    track?.kind !== 'audio' ||
+    track.muted ||
+    track.locked ||
+    timeline.master?.muted ||
+    timeline.tracks.some((row) => row.solo) ||
+    timeline.clips.some(
+      (clip) =>
+        clip.id === master.detachedFrom ||
+        (clip.track === primary &&
+          (clip.audioMuted !== true || clip.disabled || clip.detachedFrom || clip.audioDetached))
+    ) ||
+    sound.some(
+      (clip, index) =>
+        clip.track !== master.track ||
+        clip.asset !== master.asset ||
+        clip.detachedFrom !== master.detachedFrom ||
+        clip.stem ||
+        clip.stemPair ||
+        clip.audioMuted ||
+        clip.disabled ||
+        clip.audioDetached ||
+        clip.fade_in ||
+        clip.fade_out ||
+        clip.effects?.reverse ||
+        clip.effects?.freeze !== undefined ||
+        (clip.effects?.ramp && clip.effects.ramp !== 'normal') ||
+        clip.start !== (index ? sound[index - 1].start + sound[index - 1].duration : 0)
+    ) ||
+    sound.at(-1).start + sound.at(-1).duration !== frames
+  )
+    throw Error('多机位主声不连续或已改变，请先核对主声和画面。');
+  return sound;
+}
+
 export function wholeSource(timeline, editing, assets) {
   checkLinearEdit(timeline);
   const track = timeline.tracks.find((item) => item.kind === 'video');
   if (!track || track.hidden || track.muted || hasAutomation(editing.automation))
     throw Error('整片精剪需要可听、未变速的主视频轨。');
   const voice = timeline.clips.filter((item) => item.track === track.id).sort((a, b) => a.start - b.start);
-  const music = timeline.clips.filter((item) => item.track !== track.id);
+  const frames = voice.length ? voice.at(-1).start + voice.at(-1).duration : 0;
+  const masterVoice = multicamSound(timeline, track.id, frames);
+  const music = timeline.clips.filter((item) => item.track !== track.id && !masterVoice.includes(item));
+  if (masterVoice.length) {
+    const asset = assets[masterVoice[0].asset];
+    if (asset?.kind !== 'video' || asset.has_audio !== true || asset.missing)
+      throw Error('多机位主声素材缺失。');
+  }
   if (
     !voice.length ||
     voice.some((clip, index) => {
@@ -145,13 +197,12 @@ export function wholeSource(timeline, editing, assets) {
         clip.fade_in ||
         clip.fade_out ||
         asset?.kind !== 'video' ||
-        !asset.has_audio ||
+        (!masterVoice.length && !asset.has_audio) ||
         asset.missing
       );
     })
   )
     throw Error('整片精剪需要主轨连续有声视频，暂不支持空隙或转场。');
-  const frames = voice.at(-1).start + voice.at(-1).duration;
   if (
     music.some(
       (item) =>
@@ -166,7 +217,7 @@ export function wholeSource(timeline, editing, assets) {
   }
   if (editing.captions.some((item) => item.end * timeline.fps > frames + 1e-6))
     throw Error('请先校正片尾字幕。');
-  return { voice, music, frames: Math.max(frames, graphicEnd(timeline.graphics)) };
+  return { voice, masterVoice, music, frames: Math.max(frames, graphicEnd(timeline.graphics)) };
 }
 
 export function mergeCuts(timeline, editing, cuts) {
@@ -176,6 +227,8 @@ export function mergeCuts(timeline, editing, cuts) {
   let clips = timeline.clips.filter((c) => c.track === primary);
   let captions = editing.captions;
   let frames = Math.max(...clips.map((c) => c.start + c.duration));
+  const masterVoice = multicamSound(timeline, primary, frames);
+  clips = clips.concat(masterVoice);
   let previous = Infinity;
   for (const cut of [...cuts].reverse()) {
     const { index, start, end } = cut;
@@ -195,7 +248,7 @@ export function mergeCuts(timeline, editing, cuts) {
     previous = index;
     frames -= end - start;
   }
-  for (const clip of timeline.clips.filter((c) => c.track !== primary)) {
+  for (const clip of timeline.clips.filter((c) => c.track !== primary && !masterVoice.includes(c))) {
     const duration = Math.min(clip.duration, frames - clip.start);
     if (duration <= 0 || duration < clip.fade_in + clip.fade_out)
       throw Error('剪后配乐片尾不足，请保留部分停顿。');

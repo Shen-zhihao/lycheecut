@@ -1,5 +1,6 @@
 // 按变速前的时间轴帧剪掉文稿选区，音画、字幕和全局曲线一起收拢。
-import { validClipOverlaps } from '../../renderer/runtime/timelineBounds.js';
+import { isMulticamMasterId, validClipOverlaps } from '../../renderer/runtime/timelineBounds.js';
+export { multicamMasterId } from '../../renderer/runtime/timelineBounds.js';
 import { createSpeedRamp } from '../../renderer/runtime/speedRamp.js';
 import { cutGraphics, frameAfterCuts, shiftLanguageCaptions } from '../../renderer/runtime/overlayTiming.js';
 export { shiftLanguageCaptions } from '../../renderer/runtime/overlayTiming.js';
@@ -21,32 +22,28 @@ export type MultitrackTimeline = Timeline & {
   originals?: OriginalSegment[];
 };
 
-// 只有主轨原声及其分离出的音频参与主轨转写。隐藏画面不会关闭声音。
+// 主轨原声、对应的分离原声及多机位主声参与转写。隐藏画面不会关闭声音。
 export function mainAudioClips(timeline: Timeline) {
   const main = timeline.tracks.find((track) => track.kind === 'video');
   if (!main) return [];
   const solo = timeline.tracks.some((track) => track.solo);
-  const audible = new Set(
-    timeline.tracks.filter((track) => !track.muted && (!solo || track.solo)).map((track) => track.id)
+  const audible = new Map(
+    timeline.tracks
+      .filter((track) => !track.muted && (!solo || track.solo))
+      .map((track) => [track.id, track.kind])
   );
-  const detached = new Map(
-    timeline.clips
-      .filter((clip) => clip.track === main.id && clip.audioDetached)
-      .map((clip) => [clip.id, clip])
-  );
+  const byId = new Map(timeline.clips.map((clip) => [clip.id, clip]));
   const clips = timeline.clips.flatMap((clip) => {
+    const kind = audible.get(clip.track);
     // 背景声与人声可能同源同位置，不把伴奏再当成第二份对白。
-    if (
-      !audible.has(clip.track) ||
-      clip.audioMuted ||
-      clip.disabled ||
-      clip.audioDetached ||
-      clip.stem === 'background'
-    )
+    if (!kind || clip.audioMuted || clip.disabled || clip.audioDetached || clip.stem === 'background')
       return [];
-    if (clip.track === main.id) return [clip];
-    const video = clip.detachedFrom && detached.get(clip.detachedFrom);
-    if (!video || video.asset !== clip.asset) return [];
+    if (!clip.detachedFrom) return clip.track === main.id ? [clip] : [];
+    if (kind !== 'audio') return [];
+    const video = byId.get(clip.detachedFrom);
+    // 真正的分离关系优先，不能用标记绕过同源、主轨和分离状态校验。
+    if (!video) return !clip.splitLinked && isMulticamMasterId(clip.detachedFrom) ? [clip] : [];
+    if (video.track !== main.id || !video.audioDetached || video.asset !== clip.asset) return [];
     // 沿用原片段标识供原稿核对，但时码、效果和启用状态均取自实际发声的一侧。
     return [{ ...clip, id: video.id }];
   });
@@ -443,8 +440,34 @@ export function cutTimelineRanges(
       points = [...before, { ...automationValue(points, end / timeline.fps), at: boundary }, ...after];
     }
   }
-  if (!clips.length) throw Error('请至少保留一个片段。');
-  if (clips.length > timelineLimits.clips) throw Error('剪辑后会超过 1000 个片段，请减少选区。');
+  const nested = timeline.nested?.flatMap((instance) => {
+    const end = instance.start + instance.duration;
+    const parts: (typeof instance)[] = [];
+    let cursor = instance.start;
+    function keep(until: number) {
+      if (until <= cursor) return;
+      parts.push({
+        ...instance,
+        id: parts.length ? crypto.randomUUID() : instance.id,
+        start: frameAfterCuts(cursor, sorted),
+        in: instance.in + cursor - instance.start,
+        duration: until - cursor,
+      });
+    }
+    for (const cut of sorted) {
+      if (cut.start >= end) break;
+      if (cut.end <= cursor) continue;
+      keep(cut.start);
+      cursor = cut.end;
+      if (parts.length > 64) throw Error('剪辑后会超过 64 个嵌套片段，请减少选区。');
+    }
+    keep(end);
+    return parts;
+  });
+  if (!clips.length && !nested?.length) throw Error('请至少保留一个片段。');
+  if (nested && nested.length > 64) throw Error('剪辑后会超过 64 个嵌套片段，请减少选区。');
+  if (clips.length + (nested?.length ?? 0) > timelineLimits.clips)
+    throw Error('剪辑后会超过 1000 个片段，请减少选区。');
   if (!validClipOverlaps(clips)) throw Error('删句会破坏同轨叠化，请先调整转场。');
   // 波纹调用可能只传入移动轨，不能把它的末帧当成整个工程的末帧。
   const adjustments = timeline.adjustments?.flatMap((layer) => {
@@ -455,6 +478,7 @@ export function cutTimelineRanges(
   const graphics = cutGraphics(timeline.graphics, sorted);
   return {
     clips,
+    ...(nested && { nested }),
     ...(graphics && { graphics }),
     ...(adjustments && { adjustments }),
     automation: normalizeAutomation({ version: 1, points }),

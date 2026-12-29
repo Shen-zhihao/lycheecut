@@ -265,7 +265,11 @@ async function playWindows(response, fps, windows, load, signal, cancel) {
   }
 }
 
-function createPreviewSession(job, probes, { settings, total, work, signal, report, originals }) {
+function createPreviewSession(
+  job,
+  probes,
+  { settings, total, work, signal, report, originals, sequenceFiles }
+) {
   const fps = timelineFps(job.timeline);
   requireGraphicText(job.timeline.graphics);
   const video = { ...renderSize(job.timeline, true, settings.maxSide), fps };
@@ -284,10 +288,21 @@ function createPreviewSession(job, probes, { settings, total, work, signal, repo
     : probes;
   const tool = toolIdentity(process.env.LIKEAI_FFMPEG || 'ffmpeg');
   const plan = planWindows(job, sampling, fps, total, (part) => {
-    const sources = [...new Set(Object.values(part.assets).map((asset) => asset.path))];
+    // 子序列临时文件每轮重新生成。窗口按其内容摘要复用，播放期间仍要检查传递依赖。
+    const sources = [
+      ...new Set(
+        Object.values(part.assets).flatMap(({ path }) => [path, ...(sequenceFiles?.get(path) ?? [])])
+      ),
+    ];
     const assets = Object.entries(part.assets)
       .sort(([left], [right]) => left.localeCompare(right))
-      .map(([id, asset]) => [id, asset.kind, asset.duration, asset.sha256, originals.get(asset.path)]);
+      .map(([id, asset]) => [
+        id,
+        asset.kind,
+        asset.duration,
+        asset.sha256,
+        sequenceFiles?.has(asset.path) ? 'sequence' : originals.get(asset.path),
+      ]);
     // 只纳入实际合成窗口。字幕和窗口之外的片段不会使它失效。
     const tracks = part.timeline.tracks.map(({ syncLocked, locked, name, color, height, ...mix }) => mix);
     const composition = JSON.stringify({ ...part.timeline, tracks }, (_name, value) =>
@@ -332,7 +347,7 @@ function createPreviewSession(job, probes, { settings, total, work, signal, repo
     // 拆出的原声与画面必须共用同一个代理区间。其余片段按源帧对齐，远距离剪点不连带转码中间空档。
     const ranges = new Map();
     for (const clip of clips) {
-      if (assets[clip.asset].kind !== 'video') continue;
+      if (assets[clip.asset].kind !== 'video' || sequenceFiles?.has(assets[clip.asset].path)) continue;
       const key = JSON.stringify([clip.asset, clip.detachedFrom ?? clip.id]);
       const range = ranges.get(key) ?? { start: clip.in, end: 0, clips: [] };
       range.start = Math.min(range.start, clip.in);
@@ -577,4 +592,4 @@ function createPreviewSession(job, probes, { settings, total, work, signal, repo
   }
   return { prepare, checkSources, cleanup, windowed: !!plan, stream, stop, cacheStatus, prerender };
 }
-module.exports = { previewSettings, createPreviewSession, snapshotPreviewSources };
+module.exports = { previewSettings, createPreviewSession, snapshotPreviewSources, sourceStamp };

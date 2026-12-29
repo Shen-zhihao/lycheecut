@@ -103,6 +103,20 @@ function fixture() {
 }
 
 const both = ['main', 'other'];
+test('仅含嵌套实例的批量交付会检查引用的子素材和时长，不误报空时间线', () => {
+  const { app, state, draft } = fixture();
+  draft.timeline.clips = [];
+  draft.timeline.nested = [{ id: 'shot', sourceId: 'main', start: 0, in: 0, duration: 90 }];
+  draft.subtitles = false;
+  const plan = () => planBatch(app, state, ['other'], ['current']);
+  assert.equal(plan().problem, '');
+  assert.equal(plan().tasks[0].frames.end, 45);
+  app.assets.main.missing = true;
+  assert.match(plan().problem, /素材/);
+  app.assets.main.missing = false;
+  draft.timeline.nested[0].in = 260;
+  assert.match(plan().problem, /范围|片尾/);
+});
 test('当前设置遵循前台默认值，不附加交付参数，确认前不合成', () => {
   const { app, state, calls } = fixture();
   const plan = planBatch(app, state, ['main'], ['current']);

@@ -57,7 +57,11 @@ import {
   sourceFrames,
   type SourceSelection,
 } from '@/pages/smartEdit/components/MediaLibrary/lib/sourceRange';
-import { changeTimeline } from '@/domain/timelineBook';
+import { changeTimeline, resolveSequences, sequenceChoices } from '@/domain/timelineBook';
+import SequencePanel from '@/pages/smartEdit/components/SequencePanel';
+import { extractSequence } from '@/pages/smartEdit/lib/sequenceExtraction';
+import { transcriptSource } from '@/domain/multitrack';
+import MulticamWorkspace from '@/pages/smartEdit/components/MulticamWorkspace';
 import TemplateWorkspace from '@/pages/smartEdit/components/TemplateWorkspace';
 import TimelineTabs from '@/pages/smartEdit/components/TimelineTabs';
 import WorkspaceDivider from '@/pages/smartEdit/components/WorkspaceDivider';
@@ -85,7 +89,7 @@ import { useWorkspaceDocument } from '@/hooks/useWorkspaceDocument';
 import { useMediaOwner } from '@/mediaTasks';
 import { isDesktop, type LocalAsset } from '@/native';
 import { importLibraryMedia } from '@/pages/smartEdit/lib/mediaImport';
-import { splitClip } from '@/domain/timeline';
+import { emptyTimeline, splitClip, type SequenceInstance } from '@/domain/timeline';
 import { smartEditPanelTabs } from '@/pages/smartEdit/data/panelTabs';
 import '@/styles/templates.css';
 import './style.css';
@@ -333,6 +337,26 @@ function MultitrackWorkspace({
     setSourcePreview(undefined);
   }, [left, libraryCollapsed, app.timelineBook.activeId]);
   const { tabs: timelineTabs, activeId: activeTimelineId } = app.timelineBook;
+  const [sequencePanel, setSequencePanel] = useState<{ id?: string }>();
+  const [multicamOpen, setMulticamOpen] = useState(false);
+  const [parents, setParents] = useState<string[]>([]);
+  const parentTab = timelineTabs.find((tab) => tab.id === parents.at(-1));
+  useLayoutEffect(() => setParents([]), [app.editorProject.generation, app.timelineActive]);
+  useLayoutEffect(() => {
+    setSequencePanel(undefined);
+    setMulticamOpen(false);
+  }, [app.editorProject.generation, app.timelineActive, activeTimelineId, app.page]);
+  const choices = useMemo(
+    () =>
+      app.timeline && (sequencePanel || app.timeline.nested?.length)
+        ? sequenceChoices(app.timelineBook, {
+            timeline: app.timeline,
+            editing: app.editing,
+            subtitles: app.subtitles,
+          })
+        : [],
+    [app.timelineBook, app.timeline, app.editing, app.subtitles, sequencePanel]
+  );
   useLayoutEffect(() => {
     setIntent(undefined);
     setReveal(undefined);
@@ -362,7 +386,10 @@ function MultitrackWorkspace({
   );
   const previewApp = plan ? { ...app, ...plan, identityMap } : app;
   const projectFps = previewApp.timeline?.fps ?? 30;
-  const empty = !previewApp.timeline?.clips.length && !previewApp.timeline?.graphics?.length;
+  const empty =
+    !previewApp.timeline?.clips.length &&
+    !previewApp.timeline?.graphics?.length &&
+    !previewApp.timeline?.nested?.length;
   useEffect(() => {
     // 放弃首次上轨预览或撤销到空轨后，没有下一次预览来接替旧进程。
     if (empty && app.page === 'edit' && app.renderMode === 'preview' && app.activeTask) {
@@ -476,7 +503,7 @@ function MultitrackWorkspace({
   const interacting = useAutoPreview(
     previewKey,
     app.previewAttempt,
-    isDesktop && app.page === 'edit',
+    isDesktop && app.page === 'edit' && !multicamOpen,
     busy,
     () => app.startPreview(plan, candidateId),
     (error) => app.setError(safeMessage(error)),
@@ -691,7 +718,11 @@ function MultitrackWorkspace({
     localMedia.open ||
     !!(app.mcpActivity && app.mcpActivity !== 'connected');
   const quality = useExportQuality(app, playback, whole, switchingBlocked || background.busy);
-  function switchTimeline(id: string, create = false) {
+  function switchTimeline(
+    id: string,
+    create: Parameters<typeof changeTimeline>[3] = false,
+    trail: string[] = []
+  ) {
     if (!app.timeline || id === activeTimelineId || switchingBlocked) return;
     const next = changeTimeline(
       app.timelineBook,
@@ -702,6 +733,12 @@ function MultitrackWorkspace({
     void app.run(async () => {
       playback.command('pause');
       if (app.renderMode === 'preview') await app.closePreview(true);
+      if (
+        remoteEditor.current.app.editorRevision !== app.editorRevision ||
+        remoteEditor.current.app.timelineBook !== app.timelineBook
+      )
+        throw Error('工程内容已变化，请重新切换时间线。');
+      setParents(trail);
       m.setSelected('');
       setCaptionId('');
       setMarked([]);
@@ -711,6 +748,82 @@ function MultitrackWorkspace({
       app.setEditing(next.content.editing);
       app.setSubtitles(next.content.subtitles);
     });
+  }
+  function convertCompound(id: string, name: string) {
+    const timeline = app.timeline;
+    if (!timeline || switchingBlocked) return;
+    try {
+      let title = name;
+      for (let index = 2; timelineTabs.some((tab) => tab.name === title); index++)
+        title = name.slice(0, 54) + ' ' + index;
+      const next = extractSequence(
+        app.timelineBook,
+        { timeline, editing: app.editing, subtitles: app.subtitles },
+        id,
+        title
+      );
+      const parent = next.content.timeline;
+      if (
+        timeline.transcriptSource !== undefined &&
+        timeline.transcriptSource === transcriptSource(timeline, app.assets)
+      )
+        parent.transcriptSource = transcriptSource(parent, app.assets);
+      playback.command('pause');
+      history.extract(next.book, next.sourceId, parent);
+      m.setSelected('');
+      app.setNotice('已创建子序列「' + title + '」。');
+    } catch (reason) {
+      app.setError(safeMessage(reason));
+    }
+  }
+  function enterSequence(id: string) {
+    if (
+      !app.timeline?.nested?.some((item) => item.sourceId === id) ||
+      !timelineTabs.some((tab) => tab.id === id && tab.draft)
+    )
+      return;
+    switchTimeline(id, false, [...parents, activeTimelineId]);
+  }
+  function editSequences(id?: string) {
+    if (switchingBlocked) return;
+    playback.command('pause');
+    setSequencePanel({ id });
+  }
+  function changeSequences(next: SequenceInstance[]) {
+    if (!app.timeline || switchingBlocked) return;
+    const timeline = { ...app.timeline };
+    if (next.length) timeline.nested = next;
+    else delete timeline.nested;
+    try {
+      const active = { timeline, editing: app.editing, subtitles: app.subtitles };
+      resolveSequences(app.timelineBook, active);
+      for (const tab of timelineTabs) {
+        if (tab.draft?.timeline.nested?.length) resolveSequences(app.timelineBook, active, tab.id);
+      }
+    } catch (reason) {
+      // 子时间线缩短后允许逐一修复多处越界引用。
+      const old = app.timeline.nested ?? [];
+      const repair =
+        next.length <= old.length &&
+        next.every((item) => {
+          const prior = old.find((existing) => existing.id === item.id);
+          return (
+            prior === item ||
+            (prior &&
+              prior.sourceId === item.sourceId &&
+              item.start === prior.start &&
+              item.duration <= prior.duration &&
+              item.in + item.duration < prior.in + prior.duration)
+          );
+        });
+      if (!repair) {
+        app.setError(safeMessage(reason));
+        return;
+      }
+    }
+    playback.command('pause');
+    app.setTimeline(timeline);
+    app.setError('');
   }
   function importIntoProject(files: LocalAsset[], failures: string[] = []) {
     const result = appendImportedMedia(m.t, app.assets, files, autoAppend);
@@ -1582,6 +1695,29 @@ function MultitrackWorkspace({
         )}
       </div>
       {voiceover && <Voiceover app={app} {...voiceover} onClose={() => setVoiceover(undefined)} />}
+      {sequencePanel && app.timeline && (
+        <SequencePanel
+          choices={choices}
+          instances={app.timeline.nested ?? []}
+          fps={sourceFps}
+          frame={m.frame}
+          selected={sequencePanel.id}
+          locked={switchingBlocked}
+          onChange={changeSequences}
+          onEnter={enterSequence}
+          onClose={() => setSequencePanel(undefined)}
+        />
+      )}
+      {multicamOpen && app.timeline && (
+        <MulticamWorkspace
+          app={app}
+          locked={switchingBlocked}
+          onClose={() => setMulticamOpen(false)}
+          onCreate={(timeline) =>
+            switchTimeline(crypto.randomUUID(), { timeline, name: '多机位 ' + (timelineTabs.length + 1) })
+          }
+        />
+      )}
       <EditCursors key={activeTimelineId} controller={cursors} workspace={workspace} timeMap={app.timeMap} />
       <LocalMediaImport controller={localMedia} projectName={app.editorProject.name} />
       {background.sheet === 'batch' && (
@@ -1609,11 +1745,29 @@ function MultitrackWorkspace({
       <div className="studio-context" hidden={focused}>
         {timelineTabs.length > 0 && (
           <TimelineTabs
+            key={app.editorProject.generation}
             tabs={timelineTabs}
             activeId={activeTimelineId}
             disabled={switchingBlocked}
             onSelect={switchTimeline}
             onCreate={() => switchTimeline(crypto.randomUUID(), true)}
+            onBlank={() =>
+              switchTimeline(crypto.randomUUID(), {
+                name: '时间线 ' + (timelineTabs.length + 1),
+                timeline: { ...emptyTimeline(sourceFps), width: m.t.width, height: m.t.height },
+              })
+            }
+            onRename={(name) => {
+              if (!switchingBlocked)
+                app.setTimelineBook({
+                  ...app.timelineBook,
+                  tabs: timelineTabs.map((tab) => (tab.id === activeTimelineId ? { ...tab, name } : tab)),
+                });
+            }}
+            parent={parentTab?.name}
+            onReturn={() => {
+              if (parentTab) switchTimeline(parentTab.id, false, parents.slice(0, -1));
+            }}
           />
         )}
         <div className="studio-context-tools">
@@ -1627,6 +1781,25 @@ function MultitrackWorkspace({
             />
           )}
           {script && <Button variant="ghost" size="sm" label="审片" onClick={openWholePanel} />}
+          <Button
+            size="sm"
+            variant="ghost"
+            icon={<Icon name="video" size={15} />}
+            label="多机位"
+            disabled={switchingBlocked}
+            onClick={() => {
+              playback.command('pause');
+              setMulticamOpen(true);
+            }}
+          />
+          <Button
+            size="sm"
+            variant="ghost"
+            icon={<Icon name="layers" size={15} />}
+            label="嵌套序列"
+            disabled={switchingBlocked}
+            onClick={() => editSequences()}
+          />
           <Button
             variant="ghost"
             size="sm"
@@ -1707,6 +1880,14 @@ function MultitrackWorkspace({
         <div className="studio-tracks" hidden={!expanded}>
           <EditorTimeline
             cachedRanges={previewCache.ranges}
+            sequences={{
+              choices,
+              locked: switchingBlocked,
+              onChange: changeSequences,
+              onSelect: editSequences,
+              onEnter: enterSequence,
+              onExtract: convertCompound,
+            }}
             selectedGraphic={graphicId}
             onGraphic={selectGraphic}
             languageSelection={languageSelection}

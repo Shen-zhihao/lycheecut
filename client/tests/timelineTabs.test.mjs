@@ -15,6 +15,128 @@ const main = {
   editing: normalizeEditing({ captions: [{ id: 'a', start: 0, end: 1, text: '第一稿' }] }),
   subtitles: true,
 };
+test('新建空时间线和多机位时间线不继承当前字幕、变速或母带，也不会清空原时间线', () => {
+  const nextTimeline = { ...emptyTimeline(25), width: 1920, height: 1080 };
+  const next = changeTimeline(initialTimelineBook(), main, 'concert', {
+    timeline: nextTimeline,
+    name: '现场',
+  });
+  assert.equal(next.book.tabs.at(-1).name, '现场');
+  assert.deepEqual(next.content, { timeline: nextTimeline, editing: normalizeEditing(), subtitles: false });
+  assert.deepEqual(changeTimeline(next.book, next.content, 'main').content, main);
+});
+
+const instance = (id, sourceId, start = 0, duration = 30) => ({ id, sourceId, start, duration, in: 0 });
+const childSequence = (id, fps = 30) => ({
+  id,
+  name: '子序列 ' + id,
+  purpose: '测试',
+  draft: {
+    timeline: {
+      ...emptyTimeline(fps),
+      clips: [
+        {
+          id: id + '-clip',
+          asset: 'lib_' + id,
+          track: 'v1',
+          start: 0,
+          in: 0,
+          duration: 150,
+          fade_in: 0,
+          fade_out: 0,
+          volume_db: 0,
+        },
+      ],
+    },
+    editing: normalizeEditing(),
+    subtitles: false,
+  },
+});
+
+test('子序列插入预算与渲染层级一致，首尾相接复用，重叠一帧新增合成轨', async () => {
+  const { resolveSequences } = await import('../src/domain/timelineBook/index.ts');
+  const book = initialTimelineBook();
+  book.tabs.push(childSequence('opening'));
+  const timeline = emptyTimeline();
+  while (timeline.tracks.length < 23)
+    timeline.tracks.push({ ...timeline.tracks[0], id: 'extra' + timeline.tracks.length });
+  timeline.nested = [instance('intro', 'opening', 0), instance('tail', 'opening', 30)];
+  assert.ok(resolveSequences(book, { ...main, timeline }).sources.opening);
+  timeline.nested[1].start = 29;
+  assert.throws(() => resolveSequences(book, { ...main, timeline }), /24/);
+});
+
+test('子序列引用可重用，渲染只携带可达依赖和真实媒体槽，原工程不写入渲染快照', async () => {
+  const { resolveSequences, sequenceChoices } = await import('../src/domain/timelineBook/index.ts');
+  const { timelineFrames } = await import('../../packages/editor-core/src/timeline.ts');
+  const book = initialTimelineBook();
+  const source = childSequence('one');
+  const inner = childSequence('two');
+  source.draft.timeline.nested = [instance('grand', 'two')];
+  book.tabs.push(source, inner, childSequence('unused'));
+  const current = {
+    ...main,
+    timeline: { ...main.timeline, nested: [instance('first', 'one'), instance('second', 'one', 60)] },
+  };
+  assert.equal(timelineFrames(current.timeline), 90);
+  const before = structuredClone(current);
+  const { sources, slots } = resolveSequences(book, current);
+  assert.deepEqual(Object.keys(sources).sort(), ['one', 'two']);
+  assert.deepEqual([...slots].sort(), ['lib_one', 'lib_two']);
+  assert.deepEqual(current, before);
+  assert.equal(sequenceChoices(book, current).find((choice) => choice.id === 'two').frames, 150);
+  const child = changeTimeline(book, current, 'one');
+  assert.match(
+    sequenceChoices(child.book, child.content).find((choice) => choice.id === 'main').problem,
+    /循环/
+  );
+  child.content.timeline.clips[0].volume_db = -6;
+  const back = changeTimeline(child.book, child.content, 'main');
+  assert.equal(resolveSequences(back.book, back.content).sources.one.timeline.clips[0].volume_db, -6);
+});
+
+test('子序列使用变速后的输出时钟，拒绝非法边界、循环、缺失、越层和跨帧率引用', async () => {
+  const { resolveSequences, sequenceChoices } = await import('../src/domain/timelineBook/index.ts');
+  const book = initialTimelineBook();
+  const child = childSequence('one', 25);
+  child.draft.editing.automation = { version: 1, points: [{ at: 0, speed: 2, gain: 1 }] };
+  book.tabs.push(child);
+  const current = { ...main, timeline: { ...emptyTimeline(25), nested: [instance('x', 'one', 0, 75)] } };
+  assert.equal(sequenceChoices(book, current)[0].frames, 75);
+  assert.ok(resolveSequences(book, current).sources.one);
+  const invalid = (changes) => ({
+    ...current,
+    timeline: { ...current.timeline, nested: [{ ...current.timeline.nested[0], ...changes }] },
+  });
+  for (const changes of [
+    { in: 1 },
+    { sourceId: 'main' },
+    { sourceId: 'gone' },
+    { id: '../x' },
+    { volumeDb: -61 },
+    { start: -1 },
+    { duration: 0 },
+    { in: 1.5 },
+    { path: '/private' },
+    { muted: 1 },
+  ])
+    assert.throws(() => resolveSequences(book, invalid(changes)));
+  assert.throws(() => readTimeline({ ...current.timeline, sequenceSources: {} }));
+  assert.throws(() =>
+    readTimeline({ ...current.timeline, nested: [instance('x', 'one'), instance('x', 'one')] })
+  );
+  child.draft.timeline.fps = 30;
+  assert.throws(() => resolveSequences(book, current), /帧率/);
+  child.draft.timeline.fps = 25;
+  child.draft.timeline.nested = [instance('cyclic', 'main')];
+  assert.throws(() => resolveSequences(book, current), /循环/);
+  for (let index = 2; index <= 5; index++) {
+    const id = 'level' + index;
+    book.tabs.at(-1).draft.timeline.nested = [instance('deeper', id)];
+    book.tabs.push(childSequence(id, 25));
+  }
+  assert.throws(() => resolveSequences(book, current), /层/);
+});
 test('单时间线旧工程无需迁移，复制后不共享字幕对象', () => {
   const old = readTimelineBook(undefined);
   assert.deepEqual(old, initialTimelineBook());

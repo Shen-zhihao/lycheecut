@@ -31,6 +31,9 @@ import TimelineTimingTool from '@/components/TimelineTimingTool';
 import { compounds } from '@/pages/smartEdit/lib/clipCollections';
 import AdjustmentLayers from '@/pages/smartEdit/components/AdjustmentLayers';
 import GraphicLayers from '@/pages/smartEdit/components/GraphicLayers';
+import SequenceLanes from '@/pages/smartEdit/components/SequenceLanes';
+import type { SequenceChoice } from '@/pages/smartEdit/components/SequencePanel';
+import type { SequenceInstance } from '@/domain/timeline';
 import LanguageTracks, {
   type LanguageSelection,
 } from '@/pages/smartEdit/components/EditorTimeline/components/LanguageTracks';
@@ -195,6 +198,7 @@ export default function EditorTimeline({
   historyControls,
   cachedRanges = [],
   selectedGraphic,
+  sequences,
   onGraphic,
   languageSelection,
   onLanguageCaption,
@@ -224,6 +228,14 @@ export default function EditorTimeline({
   historyControls?: React.ReactNode;
   cachedRanges?: readonly { start: number; end: number }[];
   selectedGraphic?: string;
+  sequences?: {
+    choices: SequenceChoice[];
+    locked: boolean;
+    onChange: (instances: SequenceInstance[]) => void;
+    onSelect: (id: string) => void;
+    onEnter: (id: string) => void;
+    onExtract: (id: string, name: string) => void;
+  };
   onGraphic?: (id: string, frame?: number) => void;
   languageSelection?: LanguageSelection;
   onLanguageCaption?: (selection: LanguageSelection, startSeconds: number) => void;
@@ -824,6 +836,16 @@ export default function EditorTimeline({
               locked={locked}
             />
           )}
+          {app.timelineActive && sequences && !!app.timeline?.nested?.length && (
+            <SequenceLanes
+              key={'sequences-' + app.timelineBook.activeId}
+              instances={app.timeline.nested}
+              fps={app.timeline.fps}
+              map={displayMap}
+              pxSec={pxSec}
+              {...sequences}
+            />
+          )}
           {app.timelineActive && onLanguageCaption && (
             <LanguageTracks
               app={app}
@@ -838,6 +860,7 @@ export default function EditorTimeline({
           {bundles.map((entry) => (
             <CompoundLane
               key={entry.id}
+              onExtract={sequences?.locked ? undefined : sequences?.onExtract}
               item={entry}
               editing={editing}
               selected={visibleSelection}
@@ -848,12 +871,15 @@ export default function EditorTimeline({
               onMove={(event, id) => multiDown(event, id, 'move')}
             />
           ))}
-          {app.timelineActive && !rows.length && !app.timeline?.graphics?.length && (
-            <div className="timeline-empty" style={{ width: available + labelWidth }}>
-              <Icon name="layers" size={21} />
-              将素材添加到轨道后，在这里剪辑
-            </div>
-          )}
+          {app.timelineActive &&
+            !rows.length &&
+            !app.timeline?.graphics?.length &&
+            !app.timeline?.nested?.length && (
+              <div className="timeline-empty" style={{ width: available + labelWidth }}>
+                <Icon name="layers" size={21} />
+                将素材添加到轨道后，在这里剪辑
+              </div>
+            )}
           {rows.map((row) => {
             const tone = row.id.startsWith('template_global')
               ? 'global'
