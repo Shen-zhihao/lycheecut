@@ -28,6 +28,7 @@ export const llmProviderPresets: readonly LlmProviderPreset[] = [
     kind: 'cloud',
     requiresApiKey: true,
     models: [
+      { id: 'gpt-5.4-mini', label: 'GPT-5.4 mini', detail: '日常剪辑' },
       { id: 'gpt-4.1', label: 'GPT-4.1', detail: '高质量通用规划' },
       { id: 'gpt-4.1-mini', label: 'GPT-4.1 mini', detail: '速度和成本均衡' },
       { id: 'gpt-4o-mini', label: 'GPT-4o mini', detail: '轻量快速' },
@@ -75,6 +76,8 @@ export const llmProviderPresets: readonly LlmProviderPreset[] = [
     kind: 'cloud',
     requiresApiKey: true,
     models: [
+      { id: 'deepseek-flash', label: 'DeepSeek Flash', detail: '快速剪辑' },
+      { id: 'deepseek-v4-pro', label: 'DeepSeek V4 Pro', detail: '复杂规划' },
       { id: 'deepseek-chat', label: 'DeepSeek Chat', detail: '通用剪辑规划' },
       { id: 'deepseek-reasoner', label: 'DeepSeek Reasoner', detail: '复杂推理规划' },
     ],
@@ -88,6 +91,8 @@ export const llmProviderPresets: readonly LlmProviderPreset[] = [
     kind: 'cloud',
     requiresApiKey: true,
     models: [
+      { id: 'openai/gpt-oss-20b', label: 'GPT OSS 20B', detail: '快速剪辑' },
+      { id: 'openai/gpt-oss-120b', label: 'GPT OSS 120B', detail: '复杂剪辑' },
       { id: 'llama-3.3-70b-versatile', label: 'Llama 3.3 70B', detail: '高质量通用' },
       { id: 'qwen/qwen3-32b', label: 'Qwen 3 32B', detail: '中文和结构化任务' },
       { id: 'deepseek-r1-distill-llama-70b', label: 'DeepSeek R1 Distill', detail: '推理规划' },
@@ -98,10 +103,11 @@ export const llmProviderPresets: readonly LlmProviderPreset[] = [
     label: 'Together AI',
     shortLabel: 'Together',
     description: '开源模型托管服务。',
-    baseUrl: 'https://api.together.xyz/v1',
+    baseUrl: 'https://api.together.ai/v1',
     kind: 'cloud',
     requiresApiKey: true,
     models: [
+      { id: 'Qwen/Qwen3.5-9B', label: 'Qwen 3.5 9B', detail: '日常剪辑' },
       { id: 'meta-llama/Llama-3.3-70B-Instruct-Turbo', label: 'Llama 3.3 70B', detail: '通用规划' },
       { id: 'Qwen/Qwen2.5-72B-Instruct-Turbo', label: 'Qwen 2.5 72B', detail: '中文和结构化任务' },
       { id: 'deepseek-ai/DeepSeek-R1', label: 'DeepSeek R1', detail: '推理规划' },
@@ -129,9 +135,7 @@ export const llmProviderPresets: readonly LlmProviderPreset[] = [
     baseUrl: 'http://127.0.0.1:1234/v1',
     kind: 'local',
     requiresApiKey: false,
-    models: [
-      { id: 'local-model', label: '当前加载模型', detail: '由 LM Studio 提供' },
-    ],
+    models: [{ id: 'local-model', label: '当前加载模型', detail: '由 LM Studio 提供' }],
   },
   {
     id: 'custom',

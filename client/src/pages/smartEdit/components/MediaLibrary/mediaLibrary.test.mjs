@@ -7,7 +7,11 @@ const source = new URL(import.meta.url.split('/pages/smartEdit/')[0] + '/');
 const hooks = registerHooks({
   resolve(name, context, next) {
     if (!name.startsWith('@/')) return next(name, context);
-    return { shortCircuit: true, url: new URL(name.slice(2) + '/index.ts', source).href };
+    const path = name.slice(2);
+    return {
+      shortCircuit: true,
+      url: new URL(path.endsWith('.ts') ? path : path + '/index.ts', source).href,
+    };
   },
 });
 after(() => hooks.deregister());
@@ -15,12 +19,10 @@ after(() => hooks.deregister());
 const { emptyTimeline } = await import('@/domain/timeline');
 const { transcriptSource, subtitleReview } = await import('@/domain/multitrack');
 const { captureTimeline } = await import('@/pages/smartEdit/lib/editProposal');
-const { libraryItems, searchLibrary } = await import(
-  '@/pages/smartEdit/components/MediaLibrary/lib/libraryItems'
-);
-const { sourceFrames, scrubFrame, markSource, thumbnailWindow, samplePreview } = await import(
-  '@/pages/smartEdit/components/MediaLibrary/lib/sourceRange'
-);
+const { libraryItems, searchLibrary } =
+  await import('@/pages/smartEdit/components/MediaLibrary/lib/libraryItems');
+const { sourceFrames, scrubFrame, markSource, thumbnailWindow, samplePreview } =
+  await import('@/pages/smartEdit/components/MediaLibrary/lib/sourceRange');
 const { placeSource } = await import('@/pages/smartEdit/components/MediaLibrary/lib/placeSource');
 
 const video = {
@@ -182,10 +184,10 @@ test('叠放复用空闲上层的半开区间，已有重叠则新建上层，�
   assert.equal(clash.timeline.tracks.length, 4);
   assert.equal(clash.timeline.tracks.at(-1).id, clash.clip.track);
   assert.equal(clash.clip.start, 60);
-  while (app.timeline.tracks.length < 8)
+  while (app.timeline.tracks.length < 24)
     app.timeline.tracks.push({ ...app.timeline.tracks[0], id: 'audio' + app.timeline.tracks.length });
   const before = structuredClone(app);
-  assert.throws(() => place(app, { mode: 'overlay', playheadFrame: 61 }), /轨道|8/);
+  assert.throws(() => place(app, { mode: 'overlay', playheadFrame: 61 }), /轨道|24/);
   assert.deepEqual(app, before);
 });
 
@@ -231,12 +233,12 @@ test('叠化内部及边界、无效源帧、分割后片段超限及尾部超�
     { start: 20, end: 301 },
   ])
     assert.throws(() => place(app, { range }), /选段/);
-  app.timeline.clips[1].start = 107970;
-  assert.throws(() => place(app), /60 分钟/);
+  app.timeline.clips[1].start = 215970;
+  assert.throws(() => place(app), /120 分钟/);
   const full = project();
-  for (let i = 0; i < 96; i++) full.timeline.clips.push(clip('audio' + i, 'a1', 230 + i, 1, 'lib_2'));
-  assert.throws(() => place(full), /100/);
-  assert.equal(place(full, { playheadFrame: 90 }).timeline.clips.length, 100);
+  for (let i = 0; i < 996; i++) full.timeline.clips.push(clip('audio' + i, 'a1', 230 + i, 1, 'lib_2'));
+  assert.throws(() => place(full), /1000/);
+  assert.equal(place(full, { playheadFrame: 90 }).timeline.clips.length, 1000);
 });
 
 test('长素材滑看分段取样，落点按源帧细看，预览拒绝非缩略图数据', () => {
@@ -327,4 +329,428 @@ test('尾块先换算绝对帧再减去窗口起点，不能丢掉时长容差�
   for (let frame = 30; frame < 38; frame++)
     assert.equal(samplePreview(tail, images, frame, asset.name)?.url, images[frame - 30]);
   assert.equal(samplePreview(tail, images, 38, asset.name), undefined);
+});
+
+test('素材选段、缩略图尾帧和上轨入点使用实际工程时钟，不先舍入到 30 帧', () => {
+  for (const fps of [24, 25, 30, 50, 60]) {
+    const app = project();
+    app.timeline.fps = fps;
+    const asset = { ...video, duration: 2 };
+    assert.equal(sourceFrames(asset, fps), 2 * fps);
+    const window = thumbnailWindow(asset, 2 * fps - 1, true, fps);
+    assert.ok(window.count <= 16);
+    const images = Array.from({ length: window.count }, () => 'data:image/jpeg;base64,YQ==');
+    assert.equal(samplePreview(window, images, 2 * fps - 1, asset.name, fps)?.time, (2 * fps - 1) / fps);
+    const result = place(app, { mode: 'append', range: { start: 1, end: fps + 1 } });
+    assert.equal(result.clip.in, 1);
+    assert.equal(result.clip.duration, fps);
+  }
+});
+
+const videoWithAudio = { ...video, has_audio: true };
+function withSourceAudio(app = project()) {
+  return { ...app, assets: { ...app.assets, asset_old: videoWithAudio, lib_1: videoWithAudio } };
+}
+
+function laneParts(timeline, track) {
+  return timeline.clips
+    .filter((item) => item.track === track)
+    .sort((left, right) => left.start - right.start)
+    .map((item) => [item.start, item.in, item.duration]);
+}
+
+test('节目出点排除末界，从一个源点推导完整选段，按项目帧率且不吸附', () => {
+  for (const fps of [24, 25, 30, 50, 60]) {
+    const app = project();
+    Object.assign(app.timeline, { fps, inFrame: 92, outFrame: 92 + fps });
+    const range = { start: 5, end: 100 };
+    const anchoredIn = place(app, { mode: 'overwrite', anchor: 'sourceIn', range });
+    assert.deepEqual([anchoredIn.clip.start, anchoredIn.clip.in, anchoredIn.clip.duration], [92, 5, fps]);
+    const anchoredOut = place(app, { mode: 'overwrite', anchor: 'sourceOut', range });
+    assert.deepEqual(
+      [anchoredOut.clip.start, anchoredOut.clip.in, anchoredOut.clip.duration],
+      [92, 100 - fps, fps]
+    );
+    assert.deepEqual([anchoredOut.timeline.inFrame, anchoredOut.timeline.outFrame], [92, 92 + fps]);
+  }
+  const app = project();
+  assert.throws(() => place(app, { anchor: 'sourceIn' }), /节目/);
+  Object.assign(app.timeline, { inFrame: 90, outFrame: 120 });
+  assert.throws(() => place(app, { anchor: 'sourceOut', range: { start: 0, end: 20 } }), /素材|选段/);
+  assert.throws(() => place(app, { anchor: 'sourceIn', range: { start: 290, end: 300 } }), /素材|选段/);
+  app.timeline.outFrame = 91;
+  assert.equal(place(app, { anchor: 'sourceOut', range: { start: 0, end: 300 } }).clip.in, 299);
+});
+
+test('覆盖预演统计真正被覆盖的片段，保留双侧或单侧并删除整段', () => {
+  const app = project();
+  const within = place(app, { mode: 'overwrite', playheadFrame: 25, snap: false });
+  assert.deepEqual(laneParts(within.timeline, 'v1'), [
+    [0, 15, 25],
+    [25, 60, 15],
+    [40, 55, 50],
+    [90, 0, 30],
+  ]);
+  assert.deepEqual(within.overwrite.conflicts, [{ clipId: 'main', trackId: 'v1', start: 25, end: 40 }]);
+  assert.equal(within.timeline.clips.find((item) => item.id === 'main').duration, 25);
+  app.timeline.clips.push(clip('boundary', 'v1', 120, 30), clip('tail', 'v1', 150, 30));
+  const before = structuredClone(app);
+  const wide = place(app, {
+    mode: 'overwrite',
+    range: { start: 0, end: 100 },
+    playheadFrame: 50,
+    snap: false,
+  });
+  assert.deepEqual(laneParts(wide.timeline, 'v1'), [
+    [0, 15, 50],
+    [50, 0, 100],
+    [150, 0, 30],
+  ]);
+  assert.deepEqual(
+    wide.overwrite.conflicts.map(({ clipId, start, end }) => [clipId, start, end]),
+    [
+      ['main', 50, 90],
+      ['next', 90, 120],
+      ['boundary', 120, 150],
+    ]
+  );
+  const head = place(app, { mode: 'overwrite', playheadFrame: 90 });
+  assert.deepEqual(laneParts(head.timeline, 'v1'), [
+    [0, 15, 90],
+    [90, 60, 15],
+    [105, 15, 15],
+    [120, 0, 30],
+    [150, 0, 30],
+  ]);
+  assert.equal(head.timeline.clips.find((item) => item.id === 'next').start, 105);
+  assert.deepEqual(app, before);
+});
+
+test('覆盖保留倒放变速和后段关键帧，拒绝子帧、曲线变速、独立淡变或转场的危险切点', () => {
+  const app = project();
+  const main = app.timeline.clips[0];
+  Object.assign(main, {
+    sourceDuration: 135,
+    effects: { reverse: true, keyframeOffset: 4, keyframes: { opacity: [{ frame: 30, value: 0.5 }] } },
+  });
+  const overwrite = { mode: 'overwrite', range: { start: 0, end: 18 }, playheadFrame: 24, snap: false };
+  const result = place(app, overwrite);
+  assert.deepEqual(laneParts(result.timeline, 'v1'), [
+    [0, 114, 24],
+    [24, 0, 18],
+    [42, 15, 48],
+    [90, 0, 30],
+  ]);
+  const right = result.timeline.clips.find((item) => item.start === 42);
+  assert.equal(right.sourceDuration, 72);
+  assert.equal(right.effects.keyframeOffset, 46);
+  assert.throws(() => place(app, { ...overwrite, playheadFrame: 25 }), /完整素材帧/);
+  main.effects.ramp = 'fastMiddle';
+  assert.throws(() => place(app, overwrite), /曲线变速/);
+  delete main.effects.ramp;
+  main.effects.audioIn = 40;
+  assert.throws(() => place(app, overwrite), /淡变/);
+  delete main.effects.audioIn;
+  Object.assign(app.timeline.clips[1], { start: 78, fade_in: 12 });
+  assert.throws(() => place(app, { ...overwrite, playheadFrame: 82 }), /叠化|转场/);
+});
+
+test('插入顺移同步轨的完整后段，拒绝跨剪点或锁轨，关闭同步的轨道不动', () => {
+  const app = project();
+  app.timeline.tracks[0].syncLocked = true;
+  assert.throws(() => place(app), /同步.*剪点/);
+  app.timeline.clips[2].duration = 45;
+  app.timeline.clips.push(clip('laterAudio', 'a1', 45, 100, 'lib_2'));
+  app.timeline.tracks.push({ ...app.timeline.tracks[1], id: 'v2', syncLocked: false });
+  app.timeline.clips.push(clip('stationary', 'v2', 75, 30));
+  Object.assign(app.timeline, {
+    inFrame: 30,
+    outFrame: 45,
+    markers: [44, 45, 90].map((frame) => ({ id: 'm' + frame, frame, label: '标记', color: 'blue' })),
+  });
+  const before = structuredClone(app);
+  const next = place(app).timeline;
+  assert.deepEqual(laneParts(next, 'a1'), [
+    [0, 0, 45],
+    [60, 0, 100],
+  ]);
+  assert.deepEqual(laneParts(next, 'v2'), [[75, 0, 30]]);
+  assert.deepEqual(
+    next.markers.map((mark) => mark.frame),
+    [44, 60, 105]
+  );
+  assert.deepEqual([next.inFrame, next.outFrame], [30, 45]);
+  assert.deepEqual(app, before);
+  app.timeline.tracks[0].locked = true;
+  assert.throws(() => place(app), /同步.*锁/);
+  assert.equal(
+    place(app, { playheadFrame: 145, snap: false }).timeline.clips.find((item) => item.id === 'laterAudio')
+      .start,
+    45
+  );
+});
+
+test('仅画面静音，独立原声引用相同素材与范围，双轨追加在最晚轨尾对齐', () => {
+  const app = withSourceAudio();
+  const picture = place(app, { mode: 'append', mapping: 'picture' });
+  assert.equal(picture.clip.audioMuted, true);
+  assert.equal(picture.timeline.clips.length, 4);
+  const separate = place(app, { mode: 'append', mapping: 'separate', audioTrackId: 'a1' });
+  const audio = separate.timeline.clips.find((item) => item.detachedFrom === separate.clip.id);
+  assert.ok(audio);
+  assert.equal(separate.clip.audioDetached, true);
+  assert.equal(separate.clip.start, 220);
+  assert.deepEqual(
+    [audio.track, audio.start, audio.in, audio.duration, audio.asset, audio.splitLinked],
+    ['a1', 220, 60, 15, separate.clip.asset, true]
+  );
+  assert.throws(() => place(project(), { mode: 'append', mapping: 'separate' }), /原声/);
+  app.timeline.tracks[0].muted = true;
+  assert.throws(() => place(app, { mode: 'append', mapping: 'separate', audioTrackId: 'a1' }), /音轨/);
+});
+
+test('双轨覆盖会重新绑定被切开的联动音画，只覆盖其中一轨时整次拒绝', () => {
+  const app = withSourceAudio();
+  app.timeline.clips = [];
+  const original = place(app, { mode: 'append', mapping: 'separate', range: { start: 30, end: 90 } });
+  app.timeline = original.timeline;
+  app.assets = original.assets;
+  const overwrite = { mode: 'overwrite', mapping: 'separate', playheadFrame: 20, snap: false };
+  assert.throws(() => place(app, { ...overwrite, mapping: 'embedded' }), /关联|联动/);
+  const result = place(app, overwrite);
+  assert.equal(result.overwrite.conflicts.length, 2);
+  for (const item of result.timeline.clips.filter((clip) => clip.track === 'a1')) {
+    const picture = result.timeline.clips.find((clip) => clip.id === item.detachedFrom);
+    assert.deepEqual(
+      [picture.start, picture.in, picture.duration, picture.audioDetached],
+      [item.start, item.in, item.duration, true]
+    );
+    assert.equal(item.splitLinked, true);
+  }
+  assert.deepEqual(laneParts(result.timeline, 'a1'), [
+    [0, 30, 20],
+    [20, 60, 15],
+    [35, 65, 25],
+  ]);
+});
+
+test('J/L 可以整体随动且保留音画相差，插入剪开一侧或显式关闭同步时拦截', () => {
+  const app = withSourceAudio();
+  app.timeline.tracks[0].syncLocked = true;
+  app.timeline.clips = [
+    { ...clip('picture', 'v1', 60, 60), in: 8, audioDetached: true },
+    { ...clip('voice', 'a1', 50, 80), in: 0, detachedFrom: 'picture', splitLinked: true },
+  ];
+  const next = place(app).timeline;
+  assert.equal(next.clips.find((clip) => clip.id === 'picture').start, 75);
+  assert.equal(next.clips.find((clip) => clip.id === 'voice').start, 65);
+  assert.throws(() => place(app, { playheadFrame: 55, snap: false }), /同步.*剪点/);
+  app.timeline.tracks[0].syncLocked = false;
+  assert.throws(() => place(app), /关联|联动/);
+});
+
+test('编组可整体平移或完整覆盖，局部裁剪和拆开跨轨声部都被拦截', () => {
+  const app = project();
+  const [main, next, music] = app.timeline.clips;
+  main.groupId = next.groupId = 'group';
+  assert.throws(() => place(app), /编组|关联/);
+  assert.equal(place(app, { playheadFrame: 0 }).timeline.clips.find((clip) => clip.id === 'next').start, 105);
+  assert.throws(() => place(app, { mode: 'overwrite', playheadFrame: 90 }), /编组|关联/);
+  assert.equal(
+    place(app, { mode: 'overwrite', playheadFrame: 0, range: { start: 0, end: 120 } }).overwrite.conflicts
+      .length,
+    2
+  );
+  delete main.groupId;
+  delete next.groupId;
+  next.stemPair = music.stemPair = 'stems';
+  assert.throws(() => place(app, { playheadFrame: 90 }), /声部|关联/);
+});
+
+test('插入顺移完整字幕及词时码，覆盖预演完整字幕删除，剪点跨句拒绝', () => {
+  const app = project();
+  const first = { id: 'first', start: 0, end: 1, text: '之前' };
+  const second = {
+    id: 'second',
+    start: 2,
+    end: 2.4,
+    text: '下句',
+    word_timing: { start: 2, end: 2.4, words: [{ text: '下句', start: 2, end: 2.3, level: 'token' }] },
+  };
+  const last = { id: 'last', start: 3, end: 3.5, text: '之后' };
+  app.editing.captions = [first, second, last];
+  app.timeline.transcriptSource = transcriptSource(app.timeline, app.assets);
+  const insert = place(app);
+  assert.deepEqual(
+    insert.editing.captions.map(({ start, end }) => [start, end]),
+    [
+      [0, 1],
+      [2.5, 2.9],
+      [3.5, 4],
+    ]
+  );
+  assert.deepEqual(insert.editing.captions[1].word_timing.words[0], {
+    text: '下句',
+    start: 2.5,
+    end: 2.8,
+    level: 'token',
+  });
+  assert.equal(subtitleReview(insert.timeline, insert.assets, insert.editing.captions), '');
+  const removal = place(app, { mode: 'overwrite', playheadFrame: 60 });
+  assert.deepEqual(removal.editing.captions, [first, last]);
+  assert.equal(removal.overwrite.removedCaptions, 1);
+  assert.throws(() => place(app, { mode: 'overwrite', playheadFrame: 66, snap: false }), /字幕/);
+  assert.throws(() => place(app, { playheadFrame: 66, snap: false }), /字幕/);
+});
+
+test('插入保护跨剪点的全局变速或调整层，完整后续调整层随动', () => {
+  const app = project();
+  const layer = { id: 'layer', name: '调色', start: 30, duration: 60, effects: { saturation: -5 } };
+  app.timeline.adjustments = [layer];
+  assert.throws(() => place(app), /调整层/);
+  app.timeline.adjustments = [{ ...layer, start: 50 }];
+  assert.equal(place(app).timeline.adjustments[0].start, 65);
+  app.editing.automation = {
+    version: 1,
+    points: [
+      { at: 0, speed: 1, gain: 1 },
+      { at: 3, speed: 2, gain: 1 },
+    ],
+  };
+  assert.throws(() => place(app), /曲线/);
+});
+
+test('仅原声可独立上音轨，保持视频素材和源时码，也能继续分割', () => {
+  const app = withSourceAudio();
+  const sound = place(app, { mode: 'append', mapping: 'audio', audioTrackId: 'a1' });
+  assert.equal(sound.timeline.clips.length, 4);
+  assert.equal(sound.clip.track, 'a1');
+  assert.equal(sound.clip.start, 220);
+  assert.equal(sound.clip.in, 60);
+  assert.equal(sound.assets[sound.clip.asset].kind, 'video');
+  assert.ok(sound.clip.detachedFrom);
+  assert.equal(sound.clip.splitLinked, undefined);
+  assert.equal(
+    sound.timeline.clips.some((item) => item.id === sound.clip.detachedFrom),
+    false
+  );
+  const result = place(
+    { ...app, timeline: sound.timeline, assets: sound.assets },
+    {
+      mode: 'overwrite',
+      mapping: 'audio',
+      playheadFrame: 225,
+      snap: false,
+      range: { start: 0, end: 3 },
+    }
+  );
+  assert.deepEqual(laneParts(result.timeline, 'a1'), [
+    [0, 0, 220],
+    [220, 60, 5],
+    [225, 0, 3],
+    [228, 68, 7],
+  ]);
+});
+
+test('插入拦截尾端随动字幕越过新节目长度，原工程保持不变', () => {
+  const app = project();
+  app.editing.captions = [{ id: 'tail', start: 7, end: 7.2, text: '片尾' }];
+  const before = structuredClone(app);
+  assert.throws(() => place(app), /字幕.*时间线/);
+  assert.deepEqual(app, before);
+});
+
+test('单音轨插入可以带动同步主轨和另一同步音轨，主轨未随动时节目标记不移动', () => {
+  const app = project();
+  app.timeline.tracks[1].syncLocked = true;
+  app.timeline.tracks.push({ ...app.timeline.tracks[0], id: 'a2', syncLocked: true });
+  app.timeline.clips.push(clip('otherSound', 'a2', 100, 30, 'lib_2'));
+  app.timeline.markers = [{ id: 'mark', frame: 90, label: '标记', color: 'blue' }];
+  const audioInsert = { slot: 'lib_2', trackId: 'a1', playheadFrame: 90 };
+  const shifted = place(app, audioInsert).timeline;
+  assert.deepEqual(
+    [
+      shifted.markers[0].frame,
+      ...['next', 'otherSound'].map((id) => shifted.clips.find((clip) => clip.id === id).start),
+    ],
+    [105, 105, 115]
+  );
+  app.timeline.tracks[1].syncLocked = false;
+  const stationary = place(app, audioInsert).timeline;
+  assert.equal(stationary.markers[0].frame, 90);
+  assert.equal(stationary.clips.find((clip) => clip.id === 'otherSound').start, 115);
+});
+
+test('覆盖保持未选中的同步锁轨道，整段替换不增加已满时间线的片段数', () => {
+  const app = project();
+  Object.assign(app.timeline.tracks[0], { syncLocked: true, locked: true });
+  for (let i = 0; i < 997; i++) app.timeline.clips.push(clip('tail' + i, 'a1', 230 + i, 1, 'lib_2'));
+  const result = place(app, { mode: 'overwrite', playheadFrame: 90, range: { start: 0, end: 30 } });
+  assert.equal(result.timeline.clips.length, 1000);
+  assert.equal(result.overwrite.conflicts.length, 1);
+  assert.deepEqual(
+    result.timeline.clips.filter((clip) => clip.track === 'a1'),
+    app.timeline.clips.filter((clip) => clip.track === 'a1')
+  );
+  assert.throws(() => place(app, { mode: 'overwrite' }), /1000/);
+});
+
+test('插入带动明确联动的空闲轨，即使其同步锁尚未设置，保留 J/L 偏移', () => {
+  const app = withSourceAudio();
+  app.timeline.clips = [
+    { ...clip('picture', 'v1', 60, 60), in: 8, audioDetached: true },
+    { ...clip('voice', 'a1', 50, 80), detachedFrom: 'picture', splitLinked: true },
+    clip('next-audio', 'a1', 155, 20, 'lib_2'),
+  ];
+  assert.equal(app.timeline.tracks[0].syncLocked, undefined);
+  const shift = () => place(app, { playheadFrame: 45, snap: false }).timeline;
+  assert.deepEqual(
+    ['picture', 'voice', 'next-audio'].map((id) => shift().clips.find((item) => item.id === id).start),
+    [75, 65, 170]
+  );
+  app.timeline.tracks[0].locked = true;
+  assert.throws(shift, /联动|关联/);
+  app.timeline.tracks[0].locked = false;
+  app.timeline.tracks[0].syncLocked = false;
+  assert.throws(shift, /联动|关联/);
+  assert.equal(app.timeline.clips[0].start, 60);
+});
+
+test('插入和覆盖连同图文和外语字幕核对时间，禁止截断译文', () => {
+  const app = project();
+  const logo = {
+    kind: 'image',
+    id: 'logo',
+    asset: 'lib_3',
+    x: 90,
+    y: 10,
+    width: 8,
+    height: 8,
+    opacity: 93,
+    start: 50,
+    duration: 60,
+  };
+  app.timeline.graphics = [logo];
+  app.editing.caption_tracks = [
+    {
+      id: 'en',
+      language: 'en',
+      label: '英文',
+      enabled: true,
+      captions: [{ id: 'a', start: 2, end: 3, text: 'Hello' }],
+    },
+  ];
+  const next = place(app);
+  assert.equal(next.timeline.graphics[0].start, 65);
+  assert.equal(next.editing.caption_tracks[0].captions[0].start, 2.5);
+  assert.throws(() => place(app, { mode: 'overwrite', playheadFrame: 65, snap: false }), /字幕/);
+  const replaced = place(app, {
+    mode: 'overwrite',
+    playheadFrame: 60,
+    snap: false,
+    range: { start: 0, end: 30 },
+  });
+  assert.equal(replaced.editing.caption_tracks[0].captions.length, 0);
+  assert.equal(replaced.overwrite.removedCaptions, 1);
+  assert.deepEqual(replaced.timeline.graphics, [logo]);
 });

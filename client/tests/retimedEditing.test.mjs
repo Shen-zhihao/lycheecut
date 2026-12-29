@@ -320,7 +320,14 @@ test('只按实际素材帧校验助手视图，允许合法慢放，拒绝快�
   app.timeline.clips[0].sourceDuration = 270;
   app.timeline.transcriptSource = transcriptSource(app.timeline, app.assets);
   assert.throws(() => captureTimeline(app, crypto.randomUUID(), 0, selection), /素材/);
-  const offset = project({ effects: { keyframes: { scale: points }, keyframeOffset: 107998 } });
+  // 删去 1～2 秒后，右片关键帧偏移需加上原剪点之前的两秒。
+  const maxFrames = 7200 * app.timeline.fps;
+  const offset = project({
+    effects: { keyframes: { scale: points }, keyframeOffset: maxFrames - 2 * app.timeline.fps },
+  });
+  const cut = cutSentences(offset.timeline, offset.editing, ['one']);
+  assert.equal(cut.timeline.clips[1].effects.keyframeOffset, maxFrames);
+  offset.timeline.clips[0].effects.keyframeOffset++;
   assert.throws(() => cutSentences(offset.timeline, offset.editing, ['one']), /关键帧/);
 });
 

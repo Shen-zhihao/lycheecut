@@ -41,6 +41,7 @@ test('联动原声只控制共享锁和声音，定位画面不触发选片、�
   assert.deepEqual(calls, [
     ['toggle', 'video', 'locked'],
     ['toggle', 'video', 'muted'],
+    ['toggle', 'video', 'syncLocked'],
     ['toggle', 'video', 'solo'],
     ['locate'],
     ['configure', 'sound'],
@@ -113,7 +114,7 @@ test('从显示顺序换算排序跨度，邻轨锁定或目标不存在均不�
   assert.deepEqual(calls, [['move', 'music', 2]]);
 });
 
-test('删除只对可写的空轨开放，保留最后一轨，八轨时不能加轨', () => {
+test('删除只对可写的空轨开放，保留最后一轨，二十四轨时不能加轨', () => {
   const { options, music, tracks, clips, calls } = setup();
   function remove() {
     const item = trackMenu(options).items.find((item) => item.label.includes('删除'));
@@ -128,7 +129,7 @@ test('删除只对可写的空轨开放，保留最后一轨，八轨时不能�
   remove();
   tracks.length = 1;
   remove();
-  for (let i = 1; i < 8; i++) tracks.push({ ...music, id: 'other' + i });
+  for (let i = 1; i < 24; i++) tracks.push({ ...music, id: 'other' + i });
   for (const item of trackMenu(options).items) if (item.label.includes('添加')) item.run?.();
   assert.deepEqual(calls, [['remove', 'music']]);
 });
@@ -224,4 +225,25 @@ test('增益边界、压低档位和来源均校验，关闭时同时清除来�
   assert.equal(patch('0'), undefined);
   assert.deepEqual(patch('-6'), { gainDb: -6 });
   assert.deepEqual(patch('0', ''), { duckUnder: undefined, duckDb: undefined });
+});
+
+test('同步锁可显式开启、关闭或恢复旧工程的自动随动，锁轨时不可改写', () => {
+  const { options, video, calls } = setup();
+  const automatic = trackMenu({ ...options, track: video });
+  assert.equal(automatic.sync.label, '开启同步锁');
+  assert.equal(
+    automatic.items.find((item) => item.label === '恢复自动随动'),
+    undefined
+  );
+  video.syncLocked = true;
+  const explicit = trackMenu({ ...options, track: video });
+  assert.equal(explicit.sync.label, '关闭同步锁');
+  explicit.sync.run();
+  explicit.items.find((item) => item.label === '恢复自动随动').run();
+  assert.deepEqual(calls, [
+    ['toggle', 'video', 'syncLocked'],
+    ['update', 'video', { syncLocked: undefined }],
+  ]);
+  video.locked = true;
+  assert.equal(trackMenu({ ...options, track: video }).sync.run, undefined);
 });

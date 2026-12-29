@@ -8,9 +8,16 @@ import {
 } from '@/pages/smartEdit/lib/clipCollections';
 import { type SelectionMode } from '@/pages/smartEdit/lib/contextTarget';
 import { duplicateClips, removeClips } from '@/pages/smartEdit/lib/clipOperations';
-import { useCallback, useLayoutEffect, useRef, useState, type PointerEvent } from 'react';
+import { useCallback, useLayoutEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
 import type { EditorController } from '@/pages/smartEdit/lib/editorController';
-import { emptyTimeline, planTrackAppend, type TimelineClip, type TimelineTrack } from '@/domain/timeline';
+import {
+  emptyTimeline,
+  planTrackAppend,
+  timelineFrames,
+  timelineLimits,
+  type TimelineClip,
+  type TimelineTrack,
+} from '@/domain/timeline';
 import type { LocalAsset } from '@/native';
 import { appendTrackAsset } from '@/lib/editorMedia';
 import {
@@ -35,7 +42,7 @@ interface Drag {
   px: number;
   height: number;
   clip: TimelineClip;
-  ids: string[];
+  ids: Set<string>;
   mode: DragMode;
   map: EditorController['timeMap'];
 }
@@ -51,11 +58,15 @@ export function useMultitrack(app: EditorController, frame: number, locked: bool
     linked: boolean;
     fromMenu: boolean;
   }>({ ids: [], lead: '', linked: false, fromMenu: false });
-  const selectedIds = collectionIds(
-    t.clips,
-    selection.ids.filter((id) => t.clips.some((c) => c.id === id)),
-    openedCompound
-  );
+  const selectedIds = useMemo(() => {
+    if (!selection.ids.length) return [];
+    const members = new Set(t.clips.map((clip) => clip.id));
+    return collectionIds(
+      t.clips,
+      selection.ids.filter((id) => members.has(id)),
+      openedCompound
+    );
+  }, [t.clips, selection.ids, openedCompound]);
   // 候选预览会重建片段，仍保留原选区 ID 供助手和 MCP 核对。
   const selected = selectedIds.includes(selection.lead)
     ? selection.lead
@@ -191,11 +202,9 @@ export function useMultitrack(app: EditorController, frame: number, locked: bool
       mode === 'move' && selectedIds.includes(id)
         ? selectedIds
         : collectionIds(t.clips, [id], openedCompound);
-    const moving = mode === 'move' ? collectionIds(t.clips, ids, openedCompound, true) : [id];
+    const moving = new Set(mode === 'move' ? collectionIds(t.clips, ids, openedCompound, true) : [id]);
     if (
-      t.clips.some(
-        (c) => moving.includes(c.id) && t.tracks.some((track) => track.id === c.track && track.locked)
-      )
+      t.clips.some((c) => moving.has(c.id) && t.tracks.some((track) => track.id === c.track && track.locked))
     ) {
       setError('有成员所在轨道已锁定，无法一起移动。');
       return;
@@ -226,14 +235,17 @@ export function useMultitrack(app: EditorController, frame: number, locked: bool
     if (mode === 'move' && Math.abs(dx) < 3) return clip;
     const next = adjustClip(t, clip, mode, delta, map, app.assets[clip.asset]);
     if (mode === 'move') {
-      const moving = t.clips.filter((c) => current.ids.includes(c.id));
+      const moving = t.clips.filter((c) => current.ids.has(c.id));
       const first = Math.min(...moving.map((c) => c.start));
       const last = Math.max(...moving.map((c) => c.start + c.duration));
       const offset = clip.start - first;
-      let start = Math.max(0, Math.min(108000 - (last - first), next.start - offset));
+      let start = Math.max(
+        0,
+        Math.min(timelineLimits.projectSeconds * t.fps - (last - first), next.start - offset)
+      );
       if (snap) {
         const rest =
-          current.ids.length > 1 ? { ...t, clips: t.clips.filter((c) => !current.ids.includes(c.id)) } : t;
+          current.ids.size > 1 ? { ...t, clips: t.clips.filter((c) => !current.ids.has(c.id)) } : t;
         start = snapStart(rest, { ...clip, start: first, duration: last - first }, start, map, frame, px);
       }
       return { ...next, start: start + offset };
@@ -245,10 +257,10 @@ export function useMultitrack(app: EditorController, frame: number, locked: bool
     const current = drag.current;
     if (!current || locked || event.pointerId !== current.pointer) return;
     const clip = dragValue(event, current);
-    if (current.mode === 'move' && current.ids.length > 1) {
+    if (current.mode === 'move' && current.ids.size > 1) {
       const delta = clip.start - current.clip.start;
       const clips = t.clips.map((c) =>
-        current.ids.includes(c.id) ? { ...c, start: Math.max(0, c.start + delta) } : c
+        current.ids.has(c.id) ? { ...c, start: Math.max(0, c.start + delta) } : c
       );
       setDraft({ clip, mode: current.mode, clips });
     } else setDraft({ clip, mode: current.mode });
@@ -277,13 +289,15 @@ export function useMultitrack(app: EditorController, frame: number, locked: bool
         ?.closest<HTMLElement>('[data-track]')?.dataset.track;
       const target =
         destination && t.tracks.some((track) => track.id === destination) ? destination : undefined;
-      translate(current.ids, current.clip.id, next.start - current.clip.start, target);
+      translate([...current.ids], current.clip.id, next.start - current.clip.start, target);
     } else if (next !== current.clip) patch(current.clip.id, next);
   }
 
   function updateTrack(
     id: string,
-    changes: Partial<Pick<TimelineTrack, 'name' | 'height' | 'color' | 'gainDb' | 'duckUnder' | 'duckDb'>>
+    changes: Partial<
+      Pick<TimelineTrack, 'name' | 'height' | 'color' | 'gainDb' | 'duckUnder' | 'duckDb' | 'syncLocked'>
+    >
   ) {
     const row = t.tracks.find((item) => item.id === id);
     if (locked || !row || row.locked) return;
@@ -298,7 +312,7 @@ export function useMultitrack(app: EditorController, frame: number, locked: bool
     });
   }
   function addTrack(kind: 'audio' | 'video', relativeTo?: string, placement?: 'above' | 'below') {
-    if (locked || t.tracks.length >= 8) return;
+    if (locked || t.tracks.length >= timelineLimits.tracks) return;
     const tracks = [...t.tracks];
     const sameKind = tracks.filter((track) => track.kind === kind);
     const uppermost = sameKind.at(-1);
@@ -406,7 +420,7 @@ export function useMultitrack(app: EditorController, frame: number, locked: bool
     setRipple(undefined);
   }
 
-  const total = Math.max(0, ...t.clips.map((item) => item.start + item.duration));
+  const total = useMemo(() => timelineFrames(t), [t.clips, t.graphics]);
   function mark(at = frame) {
     if (locked || !total || drag.current) return;
     const marker = markerAt(t, Math.max(0, Math.min(total - 1, at)));

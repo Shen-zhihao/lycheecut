@@ -1,0 +1,94 @@
+.quality-report {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+  min-width: 0;
+  padding: var(--space-3);
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  font-size: var(--font-small);
+  line-height: 1.55;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+  container-type: inline-size;
+}
+.quality-report p,
+.quality-report h3 {
+  margin: 0;
+}
+.quality-report p {
+  color: var(--hint);
+}
+.quality-report-heading,
+.quality-report-line,
+.quality-report-actions,
+.quality-report-time {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-2);
+  align-items: center;
+}
+.quality-report-heading h3 {
+  margin-right: auto;
+  font-size: var(--font-body);
+}
+.quality-report-heading strong {
+  font-size: var(--font-title);
+}
+.quality-report-coverage {
+  display: grid;
+  gap: var(--space-1);
+}
+.quality-report-coverage b {
+  margin-right: var(--space-2);
+  color: var(--ink);
+  font-weight: 600;
+}
+.quality-report-coverage p:last-child,
+.quality-report .quality-report-clock {
+  font-size: var(--font-caption);
+  color: var(--muted);
+}
+.quality-report .quality-report-truncated {
+  color: var(--warn);
+  background: var(--warn-soft);
+  padding: var(--space-2);
+  border-radius: var(--radius-input);
+}
+.quality-report-issue {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-1);
+  border-top: 1px solid var(--line);
+  padding-block: var(--space-2);
+}
+.quality-report-time {
+  font: var(--font-caption)/1.5 var(--mono);
+  color: var(--hint);
+}
+.quality-report-actions {
+  margin-top: var(--space-1);
+}
+@container (min-width:480px) {
+  .quality-report-issue {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: var(--space-2);
+  }
+  .quality-report-issue p {
+    grid-column: 1/-1;
+  }
+  .quality-report-time {
+    justify-content: flex-end;
+  }
+}
+@container (max-width:280px) {
+  .quality-report-heading h3 {
+    flex-basis: 100%;
+  }
+  .quality-report-time {
+    gap: var(--space-1);
+  }
+}

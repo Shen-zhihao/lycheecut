@@ -1,8 +1,16 @@
 // 按变速前的时间轴帧剪掉文稿选区，音画、字幕和全局曲线一起收拢。
 import { validClipOverlaps } from '../../renderer/runtime/timelineBounds.js';
+import { cutGraphics, frameAfterCuts, shiftLanguageCaptions } from '../../renderer/runtime/overlayTiming.js';
+export { shiftLanguageCaptions } from '../../renderer/runtime/overlayTiming.js';
 import type { OriginalSegment } from './editReview.ts';
 import type { EditorAsset, TranscriptPart } from './types.ts';
-import type { Timeline, TimelineClip } from './timeline.ts';
+import {
+  timelineFrames,
+  timelineLimits,
+  type Timeline,
+  type TimelineClip,
+  type TimelineFps,
+} from './timeline.ts';
 import { normalizeCaptions, type Caption, type Editing } from '../../renderer/runtime/editing.js';
 import { automationValue, normalizeAutomation } from '../../renderer/runtime/automation.js';
 
@@ -51,21 +59,26 @@ function playback(clip: TimelineClip) {
   if (effects.ramp && effects.ramp !== 'normal') return effects.ramp;
 }
 
-export function clipFitsSource(clip: TimelineClip, asset: EditorAsset) {
+export function clipFitsSource(clip: TimelineClip, asset: EditorAsset, fps: TimelineFps = 30) {
   const used = clip.sourceDuration ?? clip.duration;
   if (
+    !Number.isSafeInteger(clip.start) ||
+    clip.start < 0 ||
     !Number.isSafeInteger(clip.in) ||
     clip.in < 0 ||
     !Number.isSafeInteger(used) ||
     used < 1 ||
     !Number.isSafeInteger(clip.duration) ||
-    clip.duration < 1
+    clip.duration < 1 ||
+    clip.start + clip.duration > timelineLimits.projectSeconds * fps
   )
     return false;
+  if (asset.kind === 'image') return used === clip.duration;
+  const seconds = asset.duration === undefined ? timelineLimits.assetSeconds : asset.duration;
   return (
-    asset.kind === 'image' ||
-    asset.duration === undefined ||
-    (Number.isFinite(asset.duration) && clip.in + used <= Math.floor(asset.duration * 30 + 0.01))
+    Number.isFinite(seconds) &&
+    seconds <= timelineLimits.assetSeconds &&
+    clip.in + used <= Math.floor(seconds * fps + 0.01)
   );
 }
 
@@ -154,18 +167,18 @@ export function speechWindow(clip: TimelineClip, index: number, clips: TimelineC
 }
 
 export function transcriptSource(timeline: Timeline, assets: Record<string, EditorAsset>) {
-  return JSON.stringify(
-    mainAudioClips(timeline).map((clip) => [
-      assets[clip.asset]?.asset_id ?? clip.asset,
-      clip.start,
-      clip.in,
-      clip.duration,
-      ...(clip.sourceDuration !== undefined && clip.sourceDuration !== clip.duration
-        ? [clip.sourceDuration]
-        : []),
-      ...(playback(clip) ? [playback(clip)] : []),
-    ])
-  );
+  const ranges = mainAudioClips(timeline).map((clip) => [
+    assets[clip.asset]?.asset_id ?? clip.asset,
+    clip.start,
+    clip.in,
+    clip.duration,
+    ...(clip.sourceDuration !== undefined && clip.sourceDuration !== clip.duration
+      ? [clip.sourceDuration]
+      : []),
+    ...(playback(clip) ? [playback(clip)] : []),
+  ]);
+  // 旧 30 帧核对记录仍按原数组读取，其他帧率不能把相同帧号误认成同一段声音。
+  return JSON.stringify(timeline.fps === 30 ? ranges : { fps: timeline.fps, ranges });
 }
 
 export function subtitleReview(
@@ -174,7 +187,7 @@ export function subtitleReview(
   captions: Caption[]
 ): string {
   if (!captions.length) return '';
-  const duration = Math.max(0, ...timeline.clips.map((clip) => clip.start + clip.duration)) / timeline.fps;
+  const duration = timelineFrames(timeline) / timeline.fps;
   const invalid = captions.findIndex(
     (caption) => caption.start >= duration || caption.end > duration + 0.000001
   );
@@ -184,11 +197,27 @@ export function subtitleReview(
     : '主轨已变化，请在文稿中核对字幕时间或关闭字幕。';
 }
 
+// 先验证原句和词表的绑定，再用同一个时间映射投影句界与词界。
+export function mapCaptionTime(caption: Caption, at: (time: number) => number): Caption {
+  const { word_timing, ...line } = caption;
+  const mapped: Caption = { ...line, start: at(line.start), end: at(line.end) };
+  if (word_timing) {
+    const timing = normalizeCaptions([caption], timelineLimits.projectSeconds)[0].word_timing;
+    if (timing) {
+      const words = timing.words.map((word) => ({ ...word, start: at(word.start), end: at(word.end) }));
+      if (words.every((word) => word.end > word.start))
+        mapped.word_timing = { start: mapped.start, end: mapped.end, words };
+    }
+  }
+  return mapped;
+}
+
 export function alignTranscript(
   captions: Caption[],
   clips: TimelineClip[],
   words: TranscriptPart[] = [],
-  window?: FrameRange
+  window?: FrameRange,
+  fps: TimelineFps = 30
 ) {
   return normalizeCaptions(
     sourceRanges(clips).flatMap((clip, index) => {
@@ -197,8 +226,13 @@ export function alignTranscript(
       const first = Math.max(clip.start, window?.start ?? clip.start);
       const last = Math.min(clip.start + clip.duration, window?.end ?? Infinity);
       if (last <= first) return [];
-      const from = projection.sourceFrameAt(first) / 30;
-      const to = projection.sourceFrameAt(last) / 30;
+      const from = projection.sourceFrameAt(first) / fps;
+      const to = projection.sourceFrameAt(last) / fps;
+      const at = (time: number) => {
+        if (time === from) return first / fps;
+        if (time === to) return last / fps;
+        return projection.timelineFrameAt(time * fps) / fps;
+      };
       return captions.flatMap((caption) => {
         const start = Math.max(caption.start, from);
         const end = Math.min(caption.end, to);
@@ -216,17 +250,12 @@ export function alignTranscript(
             .join(' ')
             .replace(/([\u3400-\u9fff]) | (?=[\u3400-\u9fff，。！？、；：,.!?;:])/gu, '$1');
         }
-        return [
-          {
-            ...caption,
-            text,
-            id: `clip_${index}_${caption.id}`,
-            start: (start === from ? first : projection.timelineFrameAt(start * 30)) / 30,
-            end: (end === to ? last : projection.timelineFrameAt(end * 30)) / 30,
-          },
-        ];
+        const id = `clip_${index}_${caption.id}`;
+        if (start === caption.start && end === caption.end) return [{ ...mapCaptionTime(caption, at), id }];
+        return [{ id, text, start: at(start), end: at(end) }];
       });
-    })
+    }),
+    timelineLimits.projectSeconds
   );
 }
 
@@ -239,8 +268,10 @@ function shiftCaptions(captions: Caption[], ranges: FrameRange[], fps: number) {
     remaining = remaining.map((caption) => {
       if (Math.round(caption.end * fps) <= start) return caption;
       if (Math.round(caption.start * fps) < end) throw Error('选区与其他台词重叠，请一并选中或先校正时间。');
+      // 文稿删句改变了原声片段的归属。只移动句界，逐词时码等剪后主轨重新绑定。
       return {
-        ...caption,
+        id: caption.id,
+        text: caption.text,
         start: Math.max(start / fps, caption.start - frames / fps),
         end: caption.end - frames / fps,
       };
@@ -249,17 +280,7 @@ function shiftCaptions(captions: Caption[], ranges: FrameRange[], fps: number) {
   return remaining;
 }
 
-// 区间两端各自扣掉前方删除的帧，被删除的边界落到同一个切点。
-function frameAfterCuts(frame: number, ranges: FrameRange[]) {
-  let remaining = frame;
-  for (const range of ranges) {
-    if (frame <= range.start) break;
-    remaining -= Math.min(frame, range.end) - range.start;
-  }
-  return remaining;
-}
-
-// 组只能整体平移。不能只剪掉成员的一部分，或从两个成员中间抽走一段时间。
+// 组只能整体平移，不能只剪掉成员的一部分。
 function checkLinkedCuts(clips: TimelineClip[], ranges: FrameRange[]) {
   const shifts = new Map<string, number>();
   const linked = new Set(
@@ -287,7 +308,7 @@ function checkLinkedCuts(clips: TimelineClip[], ranges: FrameRange[]) {
 }
 
 // 文稿切点没有人工修边步骤，只有能无损落在整数素材帧上的区间才允许自动保留。
-function keptClip(clip: TimelineClip, duration: number, right: boolean): TimelineClip {
+function keptClip(clip: TimelineClip, duration: number, right: boolean, fps: TimelineFps): TimelineClip {
   const fx = clip.effects;
   if (fx?.freeze !== undefined || (fx?.ramp && fx.ramp !== 'normal'))
     throw Error('剪切会重置片内曲线变速或定格，请先恢复原速。');
@@ -314,7 +335,10 @@ function keptClip(clip: TimelineClip, duration: number, right: boolean): Timelin
     if (right) {
       if (fx.keyframes) {
         effects.keyframeOffset = (fx.keyframeOffset ?? 0) + elapsed;
-        if (!Number.isSafeInteger(effects.keyframeOffset) || Math.abs(effects.keyframeOffset) > 108000)
+        if (
+          !Number.isSafeInteger(effects.keyframeOffset) ||
+          Math.abs(effects.keyframeOffset) > timelineLimits.projectSeconds * fps
+        )
           throw Error('剪后关键帧偏移超出可用范围，请调整关键帧。');
       }
       delete effects.transition;
@@ -335,7 +359,7 @@ export function cutTimelineRanges(
 ) {
   if (!ranges.length) throw Error('没有可删除的区间。');
   const sorted = [...ranges].sort((left, right) => left.start - right.start);
-  const total = Math.max(0, ...timeline.clips.map((clip) => clip.start + clip.duration));
+  const total = timelineFrames(timeline);
   for (const [index, range] of sorted.entries()) {
     if (
       !Number.isSafeInteger(range.start) ||
@@ -382,10 +406,10 @@ export function cutTimelineRanges(
           !clips.some(
             (other) => other.track === clip.track && other.start > clip.start && other.start <= end
           );
-        if (left) kept.push(keptClip(clip, start - clip.start, false));
+        if (left) kept.push(keptClip(clip, start - clip.start, false, timeline.fps));
         if (right) {
           const remaining = {
-            ...keptClip(clip, finish - end, true),
+            ...keptClip(clip, finish - end, true, timeline.fps),
             id: left ? crypto.randomUUID() : clip.id,
             start,
           };
@@ -421,7 +445,7 @@ export function cutTimelineRanges(
     }
   }
   if (!clips.length) throw Error('请至少保留一个片段。');
-  if (clips.length > 100) throw Error('剪辑后会超过 100 个片段，请减少选区。');
+  if (clips.length > timelineLimits.clips) throw Error('剪辑后会超过 1000 个片段，请减少选区。');
   if (!validClipOverlaps(clips)) throw Error('删句会破坏同轨叠化，请先调整转场。');
   // 波纹调用可能只传入移动轨，不能把它的末帧当成整个工程的末帧。
   const adjustments = timeline.adjustments?.flatMap((layer) => {
@@ -429,8 +453,10 @@ export function cutTimelineRanges(
     const end = frameAfterCuts(layer.start + layer.duration, sorted);
     return end > start ? [{ ...layer, start, duration: end - start }] : [];
   });
+  const graphics = cutGraphics(timeline.graphics, sorted);
   return {
     clips,
+    ...(graphics && { graphics }),
     ...(adjustments && { adjustments }),
     automation: normalizeAutomation({ version: 1, points }),
   };
@@ -439,7 +465,7 @@ export function cutTimelineRanges(
 export function cutSentences(timeline: Timeline, editing: Editing, ids: string[]) {
   const selected = new Set(ids);
   const { fps } = timeline;
-  const total = Math.max(0, ...timeline.clips.map((clip) => clip.start + clip.duration));
+  const total = timelineFrames(timeline);
   const ranges: { start: number; end: number }[] = [];
   const remaining: Caption[] = [];
   for (const caption of editing.captions) {
@@ -468,6 +494,11 @@ export function cutSentences(timeline: Timeline, editing: Editing, ids: string[]
   }
   return {
     timeline: { ...timeline, ...changes },
-    editing: { ...editing, captions: normalizeCaptions(captions), automation },
+    editing: {
+      ...editing,
+      ...shiftLanguageCaptions(editing, ranges, fps),
+      captions: normalizeCaptions(captions, timelineLimits.projectSeconds),
+      automation,
+    },
   };
 }

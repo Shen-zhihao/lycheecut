@@ -14,6 +14,21 @@
   margin-right: 2px;
   padding-inline: 3px;
 }
+.timeline-channel .track-badge.channel-sync {
+  min-width: 24px;
+  height: 22px;
+  gap: 2px;
+  color: var(--ink);
+  background: var(--soft);
+  font: 600 var(--font-caption) / 1 var(--mono);
+}
+.timeline-channel .channel-sync[aria-pressed='true'] {
+  color: var(--primary-strong);
+  background: var(--accent-soft);
+}
+.timeline-channel .channel-sync[aria-pressed='mixed'] {
+  border-bottom: 1px dashed var(--muted);
+}
 .timeline-channel .timeline-track-name {
   min-width: 0;
 }

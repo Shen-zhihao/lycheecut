@@ -37,8 +37,8 @@ test('旁白只占目标独立音轨的空隙，避开叠化和后续片段，�
   ];
   assert.equal(voiceoverSpace(timeline, 'a1', 120).frames, 45);
   assert.equal(voiceoverSpace(timeline, 'a1', 225).frames, 18000);
-  assert.equal(voiceoverSpace(timeline, 'a1', 107999).frames, 1);
-  for (const frame of [-1, 1.5, 70, 119, 165, 108000]) {
+  assert.equal(voiceoverSpace(timeline, 'a1', 215999).frames, 1);
+  for (const frame of [-1, 1.5, 70, 119, 165, 216000]) {
     assert.equal(voiceoverSpace(timeline, 'a1', frame).frames, 0);
   }
   assert.match(voiceoverSpace(timeline, 'v1', 300).problem, /独立音频轨/);
@@ -400,10 +400,10 @@ test('确认前工程已切换、文件为空或非音频、片段已满时均�
   await assert.rejects(addVoiceover(app, () => next, 'a1', 30, file));
   for (const invalid of [new File([], '空.wav'), new File(['x'], '图片.png')])
     await assert.rejects(addVoiceover(app, () => app, 'a1', 30, invalid));
-  app.timeline.clips = Array.from({ length: 100 }, (_, i) => clip(String(i), 'v1', i, 1));
+  app.timeline.clips = Array.from({ length: 1000 }, (_, i) => clip(String(i), 'v1', i, 1));
   await assert.rejects(
     addVoiceover(app, () => app, 'a1', 30, file),
-    /100/
+    /1000|已满|1024/
   );
   assert.equal(commands.length, 0);
 });
@@ -412,7 +412,7 @@ test('素材库满时拒绝新素材，重用同一份已授权音频仍可上�
   const app = project();
   mockBridge(context, () => receipt);
   const assets = Object.fromEntries(
-    Array.from({ length: 100 }, (_, index) => [
+    Array.from({ length: 1024 }, (_, index) => [
       'lib_' + index,
       { ...receipt, asset_id: String(index).padStart(64, '0') + '.wav' },
     ])
@@ -420,7 +420,7 @@ test('素材库满时拒绝新素材，重用同一份已授权音频仍可上�
   app.assets = assets;
   await assert.rejects(
     addVoiceover(app, () => app, 'a1', 30, file),
-    /100/
+    /1000|已满|1024/
   );
   assert.equal(app.assets, assets);
   assert.equal(app.timeline.clips.length, 2);

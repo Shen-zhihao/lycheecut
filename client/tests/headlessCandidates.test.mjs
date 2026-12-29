@@ -530,6 +530,25 @@ test('自动精剪只在缺字幕和实录时尝试本地转写，缺资源返�
   assert.deepEqual(call('auto_edit', source), { error: 'no_changes' });
 });
 
+test('自动精剪可选同时生成口癖、重复和重录的语义候选，不直接改动原稿', async (context) => {
+  const source = project();
+  source.speech.quietEdges = [
+    { start: 0, end: 0.15 },
+    { start: 0.35, end: 0.5 },
+  ];
+  const before = structuredClone(source);
+  const result = await execute(
+    { action: 'auto_edit', source, args: { keepMs: 3000, semantic: true } },
+    context.signal
+  );
+  assert.equal(result.changes, 1);
+  assert.equal(result.sourceFrames, 240);
+  assert.ok(result.frames < result.sourceFrames);
+  assert.deepEqual(result.cuts, [{ startFrame: 3, endFrame: 12 }]);
+  assert.equal(result.editing.captions[0].text, '今天');
+  assert.deepEqual(source, before);
+});
+
 test('自动精剪使用现有实录和真实静音证据，等速素材分段后不得继承整段用量', (context) => {
   const { call, directory, ffmpeg, env } = worker(context);
   const path = join(directory, 'pause.mp4');
@@ -601,6 +620,39 @@ test('自动精剪使用现有实录和真实静音证据，等速素材分段�
   );
   assert.equal(result.editing.captions[1].start, 1.4);
   assert.equal(result.subtitles, false);
+  const interrupted = join(directory, 'interrupted.mp4');
+  execFileSync(
+    ffmpeg,
+    [
+      '-nostdin',
+      '-v',
+      'error',
+      '-f',
+      'lavfi',
+      '-i',
+      'testsrc2=s=96x64:r=30:d=4',
+      '-f',
+      'lavfi',
+      '-i',
+      'sine=f=440:r=48000:d=4',
+      '-af',
+      "volume=0:enable='between(t,0.92,1.5)+between(t,1.9,3.08)'",
+      '-c:v',
+      'libx264',
+      '-c:a',
+      'aac',
+      interrupted,
+    ],
+    { env, timeout: 15000 }
+  );
+  source.assets.main.path = interrupted;
+  source.assets.main.sha256 = createHash('sha256').update(readFileSync(interrupted)).digest('hex');
+  assert.deepEqual(call('auto_edit', source, { keepMs: 100 }), { error: 'no_changes' });
+  const short = call('auto_edit', source, { keepMs: 100, preset: 'aggressive', subtitles: true });
+  assert.equal(short.subtitles, true);
+  assert.equal(short.cuts.length, 1);
+  assert.ok(short.cuts[0].startFrame >= 58 && short.cuts[0].endFrame <= 89);
+  assert.ok(short.frames < 100);
 });
 
 test('文字审片允许无路径和无时长的离线素材，不走媒体校验或输出私有正文', async (context) => {
@@ -678,4 +730,21 @@ test('核验合成变速短片后返回内部画面检查，审查时钟使用�
   assert.equal(typeof result.visual.limitReached, 'boolean');
   assert.ok(result.visual.items.every((item) => item.startFrame >= 0 && item.endFrame <= 30));
   assert.doesNotMatch(JSON.stringify(result), /synthetic|actual-ID|手校/);
+});
+
+test('本轮校对锁定字幕编号和唯一原词，拒绝跨句、过期和受保护内容', () => {
+  const original = project();
+  const old = structuredClone(original);
+  const change = (rules) => makeCandidate(original, 'preview_transcript_edits', { corrections: rules });
+  const rule = { captionId: 's3', from: '原转写', to: '校对稿' };
+  const result = change([rule]);
+  assert.equal(result.editing.captions[2].text, '校对稿');
+  assert.equal(result.editing.captions[2].start, 4);
+  assert.deepEqual(original, old);
+  reject('snapshot_stale', () => change([{ ...rule, captionId: 's2' }]));
+  reject('invalid_input', () => change([rule, rule]));
+  reject('not_ready', () => change([{ ...rule, to: '不要更改' }]));
+  reject('not_ready', () => change([{ ...rule, to: '报价20元' }]));
+  original.speech.captions[2].text = '原转写原转写';
+  reject('invalid_input', () => change([rule]));
 });

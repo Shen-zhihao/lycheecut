@@ -2,30 +2,38 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { createTimeMap, hasAutomation } = require('./runtime/automation.js');
-const { analysisProfile, FPS: ANALYSIS_FPS } = require('./analysis-profile.cjs');
+const { analysisProfile, FPS } = require('./analysis-profile.cjs');
 const { compactVolumeKeys } = require('./volume-envelope.cjs');
 const { validMixChannel, validStem } = require('./runtime/mixerBounds.js');
 const { validClipOverlaps } = require('./runtime/timelineBounds.js');
+const { validateGraphics, graphicEnd } = require('./runtime/graphics.js');
+const { timelineFps, MAX_TIMELINE_SECONDS } = require('./clipClock.cjs');
 const ID = /^[a-zA-Z0-9_-]{1,80}$/;
 const identifier = (id) => typeof id === 'string' && ID.test(id);
 const integer = (v, min, max) => Number.isSafeInteger(v) && v >= min && v <= max;
 function validateTimeline(t, assets) {
-  if (
-    !t ||
-    t.version !== 1 ||
-    t.fps !== 30 ||
-    ![t.width, t.height].every((v) => integer(v, 16, 4096) && v % 2 === 0)
-  )
+  if (!t || t.version !== 1 || ![t.width, t.height].every((v) => integer(v, 16, 4096) && v % 2 === 0))
     throw Error('多轨工程画幅或时间基准不支持');
+  const fps = timelineFps(t);
+  const graphics = validateGraphics(t.graphics, fps);
+  const maxFrames = MAX_TIMELINE_SECONDS * fps;
   if (
     !Array.isArray(t.tracks) ||
-    !t.tracks.length ||
-    t.tracks.length > 8 ||
+    t.tracks.length > 24 ||
     !Array.isArray(t.clips) ||
-    !t.clips.length ||
-    t.clips.length > 100
+    (t.clips.length ? !t.tracks.length : !graphics.length) ||
+    t.clips.length > 1000
   )
-    throw Error('多轨工程支持 1～8 轨、1～100 个片段');
+    throw Error('多轨工程最多支持 24 轨、1000 个片段，至少需要一个片段或图文元素。');
+  if (!assets || typeof assets !== 'object' || Array.isArray(assets) || Object.keys(assets).length > 1024)
+    throw Error('工程素材表无效或超过 1024 项。');
+  for (const graphic of graphics) {
+    if (
+      graphic.kind === 'image' &&
+      (!Object.hasOwn(assets, graphic.asset) || assets[graphic.asset]?.kind !== 'image')
+    )
+      throw Error('图文引用的图片素材不存在或类型不符，请重新选择。');
+  }
   if (t.master !== undefined && !validMixChannel(t.master)) throw Error('主输出混音参数无效。');
   const tracks = new Map();
   for (const track of t.tracks) {
@@ -85,10 +93,10 @@ function validateTimeline(t, assets) {
     )
       throw Error('请将音频放入音频轨道');
     if (
-      !integer(c.start, 0, 108000) ||
-      !integer(c.in, 0, 108000) ||
-      !integer(c.duration, 1, 108000) ||
-      c.start + c.duration > 108000 ||
+      !integer(c.start, 0, maxFrames) ||
+      !integer(c.in, 0, 3600 * fps) ||
+      !integer(c.duration, 1, maxFrames) ||
+      c.start + c.duration > maxFrames ||
       !integer(c.fade_in, 0, c.duration) ||
       !integer(c.fade_out, 0, c.duration) ||
       c.fade_in + c.fade_out > c.duration ||
@@ -99,7 +107,7 @@ function validateTimeline(t, assets) {
       throw Error('片段时间或音量无效');
     const sourceDuration = c.sourceDuration === undefined ? c.duration : c.sourceDuration;
     if (
-      !integer(sourceDuration, 1, 108000) ||
+      !integer(sourceDuration, 1, maxFrames) ||
       sourceDuration * 10 < c.duration ||
       sourceDuration > 100 * c.duration
     )
@@ -109,12 +117,14 @@ function validateTimeline(t, assets) {
       throw Error('图片不支持素材变速，请调整显示时长。');
     if (
       a.kind !== 'image' &&
-      (!Number.isFinite(a.duration) || c.in + sourceDuration > Math.floor(a.duration * t.fps + 0.01))
+      (!Number.isFinite(a.duration) ||
+        a.duration > 3600 ||
+        c.in + sourceDuration > Math.floor(a.duration * fps + 0.01))
     )
       throw Error('裁剪范围超过素材时长');
   }
   if (!validClipOverlaps(t.clips)) throw Error('同轨重叠必须等于后片段的淡入帧数，且不能重叠三个片段');
-  return Math.max(...t.clips.map((c) => c.start + c.duration));
+  return Math.max(graphicEnd(graphics), ...t.clips.map((c) => c.start + c.duration));
 }
 const xml = (s) =>
   String(s).replace(
@@ -144,12 +154,15 @@ function compactLinearKeys(keys) {
 }
 function timelineProjection(t, assets, editing, { analysis = false } = {}) {
   const sourceTotal = validateTimeline(t, assets),
-    map = createTimeMap(editing?.automation, sourceTotal / t.fps, t.fps),
-    fps = analysis ? ANALYSIS_FPS : t.fps;
+    { fps: projectFps = 30 } = t,
+    map = createTimeMap(editing?.automation, sourceTotal / projectFps, projectFps),
+    fps = analysis ? FPS : projectFps;
   return { sourceTotal, map, fps, total: Math.max(1, Math.round(map.duration * fps)) };
 }
 // 仅正式导出传入本次探测的流信息。空轨不参与合成，画幅允许短边取整相差一个输出像素。
 function sequenceLayout(timeline, editing, probes) {
+  const fps = timelineFps(timeline);
+  if (fps !== 30) return null;
   if (require('./clipRender.cjs').requiresEffects(timeline)) return null;
   if (!timeline.clips.length || hasAutomation(editing?.automation)) return null;
   const track = timeline.tracks.find((item) => item.id === timeline.clips[0].track);
@@ -191,11 +204,11 @@ function sequenceLayout(timeline, editing, probes) {
       audio.channels !== 2 ||
       audio.sample_rate !== '48000' ||
       Number(audio.start_time) !== 0 ||
-      !(Math.abs(Number(video.duration) - Number(audio.duration)) <= 1 / timeline.fps)
+      !(Math.abs(Number(video.duration) - Number(audio.duration)) <= 1 / fps)
     )
       return null;
     // 某些 MP4 的音轨时长按毫秒取整。裁剪终点不能落到没有音频覆盖的下一帧。
-    const endUs = Math.round(((clip.in + clip.duration) * 1e6) / timeline.fps);
+    const endUs = Math.round(((clip.in + clip.duration) * 1e6) / fps);
     if (endUs > Math.round(Number(audio.duration) * 1e6) + 1000) return null;
     const { width, height } = timeline;
     if (!(video.width > 0 && video.height > 0)) return null;
@@ -209,20 +222,25 @@ function sequenceLayout(timeline, editing, probes) {
   }
   return { aspectRatios };
 }
-function timelineXML(t, assets, { preview = false, editing, analysis = false, sequence } = {}) {
+function renderSize({ width, height }, preview, maxSide = 720) {
+  if (!preview) return { width, height };
+  if (!Number.isSafeInteger(maxSide) || maxSide < 2) throw Error('预览长边尺寸无效。');
+  const scale = Math.min(1, (maxSide - (maxSide % 2)) / Math.max(width, height));
+  const even = (side) => Math.max(2, Math.round((side * scale) / 2) * 2);
+  return { width: even(width), height: even(height) };
+}
+function timelineXML(t, assets, { preview = false, maxSide, editing, analysis = false, sequence } = {}) {
   const { total, map, fps } = timelineProjection(t, assets, editing, { analysis }),
-    warped = hasAutomation(editing?.automation) || fps !== t.fps,
-    scale = preview ? Math.min(1, 720 / Math.max(t.width, t.height)) : 1;
+    { fps: projectFps = 30 } = t,
+    warped = hasAutomation(editing?.automation) || fps !== projectFps;
   if (
     t.clips.some((clip) => (clip.sourceDuration ?? clip.duration) !== clip.duration) ||
     require('./clipRender.cjs').requiresEffects(t)
   )
     throw Error('此时间线需要逐片段合成。');
-  const size = analysis
-    ? analysisProfile({ ...t, duration: map.duration })
-    : { width: Math.round((t.width * scale) / 2) * 2, height: Math.round((t.height * scale) / 2) * 2 };
+  const size = analysis ? analysisProfile({ ...t, duration: map.duration }) : renderSize(t, preview, maxSide);
   const { width, height } = size;
-  const frame = (time) => Math.round(map.toOutput(time / t.fps) * fps);
+  const frame = (time) => Math.round(map.toOutput(time / projectFps) * fps);
   const clips = t.tracks.flatMap((track) =>
     t.clips
       .filter((c) => c.track === track.id)
@@ -276,8 +294,8 @@ function timelineXML(t, assets, { preview = false, editing, analysis = false, se
       const rawFadeOut = Math.max(old.fade_out, next ? old.start + old.duration - next.source.start : 0);
       for (let f = 0; f <= c.duration; f++) {
         const source = map.toSource((c.start + f) / fps),
-          local = Math.max(0, Math.min(old.duration, source * t.fps - old.start));
-        times.push(`${f}=${(old.in + local) / t.fps}`);
+          local = Math.max(0, Math.min(old.duration, source * projectFps - old.start));
+        times.push(`${f}=${(old.in + local) / projectFps}`);
         const fade = Math.min(
           1,
           old.fade_in ? local / old.fade_in : 1,
@@ -291,10 +309,10 @@ function timelineXML(t, assets, { preview = false, editing, analysis = false, se
       // 控制点/淡变连接处保留相邻输出帧的原值；每个片段独立精简，不跨轨混合。
       for (const sourceTime of [
         ...map.points.map((p) => p.at),
-        old.start / t.fps,
-        (old.start + old.fade_in) / t.fps,
-        (old.start + old.duration - rawFadeOut) / t.fps,
-        (old.start + old.duration) / t.fps,
+        old.start / projectFps,
+        (old.start + old.fade_in) / projectFps,
+        (old.start + old.duration - rawFadeOut) / projectFps,
+        (old.start + old.duration) / projectFps,
       ]) {
         const f = map.toOutput(sourceTime) * fps - c.start;
         if (f >= 0 && f <= c.duration) pinnedFrames.push(Math.floor(f), Math.ceil(f));
@@ -345,4 +363,11 @@ function timelineXML(t, assets, { preview = false, editing, analysis = false, se
     return `${header}${producers.join('')}<playlist id="timeline">${playlists.join('')}</playlist></mlt>`;
   return `${header}<producer id="black">${props({ mlt_service: 'color', resource: '0x000000ff', length: total })}</producer>${producers.join('')}<playlist id="background"><entry producer="black" in="0" out="${total - 1}"/></playlist>${playlists.join('')}<tractor id="timeline" in="0" out="${total - 1}"><track producer="background"/>${clips.map((c, i) => `<track producer="l${i}" hide="${c.trackKind === 'audio' || c.hidden ? 'video' : 'none'}"/>`).join('')}${transitions.join('')}</tractor></mlt>`;
 }
-module.exports = { validateTimeline, timelineXML, timelineProjection, compactLinearKeys, sequenceLayout };
+module.exports = {
+  validateTimeline,
+  timelineXML,
+  timelineProjection,
+  compactLinearKeys,
+  sequenceLayout,
+  renderSize,
+};

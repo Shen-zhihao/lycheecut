@@ -7,7 +7,7 @@ mod desktop_grant;
 use crate::{install_settings, storage::StorageState};
 use desktop_grant::{
     is_edit, status_result, tool_result, tools, tools_offset, tools_page, Grant, Selection, DENIED,
-    INVALID, MAX_BYTES, MAX_ID_BYTES, VERSION,
+    INVALID, MAX_BYTES, MAX_ID_BYTES,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -198,7 +198,7 @@ fn file_from_handle(handle: RawHandle) -> io::Result<File> {
     // SAFETY: the named pipe handle is owned by this process and transferred once.
     Ok(unsafe { File::from_raw_handle(handle) })
 }
-fn accept(identifier: &str, channel: &str) -> io::Result<File> {
+fn pipe_server(identifier: &str, channel: &str) -> io::Result<File> {
     let name = pipe_name(identifier, channel);
     // SAFETY: all pointers reference stable buffers for the duration of the call.
     let handle = unsafe {
@@ -206,7 +206,7 @@ fn accept(identifier: &str, channel: &str) -> io::Result<File> {
             name.as_ptr(),
             PIPE_ACCESS_DUPLEX,
             PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS,
-            1,
+            if channel == "agent" { 32 } else { 1 },
             64 * 1024,
             64 * 1024,
             0,
@@ -216,13 +216,16 @@ fn accept(identifier: &str, channel: &str) -> io::Result<File> {
     if handle == INVALID_HANDLE_VALUE {
         return Err(io::Error::last_os_error());
     }
-    // SAFETY: the handle was created by CreateNamedPipeW and is still owned here.
-    let connected = unsafe { ConnectNamedPipe(handle, std::ptr::null_mut()) };
+    file_from_handle(handle)
+}
+fn accept(server: File) -> io::Result<File> {
+    use std::os::windows::io::AsRawHandle;
+    // SAFETY: server 在同步等待期间独占管道句柄。
+    let connected = unsafe { ConnectNamedPipe(server.as_raw_handle(), std::ptr::null_mut()) };
     if connected == 0 && unsafe { GetLastError() } != ERROR_PIPE_CONNECTED {
-        let _ = file_from_handle(handle);
         return Err(io::Error::last_os_error());
     }
-    file_from_handle(handle)
+    Ok(server)
 }
 fn connect(identifier: &str, channel: &str) -> io::Result<File> {
     let name = pipe_name(identifier, channel);
@@ -260,7 +263,7 @@ enum ControlFrame {
     Unbind,
 }
 
-fn send(stream: &mut File, frame: &impl Serialize) -> io::Result<()> {
+fn send(stream: &mut impl Write, frame: &impl Serialize) -> io::Result<()> {
     let mut bytes = serde_json::to_vec(frame)?;
     bytes.push(b'\n');
     stream.write_all(&bytes)
@@ -348,7 +351,7 @@ fn call_result(name: &str, args: &Value, binding: &SharedBinding) -> Value {
         "request":{"name":name,"arguments":args}});
     let sent = writer
         .lock()
-        .is_ok_and(|mut stream| send(&mut stream, &frame).is_ok());
+        .is_ok_and(|mut stream| send(&mut *stream, &frame).is_ok());
     drop(writer);
     let result = if sent {
         receiver.recv_timeout(Duration::from_secs(35)).ok()
@@ -447,6 +450,15 @@ fn serve_agent(mut stream: File, binding: SharedBinding) {
     let Ok(reader) = stream.try_clone() else {
         return;
     };
+    serve_requests(reader, &mut stream, |name, arguments| {
+        call_result(name, arguments, &binding)
+    });
+}
+fn serve_requests(
+    reader: impl Read,
+    mut stream: impl Write,
+    mut call: impl FnMut(&str, &Value) -> Value,
+) {
     let mut reader = BufReader::new(reader);
     let mut line = Vec::new();
     let mut initialized = false;
@@ -502,7 +514,7 @@ fn serve_agent(mut stream: File, binding: SharedBinding) {
                 } else {
                     initialized = true;
                     success(
-                        json!({"protocolVersion":VERSION,"capabilities":{"tools":{"listChanged":false}},
+                        json!({"protocolVersion":desktop_grant::negotiated_version(&params["protocolVersion"]),"capabilities":{"tools":{"listChanged":false}},
                         "serverInfo":branding::server_info(branding::server_name())}),
                     )
                 }
@@ -527,7 +539,18 @@ fn serve_agent(mut stream: File, binding: SharedBinding) {
                 } else if !arguments.is_object() {
                     error(-32602, "Invalid arguments")
                 } else {
-                    success(call_result(name, &arguments, &binding))
+                    let mut result = if crate::agent_connections::allowed(name) {
+                        call(name, &arguments)
+                    } else if name == "get_connection_status" {
+                        tool_result(status_result(&arguments, "unavailable"))
+                    } else {
+                        tool_result(Err(DENIED))
+                    };
+                    if !crate::agent_connections::live() {
+                        break;
+                    }
+                    crate::agent_connections::scope_result(&mut result);
+                    success(result)
                 }
             }
             _ => error(-32601, "Method not found"),
@@ -607,6 +630,16 @@ fn read_commands(app: tauri::AppHandle, reader: File, connection: Uuid) {
             close_control(&mut current);
         }
     }
+}
+
+#[tauri::command]
+pub fn mcp_config(window: tauri::WebviewWindow) -> Result<Value, String> {
+    if window.label() != "main"
+        || !install_settings::get_install_preferences(window.app_handle().clone())?.mcp_enabled
+    {
+        return Err(DENIED.into());
+    }
+    branding::desktop_config("--pair")
 }
 
 #[tauri::command]
@@ -742,26 +775,114 @@ pub fn reply_mcp_windows(
 }
 
 pub fn run_daemon(identifier: &str) {
+    // 计划任务已占用唯一的 control 管道时，桌面进程只复用现有服务。
+    let Ok(first) = pipe_server(identifier, "control") else {
+        return;
+    };
     let binding = Arc::new(Mutex::new(None));
     let control_binding = Arc::clone(&binding);
     let control_identifier = identifier.to_owned();
-    thread::spawn(move || loop {
-        if let Ok(stream) = accept(&control_identifier, "control") {
-            serve_control(stream, Arc::clone(&control_binding))
+    thread::spawn(move || {
+        let mut server = first;
+        loop {
+            if let Ok(stream) = accept(server) {
+                serve_control(stream, Arc::clone(&control_binding));
+            }
+            let Ok(next) = pipe_server(&control_identifier, "control") else {
+                break;
+            };
+            server = next;
         }
     });
-    loop {
-        match accept(identifier, "agent") {
-            Ok(stream) => serve_agent(stream, Arc::clone(&binding)),
-            Err(_) => break,
-        }
+    while let Ok(stream) = pipe_server(identifier, "agent").and_then(accept) {
+        let shared = Arc::clone(&binding);
+        thread::spawn(move || serve_agent(stream, shared));
     }
+}
+
+// 注册入口由本机进程完成握手和分页。仅在已授权客户端请求连接状态时寻找桌面。
+fn exchange(pipe: &mut BufReader<File>, method: &str, params: Value) -> io::Result<Value> {
+    send(
+        pipe.get_mut(),
+        &json!({"jsonrpc":"2.0","method":method,"id":1,"params":params}),
+    )?;
+    let mut bytes = Vec::new();
+    pipe.by_ref()
+        .take(MAX_BYTES as u64 + 1)
+        .read_until(b'\n', &mut bytes)?;
+    if bytes.len() > MAX_BYTES {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    let mut response: Value = serde_json::from_slice(&bytes)?;
+    if response["id"] != 1 || !response["result"].is_object() {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    Ok(response["result"].take())
+}
+fn managed_pipe(identifier: &str) -> io::Result<BufReader<File>> {
+    let mut stream = BufReader::new(connect(identifier, "agent")?);
+    exchange(
+        &mut stream,
+        "initialize",
+        json!({"protocolVersion":desktop_grant::VERSION,"capabilities":{},"clientInfo":{"name":"LycheeCut","version":BUILD}}),
+    )?;
+    send(
+        stream.get_mut(),
+        &json!({"jsonrpc":"2.0","method":"notifications/initialized"}),
+    )?;
+    Ok(stream)
+}
+fn managed_stdio(identifier: &str) {
+    use crate::agent_connections::{start, Route};
+    if !matches!(
+        start(identifier),
+        Ok(Route::Desktop { .. } | Route::Pending)
+    ) {
+        return;
+    }
+    let mut pipe = None;
+    serve_requests(
+        io::stdin().lock(),
+        io::stdout().lock(),
+        |name, arguments| {
+            if pipe.is_none() && name == "get_connection_status" {
+                pipe = managed_pipe(identifier).ok();
+            }
+            if let Some(stream) = pipe.as_mut() {
+                match exchange(
+                    stream,
+                    "tools/call",
+                    json!({"name":name,"arguments":arguments}),
+                ) {
+                    Ok(result) => return result,
+                    Err(_) => {
+                        pipe = None;
+                        return missing_reply(name);
+                    }
+                }
+            }
+            if name == "get_connection_status" {
+                tool_result(status_result(arguments, "unavailable"))
+            } else {
+                tool_result(Err(DENIED))
+            }
+        },
+    );
 }
 fn desktop_mode(mut arguments: impl Iterator<Item = std::ffi::OsString>) -> bool {
     arguments.next().is_none_or(|mode| mode == "--pair") && arguments.next().is_none()
 }
 
 pub fn run_stdio(identifier: &str) {
+    if std::env::args_os()
+        .skip(2)
+        .eq([std::ffi::OsString::from("--agent")])
+    {
+        return managed_stdio(identifier);
+    }
+    if std::env::var_os("LYCHEECUT_AGENT_KEY").is_some() {
+        return;
+    }
     if !desktop_mode(std::env::args_os().skip(2)) {
         eprintln!("Windows 仅支持桌面 MCP 连接（--stdio --pair），不支持 --headless 或其他模式。");
         std::process::exit(2);

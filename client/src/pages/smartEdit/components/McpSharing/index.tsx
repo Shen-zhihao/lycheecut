@@ -16,7 +16,7 @@ import {
 import type { LocalMediaController } from '@/pages/smartEdit/hooks/useLocalMediaImport';
 import type { WholeEditor } from '@/pages/smartEdit/hooks/useWholeEdit';
 import { useHeadlessHandoff } from '@/pages/smartEdit/hooks/useHeadlessHandoff';
-import HeadlessAccess from '@/pages/smartEdit/components/McpSharing/components/HeadlessAccess';
+import AgentConnections from '@/pages/smartEdit/components/McpSharing/components/AgentConnections';
 import {
   readInstallPreferences,
   type McpInstallPreferences,
@@ -43,21 +43,11 @@ function connectionConfig(input: unknown, argument: string) {
     input.args[1] !== argument
   )
     throw Error('未能生成连接配置。');
-  const quote = (value: string) => "'" + value.replaceAll("'", `'"'"'`) + "'";
-  return {
-    json: JSON.stringify(
-      { mcpServers: { [input.serverName]: { command: input.command, args: input.args } } },
-      null,
-      2
-    ),
-    codex:
-      'codex mcp add ' +
-      quote(input.serverName) +
-      ' -- ' +
-      quote(input.command) +
-      ' --stdio ' +
-      (argument === '--pair' ? argument : quote(argument)),
-  };
+  return JSON.stringify(
+    { mcpServers: { [input.serverName]: { command: input.command, args: input.args } } },
+    null,
+    2
+  );
 }
 
 type ProjectView = {
@@ -139,6 +129,7 @@ export default function McpSharing({
   });
   const [pairing, setPairing] = useState<Pairing>();
   const [shownConfig, setShownConfig] = useState<string>();
+  const [windowsConfig, setWindowsConfig] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [mcpPreferences, setMcpPreferences] = useState<McpInstallPreferences>();
   const [, checkUpdate] = useState(0);
@@ -239,6 +230,7 @@ export default function McpSharing({
   }
 
   useLayoutEffect(() => {
+    setWindowsConfig(undefined);
     setPairing(undefined);
     app.setMcpActivity(undefined);
     setBusy(false);
@@ -497,7 +489,7 @@ export default function McpSharing({
         await invoke('close_mcp', { sessionId: id });
         return;
       }
-      const { json } = connectionConfig(config, fixed ? '--pair' : id);
+      const json = connectionConfig(config, fixed ? '--pair' : id);
       if (
         !config ||
         typeof config !== 'object' ||
@@ -895,58 +887,87 @@ export default function McpSharing({
     void approve();
   }, [pairing?.id, pairing?.peer?.pid, pairing?.approved, busy]);
 
-  if (!isDesktop || !isMac || isWindows) return null;
-  const config = pairing?.config;
+  if (!isDesktop || (!isMac && !isWindows)) return null;
+  const config = isWindows ? windowsConfig : pairing?.config;
+  const fixed = isWindows || pairing?.fixed;
+  function hideConfig() {
+    if (isWindows) setWindowsConfig(undefined);
+    else if (pairing?.fixed) setShownConfig(undefined);
+    else close();
+  }
+  async function showWindowsConfig() {
+    const turn = generation.current;
+    setBusy(true);
+    try {
+      const settings = await invoke<unknown>('mcp_config');
+      if (turn === generation.current) setWindowsConfig(connectionConfig(settings, '--pair'));
+    } catch {
+      if (turn === generation.current) app.setError('无法读取桌面 MCP 配置，请检查安装时的 MCP 设置。');
+    } finally {
+      if (turn === generation.current) setBusy(false);
+    }
+  }
+  function copyConfig(json: string) {
+    void navigator.clipboard
+      .writeText(json)
+      .then(() => app.setNotice('MCP 配置已复制，可粘贴到支持 stdio 的 Agent。'))
+      .catch(() => app.setError('无法复制 MCP 配置，请选择配置文本手动复制。'));
+  }
   return (
     <>
-      <HeadlessAccess app={app} blocked={previewing || editBusy || !!editor.result} />
-      {mcpPreferences?.mcp_enabled && (
-        <Button
-          size="sm"
-          variant={pairing?.approved ? 'primary' : 'ghost'}
-          title="桌面 MCP，仅连接当前工程"
-          disabled={busy || !active}
-          data-cursor-origin="mcp"
-          label={pairing?.approved ? 'MCP 已连接' : config ? '复制 MCP 配置' : '连接通用 Agent'}
-          onClick={() => {
-            if (!config) {
-              void begin(false);
-              return;
+      <AgentConnections app={app} blocked={previewing || editBusy || !!editor.result}>
+        {mcpPreferences?.mcp_enabled && (
+          <Button
+            size="sm"
+            variant={pairing?.approved ? 'primary' : 'ghost'}
+            title="桌面 MCP，仅连接当前工程"
+            disabled={busy || !active}
+            data-cursor-origin="mcp"
+            label={
+              isWindows
+                ? '桌面 MCP'
+                : pairing?.approved
+                  ? 'MCP 已连接'
+                  : config
+                    ? '复制 MCP 配置'
+                    : '连接通用 Agent'
             }
-            if (pairing?.fixed && !pairing.approved) setShownConfig(pairing.id);
-            void navigator.clipboard
-              .writeText(config)
-              .then(() => app.setNotice('MCP 配置已复制，可粘贴到任意支持 stdio 的 Agent。'))
-              .catch(() => app.setError('无法复制 MCP 配置，请重新生成后重试。'));
-          }}
-        />
-      )}
-      {config && !pairing?.approved && (!pairing?.fixed || shownConfig === pairing.id) && (
+            onClick={() => {
+              if (isWindows) {
+                void showWindowsConfig();
+                return;
+              }
+              if (!config) {
+                void begin(false);
+                return;
+              }
+              if (pairing?.fixed) setShownConfig(pairing.id);
+              copyConfig(config);
+            }}
+          />
+        )}
+      </AgentConnections>
+      {config && (isWindows || (pairing?.fixed ? shownConfig === pairing.id : !pairing?.approved)) && (
         <FormDialog
           title="通用 Agent MCP"
           size="compact"
-          onClose={() => close()}
+          onClose={hideConfig}
           trackChanges={false}
           actions={
             <>
-              <Button variant="ghost" label="关闭连接" onClick={() => close()} />
-              <Button
-                variant="primary"
-                label="复制 JSON 配置"
-                onClick={() =>
-                  void navigator.clipboard
-                    .writeText(config)
-                    .then(() => app.setNotice('MCP 配置已复制，可粘贴到任意支持 stdio 的 Agent。'))
-                }
-              />
+              <Button variant="ghost" label={fixed ? '关闭' : '关闭连接'} onClick={hideConfig} />
+              <Button variant="primary" label="复制 JSON 配置" onClick={() => copyConfig(config)} />
             </>
           }
         >
-          <p>
-            把下面的 JSON 粘贴到支持 MCP stdio 的 Agent 配置中。它只连接当前工程，连接关闭后授权立即失效。
-          </p>
+          <p>把下面的 JSON 粘贴到本机 MCP 客户端。请选择标准 stdio 连接，并在荔剪中打开要编辑的工程。</p>
           <pre className="mcp-config-preview">{config}</pre>
-          <p className="helper">当前会话过期后请重新生成配置。工程读写和素材导入仍由本机授权控制。</p>
+          <p className="helper">
+            {fixed
+              ? '固定配置可以重复使用，切换工程后请重新检查连接状态。'
+              : '一次性配对过期后请重新生成配置。'}
+            工程读写和素材导入仍由本机授权控制。
+          </p>
         </FormDialog>
       )}
     </>

@@ -373,3 +373,16 @@
     grid-template-columns: 1fr;
   }
 }
+.local-edit-assistant .assistant-usage-bar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+  order: 7;
+}
+.assistant-usage-bar .ui-button {
+  font-variant-numeric: tabular-nums;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}

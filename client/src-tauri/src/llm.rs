@@ -1,18 +1,12 @@
 //! 第三方大模型配置和请求代理。密钥只在原生进程和子进程之间传递，不回传到 WebView。
-use crate::{runtime_paths, storage};
+use crate::{llm_usage, runtime_paths, storage};
+mod gateway;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::{
-    fs,
-    io::Write,
-    process::{Command, Stdio},
-    thread,
-    time::{Duration, Instant},
-};
+use std::{fs, io::Write};
 
 const MAX_PROVIDERS: usize = 16;
 const MAX_MESSAGES: usize = 24;
-const REQUEST_TIMEOUT: Duration = Duration::from_secs(120);
 
 #[derive(Clone, Deserialize)]
 pub struct SaveProvider {
@@ -30,6 +24,7 @@ pub struct SaveProvider {
 pub struct ChatRequest {
     pub provider_id: String,
     pub messages: Value,
+    pub expected_model: Option<String>,
 }
 
 #[derive(Clone, Serialize)]
@@ -91,7 +86,13 @@ fn write_providers(app: &tauri::AppHandle, providers: &[Provider]) -> Result<(),
     let temporary = path.with_file_name(format!(".{}.tmp", uuid::Uuid::new_v4()));
     let bytes = serde_json::to_vec_pretty(providers).map_err(|_| "模型配置无法保存。")?;
     let result = (|| {
-        let mut file = fs::OpenOptions::new()
+        let mut options = fs::OpenOptions::new();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        let mut file = options
             .write(true)
             .create_new(true)
             .open(&temporary)
@@ -166,97 +167,112 @@ pub fn list_llm_providers(app: tauri::AppHandle) -> Result<Vec<ProviderSummary>,
     read_providers(&app).map(|items| items.iter().map(summary).collect())
 }
 
+fn stored(app: &tauri::AppHandle, id: &str) -> Result<Provider, String> {
+    if !is_id(id) {
+        return Err("模型配置编号无效。".into());
+    }
+    read_providers(app)?
+        .into_iter()
+        .find(|p| p.id == id)
+        .ok_or_else(|| "模型配置不存在。".into())
+}
+
 #[tauri::command]
 pub async fn list_llm_models(
     app: tauri::AppHandle,
     provider_id: String,
+    api_key: Option<String>,
+    base_url: Option<String>,
 ) -> Result<Vec<String>, String> {
-    tauri::async_runtime::spawn_blocking(move || discover_models(&app, &provider_id))
-        .await
-        .map_err(|_| "模型列表读取进程异常退出。".to_string())?
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut provider = if api_key.is_some() {
+            Provider {
+                id: provider_id,
+                name: "新连接".into(),
+                model: "auto".into(),
+                provider_type: "cloud".into(),
+                preset_id: None,
+                base_url: String::new(),
+                api_key: String::new(),
+                enabled: true,
+            }
+        } else {
+            stored(&app, &provider_id)?
+        };
+        if let Some(key) = api_key {
+            provider.api_key = key.trim().into();
+            provider.base_url = base_url
+                .ok_or("请先选择服务商。")?
+                .trim_end_matches('/')
+                .into();
+            if provider.api_key.is_empty() || !provider.base_url.starts_with("https://") {
+                return Err("请输入有效密钥并使用安全连接。".into());
+            }
+        } else if base_url
+            .as_ref()
+            .is_some_and(|base| base.trim_end_matches('/') != provider.base_url)
+        {
+            return Err("接口地址已更改，请重新输入密钥。".into());
+        }
+        validate_provider(&provider)?;
+        let result =
+            gateway::request(&runtime_paths(&app)?.node, &provider, "models", Value::Null)?;
+        result
+            .models
+            .filter(|items| !items.is_empty())
+            .ok_or_else(|| "没有可用于剪辑的文本模型。".into())
+    })
+    .await
+    .map_err(|_| "读取模型列表失败。".to_string())?
 }
 
-fn discover_models(app: &tauri::AppHandle, provider_id: &str) -> Result<Vec<String>, String> {
-    if !is_id(provider_id) {
-        return Err("模型配置不存在。".into());
-    }
-    let provider = read_providers(app)?
-        .into_iter()
-        .find(|item| item.id == provider_id)
-        .ok_or_else(|| "模型配置不存在。".to_string())?;
-    let runtime = runtime_paths(app)?;
-    let script = r#"
-import { stdin } from 'node:process';
-const chunks = [];
-for await (const chunk of stdin) chunks.push(chunk);
-const input = JSON.parse(Buffer.concat(chunks).toString('utf8'));
-const root = input.baseUrl.replace(/\/+$/, '');
-const response = await fetch(root.endsWith('/models') ? root : root + '/models', {
-  headers: input.apiKey ? { Authorization: `Bearer ${input.apiKey}` } : {},
-});
-if (!response.ok) throw new Error('provider');
-const body = await response.json();
-const ids = Array.isArray(body?.data) ? body.data.map(item => item?.id).filter(id => typeof id === 'string') : [];
-process.stdout.write(JSON.stringify(ids.slice(0, 200)));
-"#;
-    let mut command = Command::new(runtime.node);
-    command
-        .env_remove("NODE_OPTIONS")
-        .env_remove("NODE_PATH")
-        .args(["--input-type=module", "-e", script])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null());
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        command.creation_flags(0x08000000);
-    }
-    let mut child = command.spawn().map_err(|_| "无法启动模型列表请求进程。")?;
-    let payload = json!({ "baseUrl": provider.base_url, "apiKey": provider.api_key });
-    child
-        .stdin
-        .take()
-        .ok_or("无法提交模型列表请求。")?
-        .write_all(payload.to_string().as_bytes())
-        .map_err(|_| "模型列表请求未能发出。")?;
-    let started = Instant::now();
-    loop {
-        if child
-            .try_wait()
-            .map_err(|_| "无法读取模型列表请求状态。")?
-            .is_some()
-        {
-            break;
-        }
-        if started.elapsed() >= Duration::from_secs(20) {
-            let _ = child.kill();
-            let _ = child.wait();
-            return Err("读取本机模型列表超时。".into());
-        }
-        thread::sleep(Duration::from_millis(50));
-    }
-    let output = child.wait_with_output().map_err(|_| "无法读取模型列表。")?;
-    if !output.status.success() || output.stdout.len() > 512 * 1024 {
-        return Err("模型列表读取失败，请检查本机服务是否已启动。".into());
-    }
-    let models: Vec<String> =
-        serde_json::from_slice(&output.stdout).map_err(|_| "模型列表格式无效。")?;
-    Ok(models
-        .into_iter()
-        .filter(|model| !model.trim().is_empty() && model.chars().count() <= 200)
-        .collect())
+#[tauri::command]
+pub async fn test_llm_provider(
+    app: tauri::AppHandle,
+    provider_id: String,
+    model: String,
+) -> Result<Value, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        complete_blocking(
+            &app,
+            ChatRequest {
+                provider_id,
+                expected_model: Some(model),
+                messages: Value::Null,
+            },
+            true,
+        )
+    })
+    .await
+    .map_err(|_| "对话测试未完成。".to_string())?
 }
 
 #[tauri::command]
 pub fn save_llm_provider(
     app: tauri::AppHandle,
     input: SaveProvider,
+    make_default: Option<bool>,
 ) -> Result<ProviderSummary, String> {
     let mut providers = read_providers(&app)?;
+    let provider = update_provider(&mut providers, input, make_default == Some(true))?;
+    write_providers(&app, &providers)?;
+    Ok(provider)
+}
+
+fn update_provider(
+    providers: &mut Vec<Provider>,
+    input: SaveProvider,
+    make_default: bool,
+) -> Result<ProviderSummary, String> {
+    if input.base_url.len() > 2048 || input.model.len() > 800 || input.name.len() > 400 {
+        return Err("配置字段过长。".into());
+    }
     let existing_key = providers
         .iter()
-        .find(|provider| provider.id == input.id)
+        .find(|provider| {
+            provider.id == input.id
+                && provider.base_url == input.base_url.trim().trim_end_matches('/')
+        })
         .map(|provider| provider.api_key.clone())
         .unwrap_or_default();
     let provider = Provider {
@@ -275,12 +291,27 @@ pub fn save_llm_provider(
         enabled: input.enabled,
     };
     validate_provider(&provider)?;
-    if let Some(index) = providers.iter().position(|item| item.id == provider.id) {
+    if providers
+        .iter()
+        .any(|p| p.id == provider.id && !p.api_key.is_empty() && p.base_url != provider.base_url)
+        && provider.api_key.is_empty()
+    {
+        return Err("接口地址已更改，请重新输入密钥或新建配置。".into());
+    }
+    if make_default {
+        if provider.api_key.is_empty()
+            || !provider.enabled
+            || !provider.base_url.starts_with("https://")
+        {
+            return Err("请填写有效的云端连接和密钥。".into());
+        }
+        providers.retain(|item| item.id != provider.id);
+        providers.insert(0, provider.clone());
+    } else if let Some(index) = providers.iter().position(|item| item.id == provider.id) {
         providers[index] = provider.clone();
     } else {
         providers.push(provider.clone());
     }
-    write_providers(&app, &providers)?;
     Ok(summary(&provider))
 }
 
@@ -296,96 +327,49 @@ pub fn delete_llm_provider(app: tauri::AppHandle, provider_id: String) -> Result
 
 #[tauri::command]
 pub async fn complete_llm_edit(app: tauri::AppHandle, input: ChatRequest) -> Result<Value, String> {
-    tauri::async_runtime::spawn_blocking(move || complete_blocking(&app, input))
+    tauri::async_runtime::spawn_blocking(move || complete_blocking(&app, input, false))
         .await
         .map_err(|_| "大模型请求进程异常退出。".to_string())?
 }
 
-fn complete_blocking(app: &tauri::AppHandle, input: ChatRequest) -> Result<Value, String> {
-    if !is_id(&input.provider_id) {
-        return Err("模型配置不存在。".into());
+fn complete_blocking(
+    app: &tauri::AppHandle,
+    input: ChatRequest,
+    probe: bool,
+) -> Result<Value, String> {
+    let provider = stored(app, &input.provider_id)?;
+    if !provider.enabled {
+        return Err("请先启用模型配置。".into());
     }
-    let provider = read_providers(app)?
-        .into_iter()
-        .find(|item| item.id == input.provider_id && item.enabled)
-        .ok_or_else(|| "请先选择并启用一个第三方模型配置。".to_string())?;
-    validate_messages(&input.messages)?;
-    let runtime = runtime_paths(app)?;
-    let script = r#"
-import { stdin } from 'node:process';
-const chunks = [];
-for await (const chunk of stdin) chunks.push(chunk);
-const input = JSON.parse(Buffer.concat(chunks).toString('utf8'));
-const root = input.baseUrl.replace(/\/+$/, '');
-const endpoint = root.endsWith('/chat/completions') ? root : root + '/chat/completions';
-const response = await fetch(endpoint, {
-  method: 'POST',
-  headers: { 'Content-Type': 'application/json', ...(input.apiKey ? { Authorization: `Bearer ${input.apiKey}` } : {}) },
-  body: JSON.stringify({ model: input.model, messages: input.messages, temperature: 0.2 }),
-});
-const body = await response.text();
-if (!response.ok) throw new Error('provider');
-let value;
-try { value = JSON.parse(body); } catch { throw new Error('provider'); }
-const content = value?.choices?.[0]?.message?.content;
-if (typeof content !== 'string' || !content.trim()) throw new Error('provider');
-process.stdout.write(JSON.stringify({ content, usage: value.usage ?? null }));
-"#;
-    let mut command = Command::new(runtime.node);
-    command
-        .env_remove("NODE_OPTIONS")
-        .env_remove("NODE_PATH")
-        .args(["--input-type=module", "-e", script])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null());
-    #[cfg(windows)]
+    if input
+        .expected_model
+        .as_ref()
+        .is_some_and(|model| model != &provider.model)
     {
-        use std::os::windows::process::CommandExt;
-        command.creation_flags(0x08000000);
+        return Err("当前模型已改变，请重新选择。".into());
     }
-    let mut child = command.spawn().map_err(|_| "无法启动大模型请求进程。")?;
-    let payload = json!({
-        "baseUrl": provider.base_url,
-        "model": provider.model,
-        "apiKey": provider.api_key,
-        "messages": input.messages,
-    });
-    let input_result = child
-        .stdin
-        .take()
-        .ok_or("无法提交大模型请求。")?
-        .write_all(payload.to_string().as_bytes());
-    if input_result.is_err() {
-        let _ = child.kill();
-        let _ = child.wait();
-        return Err("大模型请求未能发出，请检查第三方 API 配置。".into());
+    if !probe {
+        validate_messages(&input.messages)?;
     }
-    let started = Instant::now();
-    loop {
-        if child
-            .try_wait()
-            .map_err(|_| "无法读取大模型请求状态。")?
-            .is_some()
-        {
-            break;
-        }
-        if started.elapsed() >= REQUEST_TIMEOUT {
-            let _ = child.kill();
-            let _ = child.wait();
-            return Err("大模型请求超时，请检查网络或稍后重试。".into());
-        }
-        thread::sleep(Duration::from_millis(50));
-    }
-    let output = child
-        .wait_with_output()
-        .map_err(|_| "无法读取大模型回复。")?;
-    if !output.status.success() || output.stdout.len() > 2 * 1024 * 1024 {
-        return Err("大模型接口返回失败，请检查第三方 API 配置和模型名称。".into());
-    }
-    serde_json::from_slice(&output.stdout).map_err(|_| "大模型返回内容格式无效。".into())
+    let mode = if probe { "probe" } else { "chat" };
+    let result = gateway::request(&runtime_paths(app)?.node, &provider, mode, input.messages);
+    // 服务商已受理的费用与后续剪辑方案解析、应用和撤销分开记录。
+    let usage = result.as_ref().ok().map(|reply| &reply.usage);
+    let succeeded = result.as_ref().is_ok_and(|reply| reply.content.is_some());
+    let row = llm_usage::record(
+        app,
+        &provider.id,
+        &provider.base_url,
+        &provider.model,
+        probe,
+        succeeded,
+        usage,
+    );
+    let content = result?
+        .content
+        .ok_or("模型未返回有效文本。请核对所选模型的对话能力。")?;
+    Ok(json!({"content":content,"ok":true,"usage":row.as_ref().ok(),"usageSaved":row.is_ok()}))
 }
-
 fn validate_messages(messages: &Value) -> Result<(), String> {
     let Some(items) = messages.as_array() else {
         return Err("大模型消息格式无效。".into());
@@ -447,6 +431,44 @@ mod tests {
             ..base
         })
         .is_err());
+    }
+
+    #[test]
+    fn switching_a_model_keeps_its_credential_and_refuses_cross_endpoint_reuse() {
+        let mut items = Vec::new();
+        let draft = |name: &str, model: &str, api_key: Option<String>| SaveProvider {
+            id: name.into(),
+            name: name.into(),
+            base_url: "https://example.com/v1".into(),
+            model: model.into(),
+            provider_type: Some("cloud".into()),
+            preset_id: None,
+            api_key,
+            enabled: true,
+        };
+        let test_value = uuid::Uuid::new_v4().to_string();
+        update_provider(
+            &mut items,
+            draft("first", "test", Some(test_value.clone())),
+            true,
+        )
+        .unwrap();
+        update_provider(
+            &mut items,
+            draft("second", "test", Some(test_value.clone())),
+            true,
+        )
+        .unwrap();
+        let saved = update_provider(&mut items, draft("first", "next", None), true).unwrap();
+        assert!(saved.has_api_key);
+        assert_eq!(items.len(), 2);
+        assert_eq!(items[0].model, "next");
+        assert!(!serde_json::to_string(&saved).unwrap().contains(&test_value));
+        let mut other = draft("first", "unwanted", None);
+        other.base_url = "https://other.invalid/v1".into();
+        assert!(update_provider(&mut items, other, true).is_err());
+        assert_eq!(items[0].model, "next");
+        assert!(items[0].api_key == test_value);
     }
 
     #[test]

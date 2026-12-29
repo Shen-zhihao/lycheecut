@@ -140,6 +140,9 @@ test('参考片段不可用时不能复用上次结果，工程、时间线、�
       app.editorRevision = 'changed';
     },
     ({ app }) => {
+      app.timeline.fps = 60;
+    },
+    ({ app }) => {
       app.assets.movie.has_audio = false;
     },
     ({ app }) => {
@@ -195,9 +198,10 @@ test('拒绝低可信、虚假匹配长度、负起点、超时长及前后两�
     assert.throws(() => planSync(app, target, false, selected, result), /占用|重叠/);
     app.timeline.clips.pop();
   }
-  video.start = 107880;
+  video.start = 7200 * app.timeline.fps - video.duration;
   const end = syncSources(app, target, false, video.id);
-  assert.throws(() => planSync(app, target, false, end, { ...result, offsetFrames: 10 }), /时间线|范围/);
+  assert.equal(planSync(app, target, false, end, { ...result, offsetFrames: 0 }).clips[0].start, video.start);
+  assert.throws(() => planSync(app, target, false, end, { ...result, offsetFrames: 1 }), /时间线|范围/);
 });
 
 test('原位置存在交叉淡化时不能拆开，半开区间恰好接齐允许移动', () => {

@@ -15,6 +15,7 @@ import {
 type Samples = ThumbnailWindow & { images: string[] };
 
 type ThumbnailProps = {
+  fps: number;
   asset: LocalAsset;
   slot: string;
   cursor?: SourceCursor;
@@ -22,7 +23,7 @@ type ThumbnailProps = {
   onPreview: (frame?: SourcePreview) => void;
 };
 
-function SourceThumbnail({ asset, slot, cursor, paused, onPreview }: ThumbnailProps) {
+function SourceThumbnail({ fps, asset, slot, cursor, paused, onPreview }: ThumbnailProps) {
   const missing = !availableMedia(asset);
   const audio = asset.kind === 'audio';
   const image = asset.kind === 'image';
@@ -36,11 +37,12 @@ function SourceThumbnail({ asset, slot, cursor, paused, onPreview }: ThumbnailPr
   const [detail, setDetail] = useState<Samples>();
   const active = enabled && cursor && !paused && !audio ? cursor : undefined;
   const broad =
-    active && overview ? samplePreview(overview, overview.images, active.frame, asset.name) : undefined;
-  const fine = active && detail ? samplePreview(detail, detail.images, active.frame, asset.name) : undefined;
+    active && overview ? samplePreview(overview, overview.images, active.frame, asset.name, fps) : undefined;
+  const fine =
+    active && detail ? samplePreview(detail, detail.images, active.frame, asset.name, fps) : undefined;
   // 先用同块缩略图即时滑看，停下后由 MediaVisuals 自带的延迟提取半秒内的逐帧图。
   const precise = Boolean(active?.precise || broad);
-  const strip = active && !image && !fine ? thumbnailWindow(asset, active.frame, precise) : undefined;
+  const strip = active && !image && !fine ? thumbnailWindow(asset, active.frame, precise, fps) : undefined;
   const sample = fine ?? broad;
   const url = image ? poster : sample?.url;
   const time = image ? 0 : sample?.time;

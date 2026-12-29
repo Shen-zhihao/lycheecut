@@ -1,13 +1,24 @@
 // 为单个片段生成同一套画面和音频时钟。局部曲线只改变片内节奏，两端不漂移。
+const analysis = require('./analysis-profile.cjs');
+const MAX_TIMELINE_SECONDS = 7200;
 const number = (value) => Number(value.toFixed(8));
-function clipClock(clip, effects, map, fps) {
-  const origin = clip.start / 30,
-    length = clip.duration / 30;
-  const sourceLength = (clip.sourceDuration ?? clip.duration) / 30;
+function timelineFps({ fps = 30 }) {
+  if (![24, 25, 30, 50, 60].includes(fps)) throw Error('多轨工程帧率不支持。');
+  return fps;
+}
+
+// 素材入点与片段字段始终按工程帧率计。分析副本的输出帧率可以独立降低。
+function clipClock(clip, effects, map, fps, projectFps = fps === analysis.FPS ? 30 : fps) {
+  const origin = clip.start / projectFps,
+    length = clip.duration / projectFps;
+  const sourceLength = (clip.sourceDuration ?? clip.duration) / projectFps;
   const rate = sourceLength / length;
   const base = map.toOutput(origin);
   const first = Math.round(base * fps);
-  const frames = Math.max(1, Math.round(map.toOutput(origin + length) * fps) - first);
+  const frames = Math.max(
+    1,
+    Math.round(map.toOutput((clip.start + clip.duration) / projectFps) * fps) - first
+  );
   const duration = frames / fps;
   const bend = effects.ramp === 'slowMiddle' ? -0.52 : effects.ramp === 'fastMiddle' ? 0.52 : 0;
   const local = (t) => t + (length * bend * Math.sin((2 * Math.PI * t) / length)) / (2 * Math.PI);
@@ -69,8 +80,11 @@ function clipClock(clip, effects, map, fps) {
     return terms.join('+');
   }
   // fps 取同一时间戳的最后一帧。向上对齐到画面首次生效的输出帧，避免快放跳过入点。
-  const pts = piecewise('at', 'out', rate === 1 ? 'T' : '(round(T*30)/30)');
+  const pts = piecewise('at', 'out', rate === 1 ? 'T' : `(round(T*${projectFps})/${projectFps})`);
   return {
+    projectFps,
+    fps,
+    volumeRate: fps === analysis.FPS ? 300 : fps * 10,
     first,
     frames,
     duration,
@@ -136,4 +150,4 @@ function retimeAudio(graph, input, clock, index) {
   });
   return [timed.join(''), [`concat=n=${timed.length}:v=0:a=1`]];
 }
-module.exports = { clipClock, retimeAudio, number };
+module.exports = { clipClock, retimeAudio, number, timelineFps, MAX_TIMELINE_SECONDS };

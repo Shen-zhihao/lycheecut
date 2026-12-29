@@ -188,14 +188,14 @@ FunctionEnd
 Function LycheeCutWriteInstallSettings
   CreateDirectory "$INSTDIR\resources"
   FileOpen $0 "$INSTDIR\resources\install-settings.ini" w
-  FileWrite $0 "schema_version=1$\r$\n"
-  FileWrite $0 "workspace_root=$LycheeCutWorkspaceRoot$\r$\n"
-  FileWrite $0 "cache_root=$LycheeCutCacheRoot$\r$\n"
-  FileWrite $0 "config_root=$LycheeCutConfigRoot$\r$\n"
-  FileWrite $0 "mcp_enabled=$LycheeCutMcpEnabled$\r$\n"
-  FileWrite $0 "mcp_edit=$LycheeCutMcpEdit$\r$\n"
-  FileWrite $0 "mcp_script=$LycheeCutMcpScript$\r$\n"
-  FileWrite $0 "mcp_history=$LycheeCutMcpHistory$\r$\n"
+  FileWriteUTF16LE /BOM $0 "schema_version=1$\r$\n"
+  FileWriteUTF16LE $0 "workspace_root=$LycheeCutWorkspaceRoot$\r$\n"
+  FileWriteUTF16LE $0 "cache_root=$LycheeCutCacheRoot$\r$\n"
+  FileWriteUTF16LE $0 "config_root=$LycheeCutConfigRoot$\r$\n"
+  FileWriteUTF16LE $0 "mcp_enabled=$LycheeCutMcpEnabled$\r$\n"
+  FileWriteUTF16LE $0 "mcp_edit=$LycheeCutMcpEdit$\r$\n"
+  FileWriteUTF16LE $0 "mcp_script=$LycheeCutMcpScript$\r$\n"
+  FileWriteUTF16LE $0 "mcp_history=$LycheeCutMcpHistory$\r$\n"
   FileClose $0
 FunctionEnd
 

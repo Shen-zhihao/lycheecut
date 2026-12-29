@@ -1856,3 +1856,57 @@ body:has(.studio-editor)
 body:has(.studio-editor[data-timeline='true'][data-full='false']) > .ui-toast-layer {
   --toast-footer-inset: 108px;
 }
+
+/* 节目画面和源素材各有独立画布。空间不足时保留一个全宽画面。 */
+.studio-editor .workbench-preview .program-deck,
+.studio-editor .workbench-preview .monitor-deck {
+  grid-row: 2;
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  min-width: 0;
+  min-height: 0;
+}
+.studio-editor .workbench-preview .monitor-deck {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--space-1);
+}
+.studio-editor :is(.program-deck, .monitor-deck) .studio-monitor {
+  grid-row: 1;
+}
+.studio-editor .workbench-source-monitor {
+  grid-row: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: var(--space-2);
+  border-right: 1px solid var(--line);
+  overflow: auto;
+}
+.studio-editor .monitor-switch {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  flex: none;
+}
+.studio-editor .monitor-switch .ui-button {
+  color: var(--monitor-muted);
+}
+.studio-editor .monitor-switch [aria-pressed='true'] {
+  background: var(--monitor-control);
+  color: var(--monitor-text);
+}
+@container editor-preview (max-width: 860px) {
+  .studio-editor .workbench-preview .monitor-deck {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .studio-editor
+    .workbench-preview[data-monitor-view='source']
+    :is(.monitor-deck .studio-monitor, .editor-playback, .preview-error),
+  .studio-editor .workbench-preview[data-monitor-view='program'] .workbench-source-monitor {
+    display: none;
+  }
+  .studio-editor .workbench-source-monitor {
+    border-right: 0;
+  }
+}

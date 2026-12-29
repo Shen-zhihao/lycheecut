@@ -93,7 +93,9 @@ export default function TranscriptPanel({
   const playingIndex =
     playback.state.playing && !previewed
       ? captions.findIndex(
-          (c) => at(c.start) <= playback.state.frame / 30 && at(c.end) > playback.state.frame / 30
+          (c) =>
+            at(c.start) <= playback.state.frame / playback.state.fps &&
+            at(c.end) > playback.state.frame / playback.state.fps
         )
       : -1;
   const currentLine = captions.find((c) => c.id === selectedId) ?? captions[0];
@@ -112,7 +114,7 @@ export default function TranscriptPanel({
     if (!pause) return;
     const caption = captions[pause.index];
     playback.command('pause');
-    playback.seek(Math.round(Math.max(0, at(caption.end) - 0.6) * 30));
+    playback.seek(Math.round(Math.max(0, at(caption.end) - 0.6) * playback.state.fps));
     onSelect(caption.id);
     lines.current?.children[pause.index]?.scrollIntoView({ block: 'nearest' });
   }
@@ -162,7 +164,7 @@ export default function TranscriptPanel({
     void apply(
       `剪掉选中的 ${summary.removedCount} 句？预计时长从 ${summary.beforeSeconds.toFixed(2)} 秒变为 ${summary.afterSeconds.toFixed(2)} 秒。所有轨道同步剪切，原始素材保留。`,
       (plan) => {
-        playback.seek(Math.round(Math.max(0, at(summary.start) - 0.6) * 30));
+        playback.seek(Math.round(Math.max(0, at(summary.start) - 0.6) * playback.state.fps));
         app.setTimeline(plan.timeline);
         app.setEditing(plan.editing);
         onApplied(plan);
@@ -346,7 +348,7 @@ export default function TranscriptPanel({
                     aria-pressed={active}
                     onClick={() => {
                       playback.command('pause');
-                      playback.seek(Math.round(at(caption.start) * 30));
+                      playback.seek(Math.round(at(caption.start) * playback.state.fps));
                       onSelect(caption.id);
                     }}
                   >

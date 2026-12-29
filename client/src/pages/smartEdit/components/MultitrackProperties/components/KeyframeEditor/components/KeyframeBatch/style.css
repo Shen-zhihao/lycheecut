@@ -1,0 +1,55 @@
+.keyframe-batch {
+  border-block: 1px solid var(--line);
+}
+.keyframe-batch .keyframe-batch-toggle {
+  width: 100%;
+  justify-content: flex-start;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  min-height: var(--control-small);
+  color: var(--hint);
+}
+.keyframe-batch-toggle span {
+  margin-inline-start: auto;
+  color: var(--primary-strong);
+  font-size: var(--font-caption);
+}
+.keyframe-batch-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+  padding-bottom: var(--space-2);
+}
+.keyframe-batch-actions,
+.keyframe-batch-actions label {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+.keyframe-batch-actions {
+  justify-content: space-between;
+  color: var(--muted);
+  font-size: var(--font-caption);
+}
+.keyframe-batch-actions span {
+  margin-inline-end: auto;
+}
+.keyframe-batch-actions .ui-button[data-size='sm'] {
+  padding-inline: var(--space-2);
+  font-size: inherit;
+}
+.keyframe-batch-actions label {
+  flex: 1 1 115px;
+}
+.keyframe-batch-actions .ui-input {
+  width: 0;
+  flex: 1 1 64px;
+  font-family: var(--mono);
+}
+@container clip-inspector (width < 225px) {
+  .keyframe-batch-actions > .ui-button[data-variant='secondary'] {
+    flex: 1 1 auto;
+  }
+}

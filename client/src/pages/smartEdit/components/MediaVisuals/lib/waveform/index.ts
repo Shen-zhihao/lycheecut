@@ -7,7 +7,7 @@ type EnvelopePoint = { x: number; height: number };
 export function waveformPath(
   peaks: readonly number[],
   projection: ReturnType<typeof projectMediaWindow>,
-  item: Pick<TrackItem, 'clip' | 'originalAudio' | 'timeMap'>,
+  item: Pick<TrackItem, 'clip' | 'originalAudio' | 'timeMap' | 'fps'>,
   width: number
 ) {
   const { from, until, left, span, reverse, outputAt, timelineAt } = projection;
@@ -26,7 +26,7 @@ export function waveformPath(
     if (!Number.isFinite(peak) || peak < 0) return '';
     const source = from + (index + 0.5) * step;
     const time = timelineAt(source);
-    const frame = time * 30 + offset;
+    const frame = time * (item.fps ?? 30) + offset;
     const db = sampleKeyframes(
       volume,
       Math.abs(frame - Math.round(frame)) < 1e-7 ? Math.round(frame) : frame,

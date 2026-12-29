@@ -33,12 +33,14 @@ function validateRequest(request) {
     !path.isAbsolute(work) ||
     !record(assets) ||
     !record(timeline) ||
+    (timeline.fps !== undefined && ![24, 25, 30, 50, 60].includes(timeline.fps)) ||
     !record(timeline.mediaKinds) ||
     !Array.isArray(timeline.clips) ||
     !Array.isArray(timeline.tracks) ||
     !timeline.clips.length ||
-    timeline.clips.length > 100 ||
-    timeline.tracks.length > 8
+    timeline.clips.length > 1000 ||
+    !timeline.tracks.length ||
+    timeline.tracks.length > 24
   )
     fail('invalid');
   const selected = mode === 'loudness' || mode === 'sync';
@@ -93,8 +95,10 @@ function validateRequest(request) {
 }
 
 // 各输出同时在 FFmpeg 内分窗测量，进程间只传每窗左右峰值，避免长片 PCM 占用内存。
-function meterRate(frames) {
-  return [20, 10, 5, 4, 3, 2, 1].find((rate) => Math.ceil((frames * rate) / 30) <= 72000) ?? 1;
+function meterRate(frames, fps = 30, channels = 1) {
+  // 每通道至多 72000 窗，所有通道合计至多一百万个双声道窗口，给 32 MiB 回执留出空间。
+  const limit = Math.min(72000, Math.floor(1000000 / channels));
+  return [20, 10, 5, 4, 3, 2, 1].find((rate) => Math.ceil((frames * rate) / fps) <= limit) ?? 1;
 }
 function appendMeters(graph, outputs, rate) {
   return outputs.flatMap((output, index) => {
@@ -143,7 +147,7 @@ async function readPeaks(file, ticks, signal) {
   return peaks;
 }
 
-async function processMix(job, probes, map, total, request, signal) {
+async function processMix(job, probes, { map, total, fps }, request, signal) {
   const { work, output, mode, trackId = null } = request;
   const meters = mode === 'meters';
   if (!meters && trackId === null) {
@@ -163,12 +167,17 @@ async function processMix(job, probes, map, total, request, signal) {
     )
       fail('silent');
   }
-  const rate = meterRate(total);
-  const samples = total * 1600;
+  const samples = total * (48000 / fps);
   const { buildAudioGraph } = require('./clipRender.cjs');
   const { graph, inputs, outputs } = buildAudioGraph(job, probes, map, total, { work, meters, trackId });
-  if (!outputs.length || outputs.length > 9 || !outputs.some((row) => row.id === trackId)) fail('silent');
+  if (
+    !outputs.length ||
+    outputs.length > job.timeline.tracks.length + 1 ||
+    !outputs.some((row) => row.id === trackId)
+  )
+    fail('silent');
   if (!meters && outputs.length !== 1) fail('invalid');
+  const rate = meterRate(total, fps, outputs.length);
   const targets = meters ? appendMeters(graph, outputs, rate) : ['-map', outputs[0].label];
   const filters = path.join(work, 'audio-filters.txt');
   fs.writeFileSync(filters, graph.join(';'), { flag: 'wx', mode: 0o600 });
@@ -204,7 +213,7 @@ async function processMix(job, probes, map, total, request, signal) {
       fail('failed');
     return true;
   }
-  const ticks = Math.ceil((total * rate) / 30);
+  const ticks = Math.ceil((total * rate) / fps);
   const channels = [];
   for (const [index, row] of outputs.entries()) {
     const filename = path.join(work, 'levels-' + index + '.txt');
@@ -221,10 +230,10 @@ async function runAudio(request, signal) {
   const { timeline, mode, clipIds, automation } = request;
   const editing = { automation };
   const probes = await inspectAssets(assets, signal, false);
-  const { total, map } = timelineProjection(timeline, assets, editing);
+  const projection = timelineProjection(timeline, assets, editing);
   signal.throwIfAborted();
   if (mode === 'meters' || mode === 'export')
-    return processMix({ timeline, assets, editing }, probes, map, total, request, signal);
+    return processMix({ timeline, assets, editing }, probes, projection, request, signal);
   const inputs = clipIds.map((id) => {
     const clip = timeline.clips.find((c) => c.id === id);
     if (!clip) fail('invalid');
@@ -246,13 +255,13 @@ async function runAudio(request, signal) {
   const ffmpeg = process.env.LIKEAI_FFMPEG || 'ffmpeg';
   if (mode === 'sync') {
     const { syncAudio } = require('./syncAudio.cjs');
-    return syncAudio(ffmpeg, inputs[0], inputs[1], signal);
+    return syncAudio(ffmpeg, inputs[0], inputs[1], signal, projection.fps);
   }
   const { measureClip } = require('./loudnessMatch.cjs');
   const results = [];
   for (const [index, input] of inputs.entries()) {
     signal.throwIfAborted();
-    const { integrated, truePeak } = await measureClip(ffmpeg, input, signal);
+    const { integrated, truePeak } = await measureClip(ffmpeg, input, signal, projection.fps);
     results.push({ id: clipIds[index], integrated, truePeak });
   }
   return results;

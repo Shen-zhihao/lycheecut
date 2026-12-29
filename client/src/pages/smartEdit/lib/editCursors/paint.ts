@@ -150,10 +150,13 @@ function badge(
   color: string,
   p: Point,
   stage: Stage,
-  placed: Box[]
+  placed: Box[],
+  logo: HTMLImageElement | null
 ) {
   c.font = '600 12px -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif';
-  const width = Math.ceil(c.measureText(title).width) + 19;
+  const showLogo = logo?.complete && logo.naturalWidth > 0;
+  const textOffset = showLogo ? 27 : 9;
+  const width = Math.ceil(c.measureText(title).width) + textOffset + 10;
   for (const dy of [19, -32, 48, -61, 77, -90]) {
     const x = clamp(p.x + width + 26 > stage.width ? p.x - width - 5 : p.x + 14, 6, stage.width - width - 6);
     const y = p.y + dy;
@@ -176,7 +179,8 @@ function badge(
     c.shadowColor = 'transparent';
     c.fillStyle = '#101821';
     c.textBaseline = 'middle';
-    c.fillText(title, x + 9, y + 12);
+    if (showLogo) c.drawImage(logo, x + 5, y + 4, 16, 16);
+    c.fillText(title, x + textOffset, y + 12);
     break;
   }
 }
@@ -186,7 +190,8 @@ export function paintFrame(
   slots: CursorSlot[],
   time: number,
   agent?: string,
-  parked?: Point
+  parked?: Point,
+  logo: HTMLImageElement | null = null
 ) {
   c.clearRect(0, 0, stage.width, stage.height);
   const placed: Box[] = [];
@@ -256,14 +261,20 @@ export function paintFrame(
               ? `${labels[step.kind]} · ${step.count} 句`
               : labels[step.kind];
     if (phase !== 'return' || agent || t < 0.33)
-      badge(c, agent ? agent + ' · ' + title : title, color, point, stage, placed);
+      badge(c, agent ? agent + ' · ' + title : title, color, point, stage, placed, logo);
     c.restore();
   }
   return count;
 }
-export function paintParked(c: CanvasRenderingContext2D, stage: Stage, point: Point, agent: string) {
+export function paintParked(
+  c: CanvasRenderingContext2D,
+  stage: Stage,
+  point: Point,
+  agent: string,
+  logo: HTMLImageElement | null
+) {
   c.clearRect(0, 0, stage.width, stage.height);
   const color = agentColors[agent] ?? '#91ceff';
   arrow(c, point, 0.86, color);
-  badge(c, agent, color, point, stage, []);
+  badge(c, agent, color, point, stage, [], logo);
 }

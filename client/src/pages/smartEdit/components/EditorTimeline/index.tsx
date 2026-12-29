@@ -1,7 +1,15 @@
 // 剪辑时间轴的轨道、编辑工具、播放控制与缩放操作。
 import type { LocalEditIntent } from '@/pages/smartEdit/components/LocalEditAssistant';
 import { Button, Icon, IconButton, Input, OptionSelect } from '@/components/ui';
-import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type KeyboardEvent } from 'react';
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type MouseEvent,
+  type KeyboardEvent,
+} from 'react';
 import type { EditorController } from '@/pages/smartEdit/lib/editorController';
 import { useWorkspaceDocument } from '@/hooks/useWorkspaceDocument';
 import { frameTime, type EditorPlayback } from '@/hooks/useEditorPlayback';
@@ -22,16 +30,14 @@ import TimelineTimingTool from '@/components/TimelineTimingTool';
 
 import { compounds } from '@/pages/smartEdit/lib/clipCollections';
 import AdjustmentLayers from '@/pages/smartEdit/components/AdjustmentLayers';
+import GraphicLayers from '@/pages/smartEdit/components/GraphicLayers';
+import LanguageTracks, {
+  type LanguageSelection,
+} from '@/pages/smartEdit/components/EditorTimeline/components/LanguageTracks';
 import CompoundLane from '@/pages/smartEdit/components/EditorTimeline/components/CompoundLane';
 import { useMarquee } from '@/pages/smartEdit/components/EditorTimeline/hooks/useMarquee';
 import TimelineContextMenu from '@/pages/smartEdit/components/TimelineContextMenu';
-import {
-  contextKey,
-  contextPosition,
-  hitPart,
-  type MenuTarget,
-  type ClipPart,
-} from '@/pages/smartEdit/lib/contextTarget';
+import { contextKey, hitPart, type MenuTarget, type ClipPart } from '@/pages/smartEdit/lib/contextTarget';
 import type { TrackItem, TrackRow } from '@/pages/smartEdit/lib/timelineRows';
 import TrackHeader from '@/pages/smartEdit/components/TrackHeader';
 import TimelineActions from '@/pages/smartEdit/components/TimelineActions';
@@ -187,6 +193,11 @@ export default function EditorTimeline({
   playback,
   transport,
   historyControls,
+  cachedRanges = [],
+  selectedGraphic,
+  onGraphic,
+  languageSelection,
+  onLanguageCaption,
   visible = true,
   onSplit,
   onProperties,
@@ -211,6 +222,11 @@ export default function EditorTimeline({
 }: {
   transport?: React.ReactNode;
   historyControls?: React.ReactNode;
+  cachedRanges?: readonly { start: number; end: number }[];
+  selectedGraphic?: string;
+  onGraphic?: (id: string, frame?: number) => void;
+  languageSelection?: LanguageSelection;
+  onLanguageCaption?: (selection: LanguageSelection, startSeconds: number) => void;
   visible?: boolean;
   onSplit?: () => void;
   onProperties?: (section?: string) => void;
@@ -270,7 +286,7 @@ export default function EditorTimeline({
   }, [fitRequest]);
   const fps = app.timelineActive ? editing.t.fps : app.template.manifest.canvas.fps;
   const duration = app.timelineActive
-    ? Math.max(1, app.timeMap.duration)
+    ? app.timeMap.duration || 1
     : templateDuration(
         app.template.manifest,
         app.viewParams(),
@@ -397,21 +413,22 @@ export default function EditorTimeline({
       zoomScroll.current = null;
     }
   }, [zoom]);
-  const rows = app.timelineActive
-    ? editingRows(displayTimeline, app.assets, displayMap, editing.selected)
-    : templateTracks(app, duration, selected);
-  const bundles = app.timelineActive ? compounds(displayTimeline) : [];
-  const collapsed = new Set(
-    bundles.filter((bundle) => bundle.id !== editing.openedCompound).flatMap((bundle) => bundle.ids)
-  );
-  if (collapsed.size) for (const row of rows) row.items = row.items.filter((item) => !collapsed.has(item.id));
+  // 播放头逐帧更新不重建素材行或复合片段。选中状态在绘制时读取，不改缓存行。
+  const { trackRows, bundles, collapsed } = useMemo(() => {
+    const bundles = app.timelineActive ? compounds(displayTimeline) : [];
+    const collapsed = new Set(
+      bundles.filter((bundle) => bundle.id !== editing.openedCompound).flatMap((bundle) => bundle.ids)
+    );
+    const trackRows = app.timelineActive ? editingRows(displayTimeline, app.assets, displayMap, '') : [];
+    if (collapsed.size) {
+      for (const row of trackRows) row.items = row.items.filter((item) => !collapsed.has(item.id));
+    }
+    return { trackRows, bundles, collapsed };
+  }, [app.timelineActive, displayTimeline, app.assets, displayMap, editing.openedCompound]);
+  const rows = app.timelineActive ? [...trackRows] : templateTracks(app, duration, selected);
   const visibleTracks = rows.filter((row) => row.track && !row.linked).map((row) => row.id);
   if (app.timelineActive && app.editing.captions.length) rows.unshift(captionRow(app, selectedCaption));
-  for (const row of rows)
-    for (const item of row.items) {
-      if (item.caption) item.selected = item.caption === selectedCaption;
-      else if (app.timelineActive) item.selected = visibleSelection.includes(item.id);
-    }
+  const selectedClips = new Set(visibleSelection);
   useLayoutEffect(() => {
     const element = scroll.current;
     if (!visible || !element) return;
@@ -544,7 +561,7 @@ export default function EditorTimeline({
     const lane = el.closest('.editor-track-lane') ?? (row ? null : el);
     const originX =
       lane?.getBoundingClientRect().left ?? area.left + labelWidth - (scroll.current?.scrollLeft ?? 0);
-    const location = contextPosition(point.x, originX, pxSec, (time) => extendedSource(app.timeMap, time));
+    const outputFrame = Math.max(0, Math.round((point.x - originX) / px));
     let part: ClipPart | undefined;
     if (item && !item.caption && app.timelineActive) {
       const linked = !!row?.linked;
@@ -573,7 +590,8 @@ export default function EditorTimeline({
       item,
       part,
       point,
-      ...location,
+      outputFrame,
+      frame: Math.round(extendedSource(app.timeMap, outputFrame / fps) * fps),
       playhead: editing.frame,
       playheadOutput: frame,
       revision: app.editorRevision,
@@ -750,6 +768,20 @@ export default function EditorTimeline({
                   {frameTime(Math.round(i * step * fps), fps)}
                 </span>
               ))}
+              {cachedRanges.length > 0 && (
+                <div
+                  className="timeline-cache-track"
+                  title="实线表示当前预览可复用的已缓存区间"
+                  aria-label={'已缓存 ' + cachedRanges.length + ' 个预览区间'}
+                >
+                  {cachedRanges.map(({ start, end }) => (
+                    <div
+                      key={start + ':' + end}
+                      style={{ left: (start / fps) * pxSec, width: ((end - start) / fps) * pxSec }}
+                    />
+                  ))}
+                </div>
+              )}
               {app.timelineActive && (rangeStart !== undefined || rangeEnd !== undefined) && (
                 <div
                   className="timeline-in-out"
@@ -774,12 +806,33 @@ export default function EditorTimeline({
           )}
           {app.timelineActive && (
             <AdjustmentLayers
-              key={app.timelineBook.activeId}
+              key={'adjustments-' + app.timelineBook.activeId}
               app={app}
               editing={editing}
               locked={locked}
               pxSec={pxSec}
               request={layerRequest}
+            />
+          )}
+          {app.timelineActive && onGraphic && (
+            <GraphicLayers
+              key={'graphics-' + app.timelineBook.activeId}
+              app={app}
+              pxSec={pxSec}
+              selected={selectedGraphic}
+              select={onGraphic}
+              locked={locked}
+            />
+          )}
+          {app.timelineActive && onLanguageCaption && (
+            <LanguageTracks
+              app={app}
+              pxSec={pxSec}
+              left={left}
+              visibleWidth={available}
+              locked={locked}
+              selected={languageSelection}
+              onSelect={onLanguageCaption}
             />
           )}
           {bundles.map((entry) => (
@@ -795,7 +848,7 @@ export default function EditorTimeline({
               onMove={(event, id) => multiDown(event, id, 'move')}
             />
           ))}
-          {app.timelineActive && !rows.length && (
+          {app.timelineActive && !rows.length && !app.timeline?.graphics?.length && (
             <div className="timeline-empty" style={{ width: available + labelWidth }}>
               <Icon name="layers" size={21} />
               将素材添加到轨道后，在这里剪辑
@@ -881,10 +934,28 @@ export default function EditorTimeline({
                       ))}
                   {row.items.length ? (
                     row.items.map((item) => {
-                      const clip = row.track && displayTimeline.clips.find((clip) => clip.id === item.id);
+                      const clip = item.clip;
+                      const highlighted = item.caption
+                        ? item.caption === selectedCaption
+                        : app.timelineActive
+                          ? selectedClips.has(item.id)
+                          : item.selected || item.id === targetId;
+                      // 保留正在拖动或打开菜单的片段，避免滚动时丢失指针捕获与焦点。
+                      const pinned =
+                        item.id === editing.selected ||
+                        item.id === draft?.id ||
+                        item.id === clipMenu?.item?.id ||
+                        (item.caption && item.caption === selectedCaption);
+                      if (
+                        app.timelineActive &&
+                        !pinned &&
+                        (item.end * pxSec < left - 80 || item.start * pxSec > left + available + 80)
+                      )
+                        return null;
                       const target = row.readonly ? targets.find((t) => t.id === item.id) : undefined,
                         point = target?.mode === 'point',
                         short = (item.end - item.start) * pxSec < 20;
+                      const compact = clip && short && !pinned;
                       const label = row.linked
                         ? item.name + ' · 联动原声'
                         : item.name || target?.title || row.name;
@@ -919,8 +990,8 @@ export default function EditorTimeline({
                           tabIndex={0}
                           aria-label={label}
                           key={item.id}
-                          aria-pressed={item.selected || item.id === targetId}
-                          className={`editor-track-clip ${item.selected || item.id === targetId ? 'selected' : ''} ${point ? 'time-point' : ''} ${row.readonly ? 'template-clip' : ''}`}
+                          aria-pressed={highlighted}
+                          className={`editor-track-clip ${highlighted ? 'selected' : ''} ${point ? 'time-point' : ''} ${row.readonly ? 'template-clip' : ''}`}
                           data-motion-clip={item.caption ?? item.id}
                           data-motion-lane={item.caption ? 'caption' : row.kind}
                           data-short={(row.readonly && short) || undefined}
@@ -994,6 +1065,7 @@ export default function EditorTimeline({
                           }}
                         >
                           {!row.readonly &&
+                            !compact &&
                             (thumbnails || row.kind !== 'video') &&
                             visuals?.(
                               item,
@@ -1002,7 +1074,7 @@ export default function EditorTimeline({
                               Math.min(item.end, (left + available) / pxSec),
                               pxSec
                             )}
-                          {curvesVisible && ['video', 'audio'].includes(row.kind) && (
+                          {curvesVisible && !compact && ['video', 'audio'].includes(row.kind) && (
                             <ClipCurve
                               map={app.timeMap}
                               start={item.start}
@@ -1022,7 +1094,7 @@ export default function EditorTimeline({
                                 )}
                               </span>
                             )}
-                          {clip && (
+                          {clip && !compact && (
                             <ClipControls
                               editing={editing}
                               clip={clip}
@@ -1040,6 +1112,7 @@ export default function EditorTimeline({
                           )}
                           {app.timelineActive && !item.caption ? (
                             !locked &&
+                            !compact &&
                             !row.track?.locked && (
                               <>
                                 <span

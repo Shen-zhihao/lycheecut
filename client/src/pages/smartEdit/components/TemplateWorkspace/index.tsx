@@ -1,5 +1,6 @@
 // 在独立工作区内选择、编辑和导出本地模板，保留多轨工程。
 import { useEffect, useMemo, useRef, useState } from 'react';
+import EditorSettings from '@/pages/smartEdit/components/EditorSettings';
 import EditorProjectBar, { type ProjectActions } from '@/components/EditorProjectBar';
 import { BusyButton, Spinner } from '@/components/Loading';
 import PlaybackBar from '@/components/PlaybackBar';
@@ -30,6 +31,7 @@ function Workspace({ app }: { app: EditorController }) {
   const owner = useMediaOwner();
   const ownerDocument = useWorkspaceDocument();
   const projectActions = useRef<ProjectActions>(null);
+  const [settings, setSettings] = useState(false);
   const [projectDialog, setProjectDialog] = useState(false);
   const [browsing, setBrowsing] = useState(!app.templateChosen);
   const [leaving, setLeaving] = useState(false);
@@ -121,6 +123,14 @@ function Workspace({ app }: { app: EditorController }) {
           返回多轨 <kbd aria-hidden="true">Esc</kbd>
         </Button>
         {leaving && <span role="status">当前操作完成后返回多轨…</span>}
+        <Button
+          size="sm"
+          variant="ghost"
+          label="组件管理"
+          icon={<Icon name="gear" size={15} />}
+          onClick={() => setSettings(true)}
+        />
+        {settings && <EditorSettings initial="components" onClose={() => setSettings(false)} />}
         <EditorProjectBar
           app={app}
           disabled={locked}

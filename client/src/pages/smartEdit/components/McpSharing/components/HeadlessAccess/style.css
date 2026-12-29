@@ -49,3 +49,39 @@
   max-width: 100%;
   white-space: normal;
 }
+
+.local-workspace {
+  border-block: 1px solid var(--line);
+  padding-block: var(--space-2);
+}
+.local-workspace > summary {
+  color: var(--ink);
+  font-weight: 600;
+}
+.local-workspace[open] > * + * {
+  margin-top: var(--space-2);
+}
+.local-grants {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(128px, 1fr));
+  gap: var(--space-2);
+}
+.headless-agent-config {
+  display: grid;
+  min-width: 0;
+  gap: var(--space-2);
+}
+.local-agent-option,
+.local-grants label {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+.local-grants label:has(:disabled) {
+  color: var(--muted);
+}
+.local-workspace .mcp-config-preview {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  padding: var(--space-2);
+}

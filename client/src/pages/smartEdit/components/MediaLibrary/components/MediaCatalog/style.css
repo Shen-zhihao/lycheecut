@@ -1,0 +1,157 @@
+/* 素材组织区随素材栏宽度收缩，较长的名称和标签保留完整提示。 */
+.media-catalog,
+.media-catalog-editor,
+.media-catalog-selection,
+.media-catalog-tag-picker,
+.media-catalog-tag-results,
+.media-catalog-confirm {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.media-catalog {
+  container-type: inline-size;
+}
+
+.media-catalog-bar {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr) auto;
+  gap: var(--space-1);
+  align-items: center;
+}
+
+.media-catalog-collections {
+  grid-template-columns: minmax(0, 1fr) auto auto;
+}
+
+.media-catalog select,
+.media-catalog-editor select {
+  width: 100%;
+  min-width: 0;
+  height: var(--control-small);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--font-caption);
+  text-overflow: ellipsis;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--paper);
+}
+
+.media-catalog :is(button, select):focus-visible,
+.media-catalog-editor select:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
+}
+
+.media-catalog button,
+.media-catalog-tag-picker button {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.media-catalog button[aria-pressed='true'],
+.media-catalog button[data-active='true'],
+.media-catalog-tag-picker button[aria-pressed='true'] {
+  color: var(--primary-strong);
+  background: var(--accent-soft);
+}
+
+.media-catalog button > span,
+.media-catalog-tag-picker button > span,
+.media-catalog-selection-heading strong {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.media-catalog-selection,
+.media-catalog-rule,
+.media-catalog-confirm {
+  padding: var(--space-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--raise);
+}
+
+.media-catalog p,
+.media-catalog-editor p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.media-catalog small,
+.media-catalog-tag-picker small,
+.media-catalog-editor small {
+  color: var(--muted);
+  font-size: var(--font-caption);
+}
+
+.media-catalog-tag-results {
+  max-height: calc(var(--control-small) * 5);
+  overflow: auto;
+  padding: var(--space-1);
+}
+
+.media-catalog-tag-chips,
+.media-catalog-editor-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.media-catalog-tag-chips .ui-button > svg {
+  width: var(--space-3);
+  height: var(--space-3);
+}
+
+.media-catalog .ui-input,
+.media-catalog-tag-picker .ui-input {
+  height: var(--control-small);
+  padding: 0 var(--space-2);
+  font-size: var(--font-small);
+}
+
+.media-catalog-tag-form,
+.media-catalog-selection-heading {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.media-catalog-selection-heading > div {
+  min-width: 0;
+}
+
+.media-catalog-selection-heading small {
+  color: var(--warn);
+}
+
+.media-catalog-field,
+.media-catalog-rule {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-1);
+  min-width: 0;
+  font-size: var(--font-small);
+}
+
+.media-catalog-editor-actions {
+  gap: var(--space-2);
+}
+
+@container (max-width: 220px) {
+  .media-catalog-collections {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .media-catalog-collections > select {
+    grid-column: 1 / -1;
+  }
+}

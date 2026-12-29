@@ -138,13 +138,18 @@ impl Bridge {
                 } else {
                     (branding::server_name(), branding::instructions(self.fixed))
                 };
+                let server = if crate::agent_connections::current_route().is_some() {
+                    branding::server_name()
+                } else {
+                    server
+                };
                 return Action::Initialize {
                     host: host.to_owned(),
                     response: json!({
                         "jsonrpc": "2.0",
                         "id": id,
                         "result": {
-                            "protocolVersion": VERSION,
+                            "protocolVersion": desktop_grant::negotiated_version(&params["protocolVersion"]),
                             "capabilities": {"tools": {}},
                             "serverInfo": branding::server_info(server),
                             "instructions": instructions
@@ -229,7 +234,8 @@ impl Bridge {
         json!({"jsonrpc":"2.0","id":id,"error":{"code":-32603,"message":"Tool definition exceeds message limit"}})
     }
 
-    pub(super) fn completion(id: Value, result: Value) -> Value {
+    pub(super) fn completion(id: Value, mut result: Value) -> Value {
+        crate::agent_connections::scope_result(&mut result);
         let response = json!({"jsonrpc":"2.0","id":id.clone(),"result":result});
         if response.to_string().len() + 1 > MAX_BYTES {
             json!({"jsonrpc":"2.0","id":id,"result":tool_result(Err("result_too_large"))})
@@ -258,6 +264,22 @@ pub(super) fn lost_reply_result(name: &str) -> Value {
 mod tests {
     use super::*;
     use base64::{engine::general_purpose::STANDARD, Engine};
+    #[test]
+    fn common_stdio_clients_negotiate_a_supported_version() {
+        for (requested, negotiated) in [
+            ("2025-06-18", "2025-06-18"),
+            (VERSION, VERSION),
+            ("future", VERSION),
+        ] {
+            let mut bridge = Bridge::default();
+            let request = json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":requested,"clientInfo":{"name":"Independent Agent","version":"1"},"capabilities":{}}});
+            let reply = bridge
+                .handle(&serde_json::to_vec(&request).unwrap(), |_, _| None)
+                .unwrap();
+            assert_eq!(reply["result"]["protocolVersion"], negotiated);
+        }
+    }
+
     #[test]
     fn initialize_includes_the_app_icon_within_the_frame_limit() {
         for (fixed, headless) in [(false, false), (true, false), (false, true)] {
@@ -310,7 +332,7 @@ mod tests {
             let mut params = json!({});
             loop {
                 let page =
-                    send(json!({"jsonrpc":"2.0","id":2,"method":"tools/list","params":params}))
+                    send(json!({"jsonrpc":"2.0","id":"\u{0001}".repeat(MAX_ID_BYTES),"method":"tools/list","params":params}))
                         .unwrap();
                 assert!(page.to_string().len() + 1 <= MAX_BYTES);
                 entries.extend_from_slice(page["result"]["tools"].as_array().unwrap());
@@ -321,6 +343,15 @@ mod tests {
                 params = json!({"cursor":cursor});
             }
             assert_eq!(entries, if headless { headless::tools() } else { tools() });
+            let icons = &init["result"]["serverInfo"]["icons"];
+            assert!(icons.as_array().is_some_and(|list| !list.is_empty()));
+            for tool in &entries {
+                assert!(
+                    tool.get("icons") == Some(icons),
+                    "工具缺少应用图标：{}",
+                    tool["name"]
+                );
+            }
             assert!(entries
                 .iter()
                 .any(|tool| tool["name"] == "request_project_action"));

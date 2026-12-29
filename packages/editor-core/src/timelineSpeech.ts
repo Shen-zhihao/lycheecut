@@ -1,6 +1,6 @@
 // 主轨按素材识别、按使用区间投影。只从本机已核对的素材摘要恢复源识别结果。
 import type { EditorAsset } from './types.ts';
-import type { Timeline, TimelineClip } from './timeline.ts';
+import { timelineLimits, type Timeline, type TimelineClip, type TimelineFps } from './timeline.ts';
 import {
   alignTranscript,
   clipFitsSource,
@@ -21,6 +21,7 @@ export interface SourceSpeech {
   words: SpeechWord[];
   captions: Caption[];
   silence: Interval[];
+  quietEdges?: Interval[];
 }
 export type TimelineSpeech = ReturnType<typeof projectSpeech>;
 
@@ -36,7 +37,7 @@ function interval(value: unknown, allowPoint = false) {
     !Number.isFinite(value.start) ||
     !Number.isFinite(value.end) ||
     value.start < 0 ||
-    value.end > 3600 ||
+    value.end > timelineLimits.assetSeconds ||
     value.end < value.start ||
     (!allowPoint && value.start === value.end)
   ) {
@@ -66,25 +67,28 @@ export function readSpeech(value: unknown): SourceSpeech {
     return { ...range, text: word.text, level: range.end === range.start ? 'segment' : word.level };
   });
   const silence = value.silence.map((item: unknown) => interval(item));
+  if (value.quietEdges !== undefined && !Array.isArray(value.quietEdges)) throw Error('低能量区间数据无效。');
+  const quietEdges = value.quietEdges?.map((item: unknown) => interval(item));
+  if (quietEdges?.some((span, index) => index > 0 && span.start < quietEdges[index - 1].end))
+    throw Error('低能量区间时序异常。');
   if (
     words.some((word, index) => index > 0 && word.start < words[index - 1].start) ||
     silence.some((span, index) => index > 0 && span.start < silence[index - 1].end)
   ) {
     throw Error('原声分析时序异常，请重新核对素材。');
   }
-  const captions = normalizeCaptions(value.captions);
+  const captions = normalizeCaptions(value.captions, timelineLimits.assetSeconds);
   if (value.noSpeech === true) {
     if (words.length || captions.length) throw Error('本地转写结果不一致。');
     // 无人声的片段保留在时间线上，不参与前后两段之间的静音判断。
     return { words, captions, silence: [], noSpeech: true };
   }
   if (!captions.length || !words.length) throw Error('素材中没有识别到可用语音。');
-  if (value.reviewRanges === undefined) return { words, silence, captions };
+  const evidence = { words, silence, captions, ...(quietEdges && { quietEdges }) };
+  if (value.reviewRanges === undefined) return evidence;
   if (!Array.isArray(value.reviewRanges)) throw Error('原声待核对区间无效。');
   return {
-    words,
-    silence,
-    captions,
+    ...evidence,
     reviewRanges: value.reviewRanges.map((item: unknown) => interval(item)),
   };
 }
@@ -134,7 +138,7 @@ export function templateWordUpdate(paramsText: string, speech: SourceSpeech) {
   };
 }
 
-function speechFile(clip: TimelineClip, assets: Record<string, EditorAsset>) {
+function speechFile(clip: TimelineClip, assets: Record<string, EditorAsset>, fps: TimelineFps) {
   // 正播识别结果不能证明倒放后的台词。
   if (clip.effects?.reverse && !clip.effects.disabled) return;
   const file = assets[clip.asset];
@@ -143,7 +147,7 @@ function speechFile(clip: TimelineClip, assets: Record<string, EditorAsset>) {
     !file.missing &&
     file.path &&
     file.has_audio !== false &&
-    clipFitsSource(clip, file)
+    clipFitsSource(clip, file, fps)
   )
     return file;
 }
@@ -151,7 +155,7 @@ function speechFile(clip: TimelineClip, assets: Record<string, EditorAsset>) {
 export function speechSources(timeline: Timeline, assets: Record<string, EditorAsset>) {
   const sources = new Map<string, EditorAsset>();
   for (const clip of mainAudioClips(timeline)) {
-    const file = speechFile(clip, assets);
+    const file = speechFile(clip, assets, timeline.fps);
     if (file) sources.set(mediaKey(file), file);
   }
   return sources;
@@ -162,9 +166,11 @@ export function projectSpeech(
   assets: Record<string, EditorAsset>,
   sources: ReadonlyMap<string, SourceSpeech>
 ) {
+  const { fps } = timeline;
   const clips = mainAudioClips(timeline);
   const words: (SpeechWord & { asset: string; sourceStart: number; sourceEnd: number })[] = [];
   const silence: Interval[] = [];
+  let quietEdges: Interval[] | undefined;
   const captions: Caption[] = [];
   const unverified: {
     clipId: string;
@@ -173,7 +179,7 @@ export function projectSpeech(
     reason: 'unavailable' | 'no_speech' | 'alignment_unchecked';
   }[] = [];
   for (const [index, clip] of clips.entries()) {
-    const file = speechFile(clip, assets);
+    const file = speechFile(clip, assets, timeline.fps);
     const source = file && sources.get(mediaKey(file));
     if (!source) {
       unverified.push({
@@ -201,15 +207,15 @@ export function projectSpeech(
       continue;
     }
     const projection = clipTimeProjection(clip);
-    const toSource = (frame: number) => projection.sourceFrameAt(frame) / 30;
+    const toSource = (frame: number) => projection.sourceFrameAt(frame) / fps;
     const start = toSource(window.start),
       end = toSource(window.end);
     const toTimeline = (time: number) => {
-      if (time === start) return window.start / 30;
-      if (time === end) return window.end / 30;
-      return projection.timelineFrameAt(time * 30) / 30;
+      if (time === start) return window.start / fps;
+      if (time === end) return window.end / fps;
+      return projection.timelineFrameAt(time * fps) / fps;
     };
-    const projected = alignTranscript(source.captions, [clip], source.words, window);
+    const projected = alignTranscript(source.captions, [clip], source.words, window, fps);
     if (!projected.length)
       unverified.push({
         clipId: clip.id,
@@ -224,8 +230,8 @@ export function projectSpeech(
         if (to > from)
           unverified.push({
             clipId: clip.id,
-            start: Math.floor(toTimeline(from) * 30 + 1e-9),
-            end: Math.ceil(toTimeline(to) * 30 - 1e-9),
+            start: Math.floor(toTimeline(from) * fps + 1e-9),
+            end: Math.ceil(toTimeline(to) * fps - 1e-9),
             reason: 'alignment_unchecked',
           });
       }
@@ -247,25 +253,39 @@ export function projectSpeech(
     }
     const quietStart = toSource(clip.start + fadeIn);
     const quietEnd = toSource(clip.start + clip.duration - fadeOut);
-    for (const span of source.silence) {
-      const begin = toTimeline(Math.max(quietStart, span.start));
-      const finish = toTimeline(Math.min(quietEnd, span.end));
-      if (finish <= begin) continue;
-      const last = silence.at(-1);
-      if (last && begin <= last.end + 0.000001) last.end = Math.max(last.end, finish);
-      else silence.push({ start: begin, end: finish });
+    function projectIntervals(spans: Interval[], target: Interval[], merge: boolean) {
+      for (const span of spans) {
+        if (span.end <= quietStart) continue;
+        if (span.start >= quietEnd) break;
+        const begin = toTimeline(Math.max(quietStart, span.start));
+        const finish = toTimeline(Math.min(quietEnd, span.end));
+        if (finish <= begin) continue;
+        const last = target.at(-1);
+        if (merge && last && begin <= last.end + 0.000001) last.end = Math.max(last.end, finish);
+        else target.push({ start: begin, end: finish });
+      }
     }
+    projectIntervals(source.silence, silence, true);
+    // 不连续的原声不能在剪点拼出一段假的安全落刀区。旧实录仅有普通静音检测，不能替代逐词证据。
+    if (source.quietEdges) projectIntervals(source.quietEdges, (quietEdges ??= []), false);
   }
   return {
-    captions: normalizeCaptions(captions),
+    ...(fps !== 30 && { fps }),
+    captions: normalizeCaptions(captions, timelineLimits.projectSeconds),
     words,
     silence,
+    ...(quietEdges && { quietEdges }),
     skipped: unverified.filter((span) => span.reason !== 'alignment_unchecked').length,
     unverified,
   };
 }
 
-export function pauseCandidates(captions: Caption[], map: TimeMap, speech?: TimelineSpeech) {
+export function pauseCandidates(
+  captions: Caption[],
+  map: TimeMap,
+  speech?: TimelineSpeech,
+  fps: TimelineFps = speech?.fps ?? 30
+) {
   const candidates: { index: number; duration: number; measured: boolean }[] = [];
   let cursor = 0,
     quiet = 0;
@@ -275,7 +295,7 @@ export function pauseCandidates(captions: Caption[], map: TimeMap, speech?: Time
     const duration = map.toOutput(end) - map.toOutput(start);
     if (duration <= 0.4 + 1e-8) continue;
     let measured = false;
-    if (speech && !speech.unverified.some((span) => span.start < end * 30 && span.end > start * 30)) {
+    if (speech && !speech.unverified.some((span) => span.start < end * fps && span.end > start * fps)) {
       while (cursor < speech.words.length && speech.words[cursor].end <= start + 0.000001) cursor++;
       const left = speech.words[cursor - 1],
         right = speech.words[cursor];

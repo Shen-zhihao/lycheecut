@@ -15,6 +15,7 @@ type Props = {
 };
 export default function EditCursors({ controller, workspace, timeMap }: Props) {
   const canvas = useRef<HTMLCanvasElement>(null);
+  const agentLogo = useRef<HTMLImageElement>(null);
   const layer = useRef<HTMLDivElement>(null);
   const progress = useRef<HTMLSpanElement>(null);
   const parked = useRef<{ agent: string; point: Point; until: number } | undefined>(undefined);
@@ -95,7 +96,7 @@ export default function EditCursors({ controller, workspace, timeMap }: Props) {
       }
       elapsed = Math.min(schedule.duration, elapsed + Math.max(0, now - previousTime) * latest.current.speed);
       previousTime = now;
-      const count = paintFrame(context, stage, schedule.slots, elapsed, agent, from);
+      const count = paintFrame(context, stage, schedule.slots, elapsed, agent, from, agentLogo.current);
       if (overlay.dataset.cursors !== String(count)) overlay.dataset.cursors = String(count);
       if (progress.current) progress.current.style.transform = `scaleX(${elapsed / schedule.duration})`;
       if (elapsed < schedule.duration) {
@@ -114,7 +115,7 @@ export default function EditCursors({ controller, workspace, timeMap }: Props) {
       point.x = Math.max(2, Math.min(point.x, stage.width - 22));
       point.y = Math.max(2, Math.min(point.y, stage.height - 28));
       parked.current = { agent, point, until: now + 12000 };
-      paintParked(context, stage, point, agent);
+      paintParked(context, stage, point, agent, agentLogo.current);
       overlay.dataset.parked = 'true';
       timer = view.setTimeout(end, 12000);
     };
@@ -165,7 +166,11 @@ export default function EditCursors({ controller, workspace, timeMap }: Props) {
       </div>
       <canvas ref={canvas} aria-hidden="true" />
       <div className="cursor-status">
-        <Icon name="spark" size={15} />
+        {run.agent ? (
+          <img ref={agentLogo} src="/lycheecut.png" width={16} height={16} alt="" />
+        ) : (
+          <Icon name="spark" size={15} />
+        )}
         <span role="status" aria-live="polite">
           {description} · {run.steps.length} 项
           <span className="ui-sr-only">

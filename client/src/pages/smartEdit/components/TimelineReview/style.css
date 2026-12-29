@@ -21,24 +21,91 @@
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
 }
+.timeline-review-report {
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.timeline-review-counts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  padding-block: var(--space-2);
+  background: var(--soft);
+  border-radius: var(--radius-control);
+  text-align: center;
+  font-size: var(--font-small);
+  color: var(--muted);
+}
+.timeline-review-counts span + span {
+  border-inline-start: 1px solid var(--line2);
+}
+.timeline-review-counts b {
+  display: block;
+  color: var(--ink);
+  font-size: var(--font-title);
+  font-variant-numeric: tabular-nums;
+}
+.timeline-review-counts span:first-child b,
+.timeline-review [data-priority='urgent'] .timeline-review-title small {
+  color: var(--err);
+}
+.timeline-review-quality {
+  display: grid;
+  gap: var(--space-1);
+  border-inline-start: var(--space-1) solid var(--line2);
+  padding-inline-start: var(--space-2);
+}
+.timeline-review-ranges summary {
+  cursor: pointer;
+  color: var(--primary-strong);
+  font-size: var(--font-small);
+}
+.timeline-review-ranges > div {
+  display: grid;
+  max-height: 16vh;
+  overflow: auto;
+}
+.timeline-review .ui-button[aria-pressed='true'] {
+  color: var(--primary-strong);
+  background: var(--accent-soft);
+  border-color: var(--primary);
+}
 .timeline-review-issues {
   overflow: auto;
   max-height: 30vh;
   overscroll-behavior: contain;
 }
-.timeline-review-issues .ui-button {
+.timeline-review-issues .timeline-review-item {
   display: grid;
+  gap: var(--space-1);
   grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  align-content: start;
   justify-items: start;
   text-align: left;
+  font-size: var(--font-small);
+  line-height: 1.55;
+  color: var(--hint);
   white-space: normal;
   overflow-wrap: anywhere;
   height: auto;
-  padding: var(--padding-compact);
+  padding: var(--space-2) var(--space-3);
   background: var(--soft);
   border: 1px solid var(--line);
   border-radius: var(--radius-panel);
 }
-.timeline-review-issues .ui-button:hover {
+.timeline-review-issues .timeline-review-item:is(:hover, :focus-visible) {
   border-color: var(--primary);
+}
+.timeline-review-title {
+  width: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-1);
+  color: var(--ink);
+  font-size: var(--font-body);
+}
+.timeline-review-first {
+  color: var(--primary-strong);
 }

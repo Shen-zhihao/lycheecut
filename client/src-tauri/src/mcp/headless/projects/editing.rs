@@ -4,10 +4,21 @@ use crate::mcp::headless::media::{self, Evidence, Preview, Product, Runtime, Wor
 use std::time::{Duration, Instant};
 
 const VERIFY: &str = "verification_failed";
+fn quality_score(issues: &[Value]) -> u64 {
+    let mut groups = std::collections::HashMap::new();
+    for issue in issues {
+        let count = groups
+            .entry(issue["kind"].as_str().unwrap_or_default())
+            .or_insert(0u64);
+        *count = (*count + if issue["severity"] == "warning" { 8 } else { 3 }).min(25);
+    }
+    100u64.saturating_sub(groups.values().sum())
+}
 const CANDIDATE_TTL: Duration = Duration::from_secs(2 * 60 * 60);
 mod montage;
 mod parity;
 mod queries;
+mod semantic;
 
 struct Candidate {
     montage: Option<montage::Mapping>,
@@ -23,12 +34,14 @@ struct Candidate {
     reviewed: bool,
 }
 struct Output {
+    reused: bool,
     id: Uuid,
     path: PathBuf,
     evidence: Evidence,
 }
 #[derive(Default)]
 pub(super) struct Editing {
+    approved: Option<(Instant, Preview)>,
     report: Option<montage::Report>,
     speech: Option<(Uuid, Value)>,
     gaps: Option<(u64, Vec<(Uuid, Value)>)>,
@@ -65,6 +78,17 @@ fn pagination(args: &Value, maximum: usize) -> Result<(usize, usize), &'static s
 }
 
 fn keep(args: &Value) -> Result<u64, &'static str> {
+    if let Some(preset) = args.get("preset") {
+        if args.get("keepMs").is_some() {
+            return Err(INVALID);
+        }
+        return match preset.as_str() {
+            Some("light") => Ok(400),
+            Some("standard") => Ok(200),
+            Some("aggressive") => Ok(100),
+            _ => Err(INVALID),
+        };
+    }
     match args.get("keepMs") {
         Some(value) => value
             .as_u64()
@@ -75,6 +99,15 @@ fn keep(args: &Value) -> Result<u64, &'static str> {
 }
 
 impl Editing {
+    pub(super) fn for_save(&mut self) -> Self {
+        Self {
+            approved: self
+                .approved
+                .take()
+                .filter(|(expiry, _)| Instant::now() < *expiry),
+            ..Self::default()
+        }
+    }
     fn current(&mut self, args: &Value) -> Result<&mut Candidate, &'static str> {
         let id = uuid(&args["candidateId"])?;
         if self
@@ -167,6 +200,7 @@ impl Active {
         product: Product,
         config: &storage::StorageConfig,
         grant: &Grant,
+        check: &impl Fn() -> Result<(), &'static str>,
     ) -> Reply {
         self.document.require_current(config, &grant.owner)?;
         match action {
@@ -226,11 +260,28 @@ impl Active {
                     return Err("script_not_granted");
                 }
                 let path = PathBuf::from(args["outputPath"].as_str().ok_or(INVALID)?);
-                let evidence = media::publish(&product, &path, grant, config)?;
+                let requested = args
+                    .get("subtitles")
+                    .and_then(Value::as_bool)
+                    .unwrap_or_else(|| self.document.burned_captions());
+                if product.data["subtitles"] != requested {
+                    return Err(VERIFY);
+                }
+                let evidence = media::publish(&product, &path, grant, config, || {
+                    self.document.require_current(config, &grant.owner)?;
+                    check()
+                })?;
                 let id = Uuid::new_v4();
                 let mut info = evidence.public();
                 info["outputId"] = json!(id);
-                self.editing.output = Some(Output { id, path, evidence });
+                let reused = product.data["reusedPreview"] == true;
+                info["reusedPreview"] = json!(reused);
+                self.editing.output = Some(Output {
+                    id,
+                    path,
+                    evidence,
+                    reused,
+                });
                 Ok(info)
             }
             "verify_export" => {
@@ -242,7 +293,50 @@ impl Active {
                     return Err(VERIFY);
                 }
                 let mut info = output.evidence.public();
+                info["reusedPreview"] = json!(output.reused);
                 info["outputId"] = json!(output.id);
+                if let Some(report) = crate::export_quality::validated(
+                    &product.data["quality"],
+                    output.evidence.frames,
+                ) {
+                    if let Ok(mut report) = serde_json::to_value(report) {
+                        if report["fps"] == 30 && report["offset"] == 0 {
+                            let mut removed = false;
+                            if !grant.script {
+                                if let Some(checks) = report["checks"].as_array_mut() {
+                                    let before = checks.len();
+                                    checks.retain(|v| v != "captions" && v != "cuts");
+                                    removed |= before != checks.len();
+                                }
+                                if let Some(issues) = report["issues"].as_array_mut() {
+                                    let before = issues.len();
+                                    issues.retain(|v| {
+                                        v["kind"].as_str().is_some_and(|s| {
+                                            !s.starts_with("caption_") && s != "cut_speech"
+                                        })
+                                    });
+                                    removed |= before != issues.len();
+                                }
+                            }
+                            if let Some(issues) = report["issues"].as_array_mut() {
+                                let truncated = issues.len() > 8;
+                                let score = if removed {
+                                    Some(quality_score(issues))
+                                } else {
+                                    None
+                                };
+                                issues.truncate(8);
+                                if truncated {
+                                    report["truncated"] = json!(true);
+                                }
+                                if let Some(score) = score {
+                                    report["score"] = json!(score);
+                                }
+                            }
+                            info["quality"] = report;
+                        }
+                    }
+                }
                 Ok(info)
             }
             _ => {
@@ -253,13 +347,17 @@ impl Active {
                     "changes":product.data["changes"].as_u64().ok_or(VERIFY)?,
                     "preserved":product.data["preserved"].as_u64().unwrap_or(0),
                     "cuts":product.data["cuts"].as_array().cloned().unwrap_or_default()});
+                let mut review = summary.clone();
+                if action == "auto_edit" && args["semantic"] == true && grant.script {
+                    review["semanticReview"] = semantic::validated_review(&product.data, &summary)?;
+                }
                 self.editing.candidate = Some(Candidate {
                     montage: None,
                     read_until: 0,
                     read_all: false,
                     id,
                     expires: Instant::now() + CANDIDATE_TTL,
-                    summary: summary.clone(),
+                    summary: review,
                     affected_tracks: if matches!(
                         action,
                         "preview_caption_style" | "preview_transcript_edits"
@@ -382,7 +480,7 @@ impl Projects {
         if active.sources.is_none() && has_clips {
             actions.push("review_video");
             actions.push("preview_splits");
-            if runtime.transcription() {
+            if runtime.transcription() || runtime.has_model("medium") {
                 actions.push("transcribe_media");
             }
             if grant.script {
@@ -440,6 +538,24 @@ impl Projects {
         grant: &Grant,
         check: &impl Fn() -> Result<(), &'static str>,
     ) -> Result<(), &'static str> {
+        if let Some(active) = self.active.as_mut() {
+            let now = Instant::now();
+            let editing = &mut active.editing;
+            if editing
+                .candidate
+                .as_ref()
+                .is_some_and(|candidate| now >= candidate.expires)
+            {
+                editing.candidate = None;
+            }
+            if editing
+                .approved
+                .as_ref()
+                .is_some_and(|(deadline, _)| now >= *deadline)
+            {
+                editing.approved = None;
+            }
+        }
         if !self.worker.as_ref().is_some_and(Worker::ready) {
             return Ok(());
         }
@@ -452,6 +568,7 @@ impl Projects {
                 product,
                 config,
                 grant,
+                check,
             )
         });
         let mut payload = match result {
@@ -615,7 +732,11 @@ impl Projects {
                 return Ok(reply);
             }
             "detect_pauses" => {
-                valid_fields(args, &["snapshotId"], &["keepMs", "limit", "offset"])?;
+                valid_fields(
+                    args,
+                    &["snapshotId"],
+                    &["keepMs", "preset", "limit", "offset"],
+                )?;
                 let (offset, limit) = pagination(args, 50)?;
                 let keep_ms = keep(args)?;
                 if !editing
@@ -657,6 +778,8 @@ impl Projects {
         let mut options = json!({});
         let mut document = &active.document;
         let mut supplied = None;
+        let mut subtitles = None;
+        let mut reuse = None;
         match name {
             "preview_montage" => {
                 if grant.source.is_none() {
@@ -700,20 +823,99 @@ impl Projects {
                 options = input.1;
             }
             "transcribe_media" => {
-                fields(args, &common)?;
-                if !Runtime::resolve(config)?.transcription() {
+                valid_fields(args, &common, &["model", "language", "terms", "dialect"])?;
+                let model = args
+                    .get("model")
+                    .map_or(Some("small"), Value::as_str)
+                    .filter(|m| matches!(*m, "small" | "medium"))
+                    .ok_or(INVALID)?;
+                let language = args
+                    .get("language")
+                    .map_or(Some("auto"), Value::as_str)
+                    .filter(|l| matches!(*l, "auto" | "zh" | "en"))
+                    .ok_or(INVALID)?;
+                if !Runtime::resolve(config)?.has_model(model) {
                     return Err(BUSY);
+                }
+                options = json!({"model":model,"language":language});
+                if let Some(value) = args.get("terms") {
+                    if !grant.script {
+                        return Err("script_not_granted");
+                    }
+                    let terms = value
+                        .as_array()
+                        .filter(|v| (1..=24).contains(&v.len()))
+                        .ok_or(INVALID)?;
+                    let mut seen = std::collections::HashSet::new();
+                    for term in terms {
+                        let text = term
+                            .as_str()
+                            .filter(|text| {
+                                !text.is_empty()
+                                    && text.trim() == *text
+                                    && text.chars().count() <= 24
+                                    && !text.chars().any(char::is_control)
+                            })
+                            .ok_or(INVALID)?;
+                        if !seen.insert(text) {
+                            return Err(INVALID);
+                        }
+                    }
+                    options["terms"] = value.clone();
+                }
+                if let Some(value) = args.get("dialect") {
+                    if !grant.script {
+                        return Err("script_not_granted");
+                    }
+                    let dialect = value
+                        .as_str()
+                        .filter(|text| {
+                            !text.is_empty()
+                                && text.trim() == *text
+                                && text.chars().count() <= 24
+                                && !text.chars().any(char::is_control)
+                        })
+                        .ok_or(INVALID)?;
+                    options["dialect"] = json!(dialect);
                 }
             }
             "auto_edit" => {
-                valid_fields(args, &common, &["keepMs"])?;
+                valid_fields(
+                    args,
+                    &common,
+                    &[
+                        "keepMs",
+                        "preset",
+                        "subtitles",
+                        "corrections",
+                        "semantic",
+                        "semanticPlan",
+                    ],
+                )?;
                 options["keepMs"] = json!(keep(args)?);
+                if let Some(value) = args.get("semantic") {
+                    let semantic = value.as_bool().ok_or(INVALID)?;
+                    if semantic && !grant.script {
+                        return Err("script_not_granted");
+                    }
+                    options["semantic"] = json!(semantic);
+                }
+                if let Some(plan) = args.get("semanticPlan") {
+                    if !grant.script {
+                        return Err("script_not_granted");
+                    }
+                    if args["semantic"] != true {
+                        return Err(INVALID);
+                    }
+                    semantic::validate_plan(plan, editing.speech.as_ref().map(|(id, _)| *id))?;
+                    options["semanticPlan"] = plan.clone();
+                }
             }
             "preview_edits" => {
                 valid_fields(
                     args,
                     &["snapshotId", "operationId", "operations"],
-                    &["keepMs"],
+                    &["keepMs", "preset", "subtitles", "corrections"],
                 )?;
                 let keep_ms = keep(args)?;
                 let (_, entries) = editing
@@ -763,7 +965,7 @@ impl Projects {
                 valid_fields(
                     args,
                     &["snapshotId", "operationId", "transcriptId"],
-                    &["style"],
+                    &["style", "corrections"],
                 )?;
                 if Some(uuid(&args["transcriptId"])?) != editing.speech.as_ref().map(|(id, _)| *id)
                 {
@@ -854,7 +1056,13 @@ impl Projects {
                 active.document = candidate.document.clone();
                 active.dirty = true;
                 active.snapshot = Uuid::new_v4();
-                active.editing = Editing::default();
+                active.editing = Editing {
+                    approved: candidate
+                        .preview
+                        .take()
+                        .map(|preview| (candidate.expires, preview)),
+                    ..Editing::default()
+                };
                 let payload = json!({"name":name,"operationId":operation,"jobId":Uuid::new_v4(),"status":"succeeded","snapshotId":active.snapshot});
                 self.receipts.insert(
                     operation,
@@ -868,7 +1076,11 @@ impl Projects {
                 return Ok(payload);
             }
             "request_export" => {
-                fields(args, &["snapshotId", "operationId", "outputPath"])?;
+                valid_fields(
+                    args,
+                    &["snapshotId", "operationId", "outputPath"],
+                    &["subtitles"],
+                )?;
                 if self.receipts.len() >= 99 {
                     return Err("capacity_exceeded");
                 }
@@ -883,6 +1095,24 @@ impl Projects {
                 if path.try_exists().map_err(|_| "output_unavailable")? {
                     return Err("output_exists");
                 }
+                let requested = match args.get("subtitles") {
+                    Some(v) => v.as_bool().ok_or(INVALID)?,
+                    None => document.burned_captions(),
+                };
+                if requested && !grant.script {
+                    return Err("script_not_granted");
+                }
+                if requested && !document.visible_caption_tracks() {
+                    return Err(BUSY);
+                }
+                subtitles = Some(requested);
+                if grant.preview
+                    && editing.approved.as_ref().is_some_and(|(expires, p)| {
+                        Instant::now() < *expires && p.evidence.subtitles == requested
+                    })
+                {
+                    reuse = editing.approved.take();
+                }
             }
             "verify_export" => {
                 fields(args, &["snapshotId", "operationId", "outputId"])?;
@@ -896,6 +1126,10 @@ impl Projects {
                 if !output.evidence.matches(&output.path) {
                     return Err(VERIFY);
                 }
+                if output.evidence.subtitles && !grant.script {
+                    return Err("script_not_granted");
+                }
+                subtitles = Some(output.evidence.subtitles);
                 options = json!({"movie":output.path,"digest":output.evidence.digest});
             }
             _ => return Err(INVALID),
@@ -907,8 +1141,66 @@ impl Projects {
         if let Some((_, speech)) = &editing.speech {
             source["speech"] = speech.clone();
         }
+        if let Some(visible) = subtitles {
+            source["subtitles"] = json!(visible);
+        }
+        if matches!(name, "auto_edit" | "preview_edits") {
+            if let Some(preset) = args.get("preset") {
+                options["preset"] = preset.clone();
+            }
+            if let Some(visible) = args.get("subtitles") {
+                if visible.as_bool().ok_or(INVALID)? && !grant.script {
+                    return Err("script_not_granted");
+                }
+                options["subtitles"] = visible.clone();
+            }
+        }
+        if let Some(rules) = args.get("corrections") {
+            if !grant.script {
+                return Err("script_not_granted");
+            }
+            let entries = rules
+                .as_array()
+                .filter(|a| (1..=20).contains(&a.len()))
+                .ok_or(INVALID)?;
+            for correction in entries {
+                fields(correction, &["captionId", "from", "to"])?;
+                if !parity::ordinal(&correction["captionId"], 's', 4)
+                    || correction["from"] == correction["to"]
+                    || ["from", "to"].iter().any(|key| {
+                        !correction[*key].as_str().is_some_and(|text| {
+                            text.trim() == text
+                                && !text.is_empty()
+                                && text.chars().count() <= 64
+                                && !text.chars().any(char::is_control)
+                        })
+                    })
+                {
+                    return Err(INVALID);
+                }
+            }
+            options["corrections"] = rules.clone();
+        }
         let input = json!({"action":name,"source":source,"args":options});
-        let worker = Worker::start(name, operation, args, config.clone(), input, check)?;
+        let worker = if let Some((expires, preview)) = reuse {
+            let original = active.document.clone();
+            let cfg = config.clone();
+            Worker::launch(name, operation, args, move |cancelled| {
+                check()?;
+                original.verify_media(&cfg)?;
+                preview.local_file()?;
+                if cancelled.load(std::sync::atomic::Ordering::Acquire) || Instant::now() >= expires
+                {
+                    return Err(STALE);
+                }
+                check()?;
+                let mut product = preview.data;
+                product.data["reusedPreview"] = json!(true);
+                Ok(product)
+            })?
+        } else {
+            Worker::start(name, operation, args, config.clone(), input, check)?
+        };
         let payload =
             json!({"operationId":operation,"jobId":worker.job,"name":name,"status":"running"});
         self.receipts.insert(

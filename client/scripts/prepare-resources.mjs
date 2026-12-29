@@ -1,3 +1,4 @@
+import { optionalComponents } from './optional-components.mjs';
 import { prepareMlt } from './prepare-mlt.mjs';
 import { machoArchitectures } from './native-architecture.mjs';
 import fs from 'node:fs';
@@ -22,6 +23,10 @@ function run(exe, args, env = process.env) {
 }
 function executable(name, override) {
   if (override) return fs.realpathSync(override);
+  if (process.platform === 'darwin' && process.arch === 'arm64' && ['ffmpeg', 'ffprobe'].includes(name)) {
+    const local = path.join(root, 'runtime/toolchain/ffmpeg/osxexperts-9.0-arm64/bin', name);
+    if (fs.existsSync(local)) return fs.realpathSync(local);
+  }
   const names = process.platform === 'win32' ? [name + '.exe'] : [name];
   for (const folder of (process.env.PATH || '').split(path.delimiter)) {
     for (const base of names) {
@@ -77,6 +82,7 @@ export function copyEditingSkills(root, staging) {
     path.join(root, 'scripts/editingIntegration.mjs'),
     path.join(staging, 'scripts/editingIntegration.mjs')
   );
+  copyTree(path.join(root, 'scripts/semantic-plan.mjs'), path.join(staging, 'scripts/semantic-plan.mjs'));
   const commonFiles = [
     'SKILL.md',
     'package.json',
@@ -128,6 +134,18 @@ export async function prepareResources({
   const ffmpeg = executable('ffmpeg', process.env.LIKEAI_FFMPEG);
   const ffprobe = executable('ffprobe', process.env.LIKEAI_FFPROBE);
   for (const file of [node, ffmpeg, ffprobe]) assertX64(file);
+  // 原生导入只传入已校验的文件描述符。旧版本能按路径探测，却无法处理这类导入。
+  if (process.platform === 'darwin') {
+    const protocols = spawnSync(ffprobe, ['-hide_banner', '-protocols'], {
+      encoding: 'utf8',
+      timeout: 10000,
+    });
+    if (protocols.status !== 0 || !/^\s*fd\s*$/m.test(protocols.stdout.split('Output:')[0]))
+      throw new Error('本机 FFprobe 缺少 fd 输入协议，无法按授权导入素材。');
+    const filters = spawnSync(ffmpeg, ['-hide_banner', '-filters'], { encoding: 'utf8', timeout: 10000 });
+    if (filters.status !== 0 || !/^\s*\S+\s+ass\s+V->V\b/m.test(filters.stdout))
+      throw new Error('本机 FFmpeg 缺少 ASS 字幕滤镜，请提供带 libass 的版本。');
+  }
   const nodeVersion = spawnSync(node, ['--version'], { encoding: 'utf8', windowsHide: true });
   if (nodeVersion.error || nodeVersion.status !== 0 || !/^v24\./.test(nodeVersion.stdout.trim()))
     throw new Error('随包 Node 必须为可执行的 24.x 版本。');
@@ -222,6 +240,7 @@ export async function prepareResources({
     'editCandidates',
     'editReview',
     'multitrack',
+    'semanticCleanup',
     'semanticEdit',
     'speechSelection',
     'timeline',
@@ -261,11 +280,16 @@ export async function prepareResources({
       }
     }
   }
-  for (const item of browserDirs)
-    copyTree(path.join(browsers, item.folder), path.join(staging, 'browsers', item.folder));
-  const { WINDOWS_BINARIES, whisperPlatformDirectory } = requireRenderer('./transcribe.cjs');
-  const { WHISPER_MODEL } = requireRenderer('./whisper-model.cjs');
   const onDemand = process.platform === 'darwin';
+  const shell = browserDirs.find((item) => item.name === 'chromium-headless-shell');
+  const optional = onDemand
+    ? optionalComponents(templates, shell, collect(path.join(browsers, shell.folder)))
+    : undefined;
+  if (!onDemand)
+    for (const item of browserDirs)
+      copyTree(path.join(browsers, item.folder), path.join(staging, 'browsers', item.folder));
+  const { WINDOWS_BINARIES, whisperPlatformDirectory } = requireRenderer('./transcribe.cjs');
+  const { WHISPER_MODEL, MEDIUM_MODEL } = requireRenderer('./whisper-model.cjs');
   const whisperVersion = path.join(root, 'runtime/toolchain/whisper/v1.9.6');
   const whisperBinName = process.platform === 'win32' ? 'whisper-cli.exe' : 'whisper-cli';
   const whisperStaging = path.join(staging, 'whisper');
@@ -275,21 +299,16 @@ export async function prepareResources({
   const bin = path.join(platformDir, whisperBinName);
   if (!fs.existsSync(bin)) throw new Error(`缺少本地转写组件：${bin}`);
   assertX64(bin);
-  if (onDemand) {
-    copyTree(platformDir, path.join(whisperStaging, 'bin'));
-  } else {
-    const model = path.join(override || whisperVersion, 'models', WHISPER_MODEL.name);
-    if (!fs.existsSync(model)) throw new Error(`缺少本地转写模型：${model}`);
-    if (override) {
-      copyTree(source, whisperStaging);
-    } else {
-      for (const name of WINDOWS_BINARIES) {
-        if (!fs.existsSync(path.join(platformDir, name)))
-          throw new Error(`Windows 转写组件缺少 ${name}；重新运行 pnpm run whisper:win`);
-      }
-      copyTree(platformDir, path.join(whisperStaging, 'bin'));
-      copyTree(model, path.join(whisperStaging, 'models', WHISPER_MODEL.name));
+  if (process.platform === 'win32' && !override) {
+    for (const name of WINDOWS_BINARIES) {
+      if (!fs.existsSync(path.join(platformDir, name)))
+        throw Error('Windows 转写组件缺少 ' + name + '，请重新运行 pnpm run whisper:win');
     }
+  }
+  // 模型由桌面按需管理。即使指定外部工具目录，也只复制执行文件和运行库。
+  for (const name of fs.readdirSync(platformDir)) {
+    if (/^ggml-.*\.bin$/i.test(name) || name === 'models') continue;
+    copyTree(path.join(platformDir, name), path.join(whisperStaging, 'bin', name));
   }
   copyNotice(
     path.join(override || whisperVersion, 'LICENSE'),
@@ -302,7 +321,11 @@ export async function prepareResources({
     path.join(notices, 'OpenReel-MIT-LICENSE.txt')
   );
   copyNotice(
-    process.env.LIKEAI_NODE_LICENSE || path.join(path.dirname(node), 'LICENSE'),
+    process.env.LIKEAI_NODE_LICENSE ||
+      [path.join(path.dirname(node), 'LICENSE'), path.resolve(path.dirname(node), '../LICENSE')].find(
+        (file) => fs.statSync(file, { throwIfNoEntry: false })?.isFile()
+      ) ||
+      path.join(path.dirname(node), 'LICENSE'),
     path.join(notices, 'Node-LICENSE.txt')
   );
   copyNotice(
@@ -319,16 +342,16 @@ export async function prepareResources({
     copyEditingSkills(root, staging);
   }
   const files = collect(staging);
-  const shell = browserDirs.find((item) => item.name === 'chromium-headless-shell');
-  const shellExecutables = files.filter(
-    (file) =>
-      file.path.startsWith(`browsers/${shell.folder}/`) &&
-      /\/(?:chrome-headless-shell|headless_shell)(?:\.exe)?$/.test(file.path)
-  );
+  const shellExecutables = optional
+    ? optional[0].files.filter((file) => file.path.endsWith('/chrome-headless-shell'))
+    : files.filter(
+        (file) =>
+          file.path.startsWith(`browsers/${shell.folder}/`) &&
+          /\/(?:chrome-headless-shell|headless_shell)(?:\.exe)?$/.test(file.path)
+      );
   if (shellExecutables.length !== 1) throw new Error('未找到唯一的无头渲染器可执行文件。');
-  assertX64(path.join(staging, shellExecutables[0].path));
   const shellFile = shellExecutables[0];
-  assertX64(path.join(staging, shellFile.path));
+  assertX64(path.join(onDemand ? path.join(browsers, shell.folder) : staging, shellFile.path));
   const tools = {};
   for (const [name, source] of Object.entries({ ffmpeg, ffprobe })) {
     const file = files.find(
@@ -337,15 +360,16 @@ export async function prepareResources({
     tools[name] = { path: file.path, version: toolVersion(source), sha256: file.sha256 };
   }
   const whisperBinFile = files.find((item) => item.path === `whisper/bin/${whisperBinName}`);
-  const whisperModelFile = files.find((item) => item.path === 'whisper/models/' + WHISPER_MODEL.name);
-  if (!whisperBinFile || (!onDemand && !whisperModelFile)) throw new Error('安装包中的本地转写资源不完整');
+  if (!whisperBinFile || files.some((item) => /\/ggml-.*\.bin$/i.test(item.path)))
+    throw Error('转写组件缺失或包含不应随包分发的模型。');
   tools.whisper = {
     path: whisperBinFile.path,
     version: 'whisper.cpp b5907/v1.9.6',
     sha256: whisperBinFile.sha256,
-    ...(onDemand
-      ? { model_delivery: 'on-demand', model_sha256: WHISPER_MODEL.sha256, model_bytes: WHISPER_MODEL.bytes }
-      : { model: whisperModelFile.path, model_sha256: whisperModelFile.sha256 }),
+    model_delivery: 'on-demand',
+    model_sha256: WHISPER_MODEL.sha256,
+    model_bytes: WHISPER_MODEL.bytes,
+    models: [WHISPER_MODEL, MEDIUM_MODEL].map(({ name, bytes, sha256 }) => ({ name, bytes, sha256 })),
   };
   const renderFiles = files.filter(
     (file) =>
@@ -355,6 +379,7 @@ export async function prepareResources({
   const renderContentHash = crypto
     .createHash('sha256')
     .update(JSON.stringify(renderFiles.map(({ path, sha256 }) => ({ path, sha256 }))))
+    .update(optional ? JSON.stringify(optional.map((entry) => entry.sha256)) : '')
     .digest('hex');
   fs.writeFileSync(
     path.join(staging, 'resource-manifest.json'),
@@ -377,7 +402,9 @@ export async function prepareResources({
           revision,
           browserVersion,
         })),
+        ...(optional ? { optional_components: optional } : {}),
         render_engine: {
+          ...(onDemand ? { delivery: 'on-demand' } : {}),
           name: shell.name,
           revision: shell.revision,
           browserVersion: shell.browserVersion,

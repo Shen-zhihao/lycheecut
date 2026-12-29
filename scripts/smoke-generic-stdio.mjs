@@ -8,10 +8,18 @@ import { createInterface } from 'node:readline';
 const [binary, ...flags] = process.argv.slice(2);
 if (!binary)
   throw Error(
-    '用法：node scripts/smoke-generic-stdio.mjs <可执行文件> [--headless] [--expect approved|unavailable] [--duration 30]'
+    '用法：node scripts/smoke-generic-stdio.mjs <可执行文件> [--headless [--local 工作区编号]] [--expect approved|unavailable] [--duration 30]'
   );
 
 const headless = flags.includes('--headless');
+const localIndex = flags.indexOf('--local');
+const workspaceId = flags[localIndex + 1];
+if (
+  localIndex !== -1 &&
+  (!headless || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(workspaceId))
+) {
+  throw Error('独立本机模式需要 --headless --local 和有效的工作区编号。');
+}
 const expectIndex = flags.indexOf('--expect');
 const expectedStatus = expectIndex >= 0 ? flags[expectIndex + 1] : 'approved';
 const durationIndex = flags.indexOf('--duration');
@@ -32,7 +40,9 @@ const catalogPath = new URL(
 const expectedTools = JSON.parse(await readFile(catalogPath, 'utf8'))
   .map((tool) => tool.name)
   .sort();
-const child = spawn(binary, ['--stdio', headless ? '--headless' : '--pair'], {
+const args = ['--stdio', headless ? '--headless' : '--pair'];
+if (localIndex !== -1) args.push('--local', workspaceId);
+const child = spawn(binary, args, {
   stdio: ['pipe', 'pipe', 'pipe'],
 });
 const closed = once(child, 'close');

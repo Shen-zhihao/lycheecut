@@ -24,10 +24,10 @@ export default defineConfig({
           const timeline = id.split('/src/pages/smartEdit/')[1];
           if (
             timeline &&
-            (/^components\/(EditorTimeline|DeliveryControls\/data|AudioMixer|AudioSync|VoiceSeparation|LoudnessMatch|AdjustmentLayers|TimelineActions|TimelineContextMenu|TrackHeader|EditPointMenu|BeatCuts|SceneCuts|Voiceover|MediaVisuals|MediaLibrary|MultitrackProperties)\//.test(
+            (/^components\/(EditorTimeline|GraphicLayers|DeliveryControls\/data|AudioMixer|AudioSync|VoiceSeparation|LoudnessMatch|AdjustmentLayers|TimelineActions|TimelineContextMenu|TrackHeader|EditPointMenu|BeatCuts|SceneCuts|Voiceover|MediaVisuals|MediaLibrary|MultitrackProperties)\//.test(
               timeline
             ) ||
-              /^lib\/(audioLinks|audioWorkbench|voiceSeparation|clipCollections|clipOperations|clipSpeed|precisionTrim|contextTarget|timelineInteraction|timelineRows|localMediaImport|mediaImport)\//.test(
+              /^lib\/(transitionPresets|audioLinks|audioWorkbench|voiceSeparation|clipCollections|clipOperations|clipSpeed|precisionTrim|contextTarget|timelineInteraction|timelineRows|localMediaImport|mediaImport)\//.test(
                 timeline
               ) ||
               timeline === 'hooks/useMultitrack.ts')

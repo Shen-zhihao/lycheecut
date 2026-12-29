@@ -1,6 +1,14 @@
 // 分离只新增对同一素材音频流的引用，重链时只把声音编辑写回原画面。
-import type { MultitrackTimeline } from '@/domain/multitrack';
-import type { ClipEffects, TimelineClip, TimelineTrack } from '@/domain/timeline';
+import {
+  clipFitsSource,
+  type MultitrackTimeline,
+} from '../../../../../../packages/editor-core/src/multitrack.ts';
+import {
+  timelineLimits,
+  type ClipEffects,
+  type TimelineClip,
+  type TimelineTrack,
+} from '../../../../../../packages/editor-core/src/timeline.ts';
 import type { EditorController } from '@/pages/smartEdit/lib/editorController';
 
 const soundKeys = [
@@ -25,22 +33,11 @@ function videoSource(timeline: MultitrackTimeline, id: string, assets: EditorCon
   if (asset.kind !== 'video' || asset.has_audio !== true) throw Error('该素材没有可用的原声。');
   const used = video.sourceDuration ?? video.duration;
   if (
-    !Number.isSafeInteger(video.start) ||
-    video.start < 0 ||
-    !Number.isSafeInteger(video.in) ||
-    video.in < 0 ||
-    video.in > 108000 ||
-    !Number.isSafeInteger(video.duration) ||
-    video.duration < 1 ||
-    video.start + video.duration > 108000 ||
-    !Number.isSafeInteger(used) ||
-    used > 108000 ||
     used * 10 < video.duration ||
     used > video.duration * 100 ||
     (video.keepPitch !== undefined && typeof video.keepPitch !== 'boolean') ||
     asset.duration === undefined ||
-    !Number.isFinite(asset.duration) ||
-    video.in + used > Math.floor(asset.duration * timeline.fps + 0.01)
+    !clipFitsSource(video, asset, timeline.fps)
   )
     throw Error('原声范围超过素材时长，请核对入点与时长。');
   return { video, track };
@@ -100,7 +97,7 @@ function separateAudio(
   const { video, track } = videoSource(timeline, id, assets);
   if (video.audioDetached || timeline.clips.some((item) => item.detachedFrom === id))
     throw Error('原声已经分离，请先重新链接。');
-  if (timeline.clips.length >= 100) throw Error('分离后将超过 100 个片段，请先减少片段。');
+  if (timeline.clips.length >= timelineLimits.clips) throw Error('分离后将超过 1000 个片段，请先减少片段。');
 
   const tracks = [...timeline.tracks];
   // 避开正在触发其他轨闪避的音轨，也不修改已有轨道的混音和独奏状态。
@@ -119,7 +116,8 @@ function separateAudio(
       )
   );
   if (!destination) {
-    if (tracks.length >= 8) throw Error('已达 8 轨上限，请先腾出未锁定且混音设置相同的音轨。');
+    if (tracks.length >= timelineLimits.tracks)
+      throw Error('已达 24 轨上限，请先腾出未锁定且混音设置相同的音轨。');
     const audioTracks = tracks.filter((item) => item.kind === 'audio');
     const last = audioTracks.at(-1);
     destination = {
@@ -232,7 +230,7 @@ export function alignAudio(
       ? audio.start - video.start
       : Math.round((trimmed * video.duration) / used);
     const offset = (audio.effects.keyframeOffset ?? 0) - elapsed;
-    if (!Number.isSafeInteger(offset) || Math.abs(offset) > 108000)
+    if (!Number.isSafeInteger(offset) || Math.abs(offset) > timelineLimits.projectSeconds * timeline.fps)
       throw Error('声音关键帧偏移超出范围，请先调整声音入点。');
     aligned.effects = { ...audio.effects };
     if (offset || video.effects?.keyframeOffset !== undefined) aligned.effects.keyframeOffset = offset;
@@ -297,13 +295,14 @@ export function relinkAudio(
         const delta = offset - (sound?.keyframeOffset ?? 0);
         keyframes.volume = structuredClone(volume).map((point) => ({ ...point, frame: point.frame + delta }));
         const points = Object.values(keyframes).flatMap((channel) => channel ?? []);
+        const maxFrames = timelineLimits.projectSeconds * timeline.fps;
         const first = Math.min(0, ...points.map((point) => point.frame));
-        const last = Math.max(108000, ...points.map((point) => point.frame));
-        if (first < 0 || last > 108000) {
-          const shift = first < 0 ? -first : 108000 - last;
+        const last = Math.max(maxFrames, ...points.map((point) => point.frame));
+        if (first < 0 || last > maxFrames) {
+          const shift = first < 0 ? -first : maxFrames - last;
           if (
-            Math.abs(offset + shift) > 108000 ||
-            points.some((point) => point.frame + shift < 0 || point.frame + shift > 108000)
+            Math.abs(offset + shift) > maxFrames ||
+            points.some((point) => point.frame + shift < 0 || point.frame + shift > maxFrames)
           )
             throw Error('音画关键帧无法共用同一时间范围，请先调整关键帧。');
           for (const point of points) point.frame += shift;

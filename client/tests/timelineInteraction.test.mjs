@@ -303,3 +303,134 @@ test('增益线的绘制位置与上下拖动的音量对应，零分贝附近�
   );
   assert.equal(adjustClip(timeline, clip, 'volume', -0.15, fast, assets.main).volume_db, 6);
 });
+
+test('同步锁区分旧工程、显式退出随动和辅助轨驱动主轨，原工程不被改写', () => {
+  const existing = project();
+  const optedOut = toggleTrack(toggleTrack(existing, 'v2', 'syncLocked'), 'v2', 'syncLocked');
+  assert.equal(optedOut.tracks.at(-1).syncLocked, false);
+  const cut = planRipple(optedOut, normalizeEditing(), assets, 'middle', 'delete');
+  assert.equal(cut.timeline.clips.find((item) => item.id === 'cutaway').start, 120);
+  assert.deepEqual(cut.movedTracks, [existing.tracks[1].name]);
+  const timeline = toggleTrack(existing, 'v1', 'syncLocked');
+  timeline.clips = existing.clips.filter((item) => item.id !== 'middle');
+  timeline.markers = [{ id: 'm', frame: 150, label: '尾', color: '#112233' }];
+  const editing = normalizeEditing({ captions: [{ id: 'a', start: 4, end: 5, text: '片尾' }] });
+  timeline.clips.push(clip('anchor', 0, 'v2'));
+  const plan = planRipple(timeline, editing, assets, 'cutaway', 'gap');
+  assert.equal(plan.timeline.clips.find((item) => item.id === 'last').start, 60);
+  assert.equal(plan.timeline.markers[0].frame, 90);
+  assert.equal(plan.editing.captions[0].start, 2);
+  assert.equal(existing.tracks[1].syncLocked, undefined);
+  assert.equal(timeline.markers[0].frame, 150);
+});
+
+test('辅助轨波纹带动关联的后段音画和编组，不能越过硬锁、退出随动或跨剪点成员', () => {
+  const timeline = project();
+  timeline.clips = [
+    clip('front', 0, 'v2'),
+    clip('next', 60, 'v2'),
+    { ...clip('audio', 67, 'a1'), detachedFrom: 'next', splitLinked: true, groupId: 'g' },
+    { ...clip('peer', 90), groupId: 'g' },
+  ];
+  const plan = () => planRipple(timeline, normalizeEditing(), assets, 'front', 'delete');
+  assert.deepEqual(
+    plan().timeline.clips.map((item) => item.start),
+    [0, 7, 30]
+  );
+  timeline.tracks[0].locked = true;
+  assert.throws(plan, /联动|关联/);
+  timeline.tracks[0].locked = false;
+  timeline.tracks[1].syncLocked = false;
+  assert.throws(plan, /联动|关联|编组/);
+  delete timeline.tracks[1].syncLocked;
+  timeline.clips[3].start = 35;
+  assert.throws(plan, /联动|关联|编组/);
+  assert.equal(timeline.clips[1].start, 60);
+});
+
+test('同步轨跨越收拢区时先拦截，辅助轨删除关联成员也不能静默拆开', () => {
+  const timeline = toggleTrack(project(), 'a1', 'syncLocked');
+  assert.throws(() => planRipple(timeline, normalizeEditing(), assets, 'middle', 'delete'), /同步锁/);
+  const other = project();
+  other.clips[3].groupId = 'g';
+  other.clips[2].groupId = 'g';
+  assert.throws(() => planRipple(other, normalizeEditing(), assets, 'cutaway', 'delete'), /关联|编组/);
+});
+
+test('闭合关联片段前的间隙允许整组移动，仍保护最后一段', () => {
+  const timeline = project();
+  timeline.clips = [
+    { ...clip('moved', 120, 'v2'), groupId: 'same' },
+    { ...clip('peer', 120), groupId: 'same' },
+  ];
+  const plan = planRipple(timeline, normalizeEditing(), assets, 'moved', 'gap');
+  assert.deepEqual(
+    plan.timeline.clips.map((item) => item.start),
+    [0, 0]
+  );
+  const single = project();
+  single.clips = [clip('only', 0)];
+  assert.throws(() => planRipple(single, normalizeEditing(), assets, 'only', 'delete'), /至少保留/);
+});
+
+test('硬锁优先于已开启的同步锁，禁止静默让随动轨落在原位', () => {
+  const timeline = toggleTrack(project(), 'v2', 'syncLocked');
+  timeline.tracks.at(-1).locked = true;
+  assert.throws(() => planRipple(timeline, normalizeEditing(), assets, 'middle', 'delete'), /同步锁.*锁定/);
+});
+
+test('图文和附加字幕在主轨波纹后按同一剪点位移，跨句只裁时间保留原文', () => {
+  const timeline = project();
+  const layer = {
+    id: 'price',
+    kind: 'text',
+    text: '示例价格',
+    align: 'center',
+    fontSize: 7,
+    color: '#ffffff',
+    x: 50,
+    y: 50,
+    width: 70,
+    height: 20,
+    opacity: 100,
+    start: 100,
+    duration: 80,
+  };
+  timeline.graphics = [layer, { ...layer, id: 'gone', start: 60, duration: 40 }];
+  const editing = normalizeEditing({
+    caption_tracks: [
+      {
+        id: 'en',
+        language: 'en',
+        label: '字幕',
+        enabled: true,
+        captions: [
+          { id: 'inside', start: 2.2, end: 3.8, text: 'cut' },
+          { id: 'held', start: 3.9, end: 5, text: 'retained' },
+          { id: 'later', start: 5, end: 6, text: 'later' },
+        ],
+      },
+    ],
+  });
+  const plan = planRipple(timeline, editing, assets, 'middle', 'delete');
+  assert.deepEqual(plan.timeline.graphics, [{ ...layer, start: 60, duration: 60 }]);
+  assert.deepEqual(
+    plan.editing.caption_tracks[0].captions.map(({ start, end, text }) => [start, end, text]),
+    [
+      [2, 3, 'retained'],
+      [3, 4, 'later'],
+    ]
+  );
+  assert.equal(timeline.graphics.length, 2);
+  assert.equal(editing.caption_tracks[0].captions.length, 3);
+});
+
+test('主片后独立图文有有效时长，片尾字幕可用且纯图文有独立时钟', async () => {
+  const { timelineFrames } = await import('../../packages/editor-core/src/timeline.ts');
+  const { subtitleReview } = await import('../../packages/editor-core/src/multitrack.ts');
+  const timeline = project();
+  timeline.graphics = [{ id: 'credit', kind: 'text', text: '片尾', start: 180, duration: 90 }];
+  assert.equal(timelineFrames(timeline), 270);
+  assert.equal(subtitleReview(timeline, assets, [{ start: 6, end: 9, text: '字幕' }]), '');
+  assert.match(subtitleReview(timeline, assets, [{ start: 6, end: 9.5, text: '太长' }]), /超出/);
+});

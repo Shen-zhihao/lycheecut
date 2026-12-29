@@ -1,0 +1,167 @@
+dialog.ui-dialog.export-queue {
+  color: var(--ink);
+  font: var(--font-body)/1.5 var(--font);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+dialog.ui-dialog.export-queue[data-size='normal'] {
+  width: min(800px, calc(100vw - var(--space-6)));
+  height: min(640px, var(--dialog-height));
+}
+
+.export-queue .ui-dialog-header > .ui-icon-button {
+  margin: 0;
+}
+
+.export-queue .ui-dialog-nav,
+.export-queue-tools,
+.export-queue-scheduling,
+.export-queue-actions,
+.export-queue-name,
+.export-queue-meta {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.export-queue .ui-dialog-nav,
+.export-queue-tools {
+  justify-content: space-between;
+  color: var(--hint);
+  font-size: var(--font-small);
+}
+
+.export-queue .ui-tabs {
+  border: none;
+}
+
+.export-queue .ui-dialog-body {
+  overscroll-behavior: contain;
+}
+
+.export-queue-tools {
+  padding-block-end: var(--space-3);
+  border-bottom: 1px solid var(--line);
+  gap: var(--space-3);
+}
+
+.export-queue-scheduling {
+  flex: 1 1 250px;
+}
+.export-queue-scheduling > span {
+  flex: 1 1 150px;
+}
+
+.export-queue .ui-radio-group[data-orientation='horizontal'] > .ui-radio-items {
+  gap: var(--space-1);
+}
+.export-queue .ui-radio-row {
+  min-height: var(--control-small);
+  padding: var(--space-1) var(--space-2);
+  gap: var(--space-1);
+}
+.export-queue .ui-radio-row[data-selected='true'] {
+  background: var(--soft);
+  border-color: var(--line2);
+}
+.export-queue .ui-radio-row:focus-within,
+.export-queue-row:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: -2px;
+}
+
+.export-queue-feedback {
+  margin: 0 0 var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-control);
+  font-size: var(--font-small);
+  color: var(--warn);
+  background: var(--warn-soft);
+}
+.export-queue-feedback[role='alert'] {
+  color: var(--err);
+  background: var(--err-soft);
+}
+.export-queue .ui-empty-state {
+  padding-block: var(--space-6);
+}
+.export-queue-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.export-queue-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-4);
+  padding: var(--space-4) var(--space-2);
+  border-bottom: 1px solid var(--line);
+  scroll-margin-block: var(--space-2);
+}
+.export-queue-row:focus-within {
+  background: color-mix(in srgb, var(--primary) 5%, var(--paper));
+}
+.export-queue-info {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-1);
+}
+.export-queue-name strong {
+  min-width: 0;
+  font-weight: 600;
+  user-select: text;
+}
+.export-queue-meta {
+  color: var(--muted);
+  gap: var(--space-1) var(--space-3);
+  font-size: var(--font-small);
+}
+.export-queue-info .ui-progress {
+  gap: var(--space-1);
+  margin-top: var(--space-1);
+}
+.export-queue-info .ui-progress-caption {
+  color: var(--hint);
+}
+.export-queue-actions:empty {
+  display: none;
+}
+.export-queue-quality {
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+.export-queue-message {
+  margin: 0;
+  color: var(--hint);
+  font-size: var(--font-small);
+}
+.export-queue-message[data-failed='true'] {
+  color: var(--err);
+}
+
+@media (max-width: 600px) {
+  .export-queue.ui-dialog .ui-dialog-header,
+  .export-queue.ui-dialog .ui-dialog-body,
+  .export-queue.ui-dialog .ui-dialog-footer {
+    padding: var(--space-3);
+  }
+  .export-queue.ui-dialog .ui-dialog-nav {
+    padding-inline: var(--space-3);
+    gap: 0;
+  }
+  .export-queue-summary {
+    padding-block: var(--space-1);
+  }
+  .export-queue-row {
+    grid-template-columns: minmax(0, 1fr);
+    padding-block: var(--space-3);
+    gap: var(--space-2);
+  }
+  .export-queue-actions {
+    justify-content: flex-end;
+  }
+}

@@ -49,7 +49,7 @@ export function railItems(
     .map((item) => {
       const asset = assets[item.id];
       const image = asset.kind === 'image';
-      const frames = image ? 0 : sourceFrames(asset);
+      const frames = image ? 0 : sourceFrames(asset, fps);
       return {
         id: item.id,
         name: item.name,

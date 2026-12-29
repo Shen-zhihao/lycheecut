@@ -51,7 +51,7 @@ function splitRow({ timeline, assets }: Project, lane: TimelineClip[], beat: Bea
     clip.duration - left <= Math.max(clip.fade_out, fx?.audioOut ?? 0)
   )
     return { ...beat, reason: '淡变内' };
-  if (clip.in + left > 108000 || clipProblem(timeline, clip, clip, asset))
+  if (clip.in + left > 3600 * timeline.fps || clipProblem(timeline, clip, clip, asset))
     return { ...beat, reason: '片段越界' };
   return { ...beat, clipId: clip.id };
 }
@@ -183,7 +183,7 @@ export function planBeats(
       if (chosen.length !== 1 || !chosen[0].adjusted) throw Error('每次请选择一个剪点。');
       return { ...timeline, clips: chosen[0].adjusted };
     }
-    if (timeline.clips.length + chosen.length > 100) throw Error('分割后将超过 100 个片段，请减少选择。');
+    if (timeline.clips.length + chosen.length > 1000) throw Error('分割后将超过 1000 个片段，请减少选择。');
     // 从后往前切，左侧一直沿用原标识。任何一步失败都不会交付中间状态。
     let next = timeline;
     for (const row of chosen.sort((a, b) => b.frame - a.frame)) {

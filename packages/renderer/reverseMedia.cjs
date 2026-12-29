@@ -2,8 +2,10 @@
 const path = require('node:path');
 const fs = require('node:fs');
 const { runMediaTool } = require('./media-process.cjs');
+const { timelineFps } = require('./clipClock.cjs');
 
 async function reverseMedia(job, probes, directory, signal) {
+  const fps = timelineFps(job.timeline);
   const prepared = new Map();
   for (const [index, clip] of job.timeline.clips.entries()) {
     const fx = clip.effects;
@@ -38,7 +40,7 @@ async function reverseMedia(job, probes, directory, signal) {
             '-map',
             '0:a:0',
             '-af',
-            `aresample=48000,apad,atrim=end_sample=${n * 1600},areverse,asetpts=PTS-STARTPTS`,
+            `aresample=48000,apad,atrim=end_sample=${n * (48000 / fps)},areverse,asetpts=PTS-STARTPTS`,
             '-c:a',
             'pcm_s16le',
           ]
@@ -52,15 +54,15 @@ async function reverseMedia(job, probes, directory, signal) {
           '-protocol_whitelist',
           'file,pipe',
           '-ss',
-          String((clip.in + start) / 30),
+          String((video.inputOffset ?? 0) + (clip.in + start) / fps),
           '-t',
-          String(n / 30),
+          String(n / fps),
           '-i',
           path.resolve(asset.path),
           '-map',
           '0:v:0',
           '-vf',
-          `fps=30,tpad=stop_mode=clone:stop=1,trim=end_frame=${n},reverse,setpts=PTS-STARTPTS`,
+          `fps=${fps},tpad=stop_mode=clone:stop=1,trim=end_frame=${n},reverse,setpts=PTS-STARTPTS`,
           '-c:v',
           'ffv1',
           '-threads',
@@ -70,7 +72,7 @@ async function reverseMedia(job, probes, directory, signal) {
         ],
         { cwd: directory, signal, label: '分段处理倒放画面' }
       );
-      lines.push('file ' + filename, 'duration ' + (n / 30).toFixed(9));
+      lines.push('file ' + filename, 'duration ' + (n / fps).toFixed(9));
     }
     const manifest = path.join(directory, `rev-${index}.ffconcat`);
     fs.writeFileSync(manifest, lines.join('\n') + '\n');

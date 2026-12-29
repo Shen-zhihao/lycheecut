@@ -312,14 +312,14 @@ test('锁定、目标不是视频轨、已有变速或离线均不可分割，�
   }
 });
 
-test('超过 100 片段不部分写入，减少选择后仍可到达 100', () => {
+test('超过 1000 片段不部分写入，减少选择后仍可到达 1000', () => {
   const app = project();
-  for (let i = 0; i < 96; i++) app.timeline.clips.push(clip('next' + i, 'v1', 210 + 30 * i, 30, 'shot'));
+  for (let i = 0; i < 996; i++) app.timeline.clips.push(clip('next' + i, 'v1', 210 + 30 * i, 30, 'shot'));
   const before = structuredClone(app);
   const plan = planBeats(app, 'song', beats(45, 62), 'split', 'v1');
   assert.throws(() => plan.apply(new Set([45, 62])), /100/);
   assert.deepEqual(app, before);
-  assert.equal(plan.apply(new Set([62])).clips.length, 100);
+  assert.equal(plan.apply(new Set([62])).clips.length, 1000);
 });
 
 test('明确选择微调时只移动选定的相邻剪点到最近拍，前后取材位置连续且总时长不变', () => {

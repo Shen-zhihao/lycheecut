@@ -1,5 +1,10 @@
 // 当前时间线沿用工程顶层字段，只有非当前时间线在标签中保留快照。
 import type { MultitrackTimeline } from '@/domain/multitrack';
+import {
+  isTimelineFps,
+  timelineLimits,
+  validateGraphics,
+} from '../../../../packages/editor-core/src/timeline.ts';
 import { normalizeEditing, type Editing } from '../../../../packages/renderer/runtime/editing.js';
 import { validMixChannel, validStem } from '../../../../packages/renderer/runtime/mixerBounds.js';
 import { validClipOverlaps } from '../../../../packages/renderer/runtime/timelineBounds.js';
@@ -30,14 +35,14 @@ const ranges = new Map<string, readonly [number, number]>([
 function bounded(value: unknown, low: number, high: number): value is number {
   return typeof value === 'number' && Number.isFinite(value) && value >= low && value <= high;
 }
-function validAnimation(effects: unknown) {
+function validAnimation(effects: unknown, maxFrames: number) {
   if (effects === undefined) return true;
   if (!record(effects)) return false;
   const { keyframes, keyframeOffset, rotation } = effects;
   if (rotation !== undefined && !bounded(rotation, -360, 360)) return false;
   if (
     keyframeOffset !== undefined &&
-    (!bounded(keyframeOffset, -108000, 108000) || !Number.isInteger(keyframeOffset))
+    (!bounded(keyframeOffset, -maxFrames, maxFrames) || !Number.isInteger(keyframeOffset))
   )
     return false;
   if (keyframes === undefined) return true;
@@ -49,7 +54,7 @@ function validAnimation(effects: unknown) {
     for (const point of points) {
       if (
         !record(point) ||
-        !bounded(point.frame, -108000, 108000) ||
+        !bounded(point.frame, -maxFrames, maxFrames) ||
         !Number.isInteger(point.frame) ||
         point.frame <= last ||
         !bounded(point.value, limits[0], limits[1])
@@ -76,7 +81,7 @@ function validAnimation(effects: unknown) {
   }
   return true;
 }
-function validAdjustments(layers: unknown) {
+function validAdjustments(layers: unknown, maxFrames: number) {
   if (layers === undefined) return true;
   if (!Array.isArray(layers) || layers.length > 8) return false;
   const ids = new Set<string>();
@@ -89,9 +94,9 @@ function validAdjustments(layers: unknown) {
       typeof layer.name !== 'string' ||
       !layer.name.trim() ||
       Array.from(layer.name).length > 80 ||
-      !bounded(layer.start, 0, 107999) ||
+      !bounded(layer.start, 0, maxFrames - 1) ||
       !Number.isInteger(layer.start) ||
-      !bounded(layer.duration, 1, 108000 - layer.start) ||
+      !bounded(layer.duration, 1, maxFrames - layer.start) ||
       !Number.isInteger(layer.duration) ||
       (layer.disabled !== undefined && typeof layer.disabled !== 'boolean') ||
       !record(layer.effects)
@@ -109,20 +114,33 @@ function validAdjustments(layers: unknown) {
   return true;
 }
 function validTimeline(value: unknown): value is MultitrackTimeline {
+  if (!record(value) || !isTimelineFps(value.fps)) return false;
+  if (value.graphics !== undefined) validateGraphics(value.graphics, value.fps);
+  const maxFrames = timelineLimits.projectSeconds * value.fps;
+  const maxSourceFrames = timelineLimits.assetSeconds * value.fps;
   if (
-    !record(value) ||
-    !validAdjustments(value.adjustments) ||
+    !validAdjustments(value.adjustments, maxFrames) ||
     (value.master !== undefined && !validMixChannel(value.master)) ||
     value.version !== 1 ||
-    value.fps !== 30 ||
+    (value.inFrame !== undefined &&
+      (!bounded(value.inFrame, 0, maxFrames - 1) || !Number.isInteger(value.inFrame))) ||
+    (value.outFrame !== undefined &&
+      (!bounded(value.outFrame, 1, maxFrames) || !Number.isInteger(value.outFrame))) ||
+    (value.inFrame !== undefined && value.outFrame !== undefined && value.inFrame >= value.outFrame) ||
+    (value.markers !== undefined &&
+      (!Array.isArray(value.markers) ||
+        value.markers.some(
+          (marker: unknown) =>
+            !record(marker) || !bounded(marker.frame, 0, maxFrames - 1) || !Number.isInteger(marker.frame)
+        ))) ||
     ![value.width, value.height].every(
       (n) => typeof n === 'number' && Number.isInteger(n) && n >= 16 && n <= 4096 && n % 2 === 0
     ) ||
     !Array.isArray(value.tracks) ||
     !value.tracks.length ||
-    value.tracks.length > 8 ||
+    value.tracks.length > timelineLimits.tracks ||
     !Array.isArray(value.clips) ||
-    value.clips.length > 100
+    value.clips.length > timelineLimits.clips
   )
     return false;
   const tracks = new Set<string>(),
@@ -137,6 +155,7 @@ function validTimeline(value: unknown): value is MultitrackTimeline {
       (track.kind !== 'video' && track.kind !== 'audio') ||
       typeof track.muted !== 'boolean' ||
       typeof track.hidden !== 'boolean' ||
+      (track.syncLocked !== undefined && typeof track.syncLocked !== 'boolean') ||
       (track.height !== undefined &&
         (typeof track.height !== 'number' ||
           !Number.isInteger(track.height) ||
@@ -167,7 +186,7 @@ function validTimeline(value: unknown): value is MultitrackTimeline {
       !tracks.has(clip.track) ||
       typeof clip.volume_db !== 'number' ||
       !Number.isFinite(clip.volume_db) ||
-      !validAnimation(clip.effects) ||
+      !validAnimation(clip.effects, maxFrames) ||
       !validStem(clip) ||
       [clip.compoundId, clip.groupId].some(
         (id) => id !== undefined && (typeof id !== 'string' || !id || id.length > 80)
@@ -178,7 +197,7 @@ function validTimeline(value: unknown): value is MultitrackTimeline {
           clip.compoundName.length > 60)) ||
       (clip.splitLinked === true && !clip.detachedFrom) ||
       (clip.sourceDuration !== undefined &&
-        (!bounded(clip.sourceDuration, 1, 108000) ||
+        (!bounded(clip.sourceDuration, 1, maxSourceFrames - Number(clip.in)) ||
           !Number.isInteger(clip.sourceDuration) ||
           clip.sourceDuration * 10 < Number(clip.duration) ||
           clip.sourceDuration > 100 * Number(clip.duration))) ||
@@ -194,7 +213,8 @@ function validTimeline(value: unknown): value is MultitrackTimeline {
         (n) => typeof n === 'number' && Number.isSafeInteger(n) && n >= 0
       ) ||
       !clip.duration ||
-      Number(clip.start) + Number(clip.duration) > 108000 ||
+      Number(clip.in) > maxSourceFrames ||
+      Number(clip.start) + Number(clip.duration) > maxFrames ||
       Number(clip.fade_in) + Number(clip.fade_out) > Number(clip.duration)
     )
       return false;
@@ -203,8 +223,9 @@ function validTimeline(value: unknown): value is MultitrackTimeline {
   return validClipOverlaps(value.clips);
 }
 export function readTimeline(raw: unknown) {
-  if (!validTimeline(raw)) throw Error('时间线存档不完整，请打开其他保存版本。');
-  return raw;
+  const timeline = record(raw) && !Object.hasOwn(raw, 'fps') ? { ...raw, fps: 30 } : raw;
+  if (!validTimeline(timeline)) throw Error('时间线存档不完整，请打开其他保存版本。');
+  return timeline;
 }
 export function readTimelineBook(raw: unknown): TimelineBook {
   if (raw === undefined || raw === null) return initialTimelineBook();

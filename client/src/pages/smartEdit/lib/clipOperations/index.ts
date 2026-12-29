@@ -1,7 +1,7 @@
 // 只生成片段编辑结果，由时间线统一确认、更新选区和记录撤销。
 import { cleanMembership } from '@/pages/smartEdit/lib/clipCollections';
 import type { MultitrackTimeline } from '@/domain/multitrack';
-import type { TimelineClip, TimelineTrack } from '@/domain/timeline';
+import { timelineLimits, type TimelineClip, type TimelineTrack } from '@/domain/timeline';
 import {
   checkClip,
   clipKind,
@@ -57,7 +57,7 @@ function addCopies(
   position: (clip: TimelineClip) => Pick<TimelineClip, 'track' | 'start'>
 ): AddedClips {
   const timeline = currentTimeline(app);
-  if (timeline.clips.length + clips.length > 100) throw Error('单工程最多 100 个片段。');
+  if (timeline.clips.length + clips.length > timelineLimits.clips) throw Error('单工程最多 1000 个片段。');
   const ids = clips.map(() => crypto.randomUUID());
   const newIds = new Map(clips.map((clip, index) => [clip.id, ids[index]]));
   const groups = new Map<string, string>();

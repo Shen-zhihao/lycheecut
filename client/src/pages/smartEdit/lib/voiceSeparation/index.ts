@@ -60,7 +60,7 @@ function backgroundLane(timeline: Timeline, source: TimelineTrack, clip: Timelin
       )
   );
   if (free) return { tracks: timeline.tracks, track: free.id };
-  if (timeline.tracks.length >= 8) throw Error('已达 8 轨上限，请先腾出混音设置相同的音轨。');
+  if (timeline.tracks.length >= 24) throw Error('已达 24 轨上限，请先腾出混音设置相同的音轨。');
   const tracks = [...timeline.tracks];
   const track = crypto.randomUUID();
   const last = tracks.filter((item) => item.kind === 'audio').at(-1);
@@ -98,8 +98,8 @@ export function separateVoice(app: ClipProject, id: string, choice: VoiceChoice)
   checkLink(timeline, app.assets, source, 1);
   const origin = editableTrack(timeline, source.track);
   const video = origin.kind === 'video';
-  if (timeline.clips.length + Number(video) + Number(choice === 'both') > 100)
-    throw Error('分离后将超过 100 个片段，请先减少片段。');
+  if (timeline.clips.length + Number(video) + Number(choice === 'both') > 1000)
+    throw Error('分离后将超过 1000 个片段，请先减少片段。');
 
   const next = video ? detachAudio(timeline, id, app.assets) : timeline;
   const audio = video ? next.clips.find((item) => item.detachedFrom === id) : source;

@@ -474,10 +474,13 @@ impl Projects {
                     return Ok(active.snapshot);
                 }
                 let mut updated = active.document.clone();
-                for file in batch.files() {
+                for (file, size) in batch.files().zip(batch.video_sizes()) {
                     if action == "request_local_media_import" {
                         updated.import_library(file)?;
                     } else {
+                        if file.kind == "video" {
+                            updated.fit_first_video(size)?;
+                        }
                         updated.append(file)?;
                     }
                 }
@@ -674,6 +677,7 @@ impl Projects {
                 let clips = timeline["clips"].as_array().ok_or(BUSY)?;
                 let frames = clips
                     .iter()
+                    .chain(timeline["graphics"].as_array().into_iter().flatten())
                     .map(|clip| {
                         clip["start"].as_u64().unwrap() + clip["duration"].as_u64().unwrap()
                     })
@@ -681,7 +685,7 @@ impl Projects {
                     .unwrap_or(0);
                 return Ok(
                     json!({"projectId":active.project_id,"snapshotId":active.snapshot,"revision":active.revision,
-                    "fps":30,"durationFrames":frames,"timelineEmpty":clips.is_empty(),"saveState":if active.dirty{"modified"}else{"saved"},
+                    "fps":30,"width":timeline["width"].as_u64().unwrap_or(1080),"height":timeline["height"].as_u64().unwrap_or(1440),"durationFrames":frames,"timelineEmpty":frames==0,"saveState":if active.dirty{"modified"}else{"saved"},
                     "activeJobId":self.pending.as_ref().map(|pending|pending.job).or_else(||self.worker.as_ref().map(|worker|worker.job)),"draftRef":active.conflict}),
                 );
             }
@@ -907,7 +911,17 @@ impl Projects {
                 let (project_id, revision) = self.reference(document.id(), &document.revision);
                 json!({"projectId":project_id,"revision":revision,"snapshotId":snapshot})
             } else {
-                self.activate(document)
+                // 只允许同一草稿的原地保存携带已确认的成片，切换、冲突另存和复制都不会继承预览。
+                let saved = if saving {
+                    self.active.as_mut().map(|active| active.editing.for_save())
+                } else {
+                    None
+                };
+                let response = self.activate(document);
+                if let (Some(active), Some(editing)) = (&mut self.active, saved) {
+                    active.editing = editing;
+                }
+                response
             };
             output["operationId"] = json!(operation);
             output["name"] = json!(name);

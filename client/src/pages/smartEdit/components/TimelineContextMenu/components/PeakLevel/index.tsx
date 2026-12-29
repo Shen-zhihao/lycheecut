@@ -43,8 +43,10 @@ export default function PeakLevel({
               kind: asset.kind,
               mode: 'peak',
               ...(clip.stem && { stem: clip.stem }),
-              start: start / 30,
-              end: Math.min(start + 17970, clip.in + (clip.sourceDuration ?? clip.duration)) / 30,
+              start: start / (app.timeline?.fps ?? 30),
+              end:
+                Math.min(start + 17970, clip.in + (clip.sourceDuration ?? clip.duration)) /
+                (app.timeline?.fps ?? 30),
               count: 1,
             },
             task.signal,

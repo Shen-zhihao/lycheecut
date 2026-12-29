@@ -1,6 +1,6 @@
 // 把片段局部关键帧映射到输出时钟，供画面变换、透明度和音频增益共用。
 const { sampleKeyframes } = require('./runtime/clipKeyframes.js');
-const { number } = require('./clipClock.cjs');
+const { number, MAX_TIMELINE_SECONDS } = require('./clipClock.cjs');
 
 const ranges = {
   x: [-100, 100],
@@ -11,7 +11,7 @@ const ranges = {
   volume: [-60, 12],
 };
 
-function checkPoints(channel, points) {
+function checkPoints(channel, points, maxFrames) {
   if (!Object.hasOwn(ranges, channel) || !Array.isArray(points) || points.length > 32)
     throw Error('关键帧通道无效或数量超过 32 个。');
   const [min, max] = ranges[channel];
@@ -20,7 +20,7 @@ function checkPoints(channel, points) {
     if (
       !Number.isSafeInteger(point?.frame) ||
       point.frame <= previous ||
-      Math.abs(point.frame) > 108000 ||
+      Math.abs(point.frame) > maxFrames ||
       !Number.isFinite(point.value) ||
       point.value < min ||
       point.value > max ||
@@ -42,21 +42,21 @@ function checkPoints(channel, points) {
 
 // 只在实际输出帧或音频块上采样。局部变速只改变素材进度，关键帧跟随工程播放头。
 function expression(points, offset, clip, clock, map, fps, channel) {
-  const rate = channel === 'volume' ? 300 : fps;
+  const rate = channel === 'volume' ? clock.volumeRate : fps;
   const ticks = clock.frames * (rate / fps);
   const origin = clock.first * (rate / fps);
   // perspective 的 on 从 1 开始。声音和透明度均已归零片内时间戳。
-  const axis = channel === 'volume' ? 'round(t*300)' : channel === 'opacity' ? `round(T*${fps})` : 'on-1';
+  const axis = channel === 'volume' ? `round(t*${rate})` : channel === 'opacity' ? `round(T*${fps})` : 'on-1';
   const cuts = [0];
   for (const point of points) {
     const frame = point.frame - offset;
     if (frame <= 0 || frame >= clip.duration) continue;
-    const tick = Math.ceil(map.toOutput((clip.start + frame) / 30) * rate - 1e-7) - origin;
+    const tick = Math.ceil(map.toOutput((clip.start + frame) / clock.projectFps) * rate - 1e-7) - origin;
     if (tick > cuts.at(-1) && tick < ticks) cuts.push(tick);
   }
   cuts.push(ticks);
   function sample(tick) {
-    const local = map.toSource((origin + tick) / rate) * 30 - clip.start;
+    const local = map.toSource((origin + tick) / rate) * clock.projectFps - clip.start;
     // 时间互转的尾数不能让保持段跨过切点后再多留一帧。
     const frame = Math.abs(local - Math.round(local)) < 1e-7 ? Math.round(local) : local;
     return sampleKeyframes(points, offset + Math.max(0, Math.min(clip.duration, frame)), 0);
@@ -96,16 +96,17 @@ function keyframeExpressions(clip, effects, clock, map, fps) {
   const { keyframes, keyframeOffset = 0 } = effects;
   const result = {};
   if (keyframes === undefined) return result;
+  const maxFrames = MAX_TIMELINE_SECONDS * clock.projectFps;
   if (
     !keyframes ||
     typeof keyframes !== 'object' ||
     Array.isArray(keyframes) ||
     !Number.isSafeInteger(keyframeOffset) ||
-    Math.abs(keyframeOffset) > 108000
+    Math.abs(keyframeOffset) > maxFrames
   )
     throw Error('关键帧或起始偏移无效。');
   for (const [channel, points] of Object.entries(keyframes)) {
-    checkPoints(channel, points);
+    checkPoints(channel, points, maxFrames);
     if (points.length) result[channel] = expression(points, keyframeOffset, clip, clock, map, fps, channel);
   }
   return result;

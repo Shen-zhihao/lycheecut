@@ -10,6 +10,7 @@ import {
   type Permission,
 } from '@/pages/smartEdit/components/McpSharing/lib/headlessAccess';
 import type { EditorController } from '@/pages/smartEdit/lib/editorController';
+import LocalWorkspace from '@/pages/smartEdit/components/McpSharing/components/HeadlessAccess/components/LocalWorkspace';
 import './style.css';
 
 interface HeadlessAccessProps {
@@ -39,7 +40,7 @@ export default function HeadlessAccess({ app, blocked }: HeadlessAccessProps) {
   const [copyMessage, setCopyMessage] = useState('');
   const session = useRef<ReturnType<typeof accessSession> | null>(null);
   const copying = useRef(false);
-  const { access, pending, error, message } = status;
+  const { access, pending, error, message, agentToken } = status;
   const disabled = !!pending || blocked || !loggedIn || app.storage.changing;
   const roots = JSON.stringify([app.storage.config?.active_root, app.storage.config?.previous_roots]);
 
@@ -60,14 +61,14 @@ export default function HeadlessAccess({ app, blocked }: HeadlessAccessProps) {
     return discard;
   }, [workspaceId, app.token, app.apiBase, roots, app.storage.changing]);
 
-  async function copyConfig() {
+  async function copyConfig(token?: string) {
     const current = session.current;
     if (!current || !access || disabled || copying.current) return;
     copying.current = true;
     try {
-      await navigator.clipboard.writeText(configuration(access.command));
+      await navigator.clipboard.writeText(configuration(access.command, token));
       if (current === session.current)
-        setCopyMessage('已复制无界面配置，粘贴到本机 Codex 的 MCP 设置中即可。');
+        setCopyMessage(token ? '已复制通用 Agent 配置，请妥善保管连接凭据。' : '已复制签名 Codex 专用配置。');
     } catch {
       if (current === session.current) setCopyMessage('无法写入剪贴板，请展开配置并手动复制。');
     } finally {
@@ -92,8 +93,8 @@ export default function HeadlessAccess({ app, blocked }: HeadlessAccessProps) {
   }
   const revoke = action(
     'revoke',
-    '撤销全部无界面授权',
-    '撤销本机记录的无界面授权，包括工程、目录和桌面唤起。桌面配对设置保持不变。'
+    '撤销账号工作区授权',
+    '撤销当前账号的无界面权限，包括工程、目录和桌面唤起。独立本机工作区与桌面配对保持不变。'
   );
 
   return (
@@ -102,7 +103,7 @@ export default function HeadlessAccess({ app, blocked }: HeadlessAccessProps) {
         variant="ghost"
         size="sm"
         label="无界面 MCP"
-        title="管理本机 Codex 无界面授权与独立配置"
+        title="管理无界面 Agent 授权与连接配置"
         disabled={app.storage.changing}
         onClick={() => {
           if (open || session.current) return;
@@ -118,7 +119,7 @@ export default function HeadlessAccess({ app, blocked }: HeadlessAccessProps) {
       {open && (
         <FormDialog
           title="无界面 MCP"
-          subtitle="仅限本机官方签名的 Codex"
+          subtitle="本机 MCP 客户端 · 标准 stdio"
           size="compact"
           className="headless-access"
           trackChanges={false}
@@ -165,7 +166,7 @@ export default function HeadlessAccess({ app, blocked }: HeadlessAccessProps) {
                 <h3>{confirmation.label}</h3>
                 <p>{confirmation.detail}</p>
                 <p>
-                  变更会使无界面连接的旧快照、候选和回执失效。请先保存要保留的草稿。操作结果不明时不要重复提交。
+                  变更会使旧配置中的通用凭据、快照、候选和回执失效。请先保存要保留的草稿。操作结果不明时不要重复提交。
                 </p>
               </>
             ) : (
@@ -173,8 +174,9 @@ export default function HeadlessAccess({ app, blocked }: HeadlessAccessProps) {
                 <p>
                   桌面配对（--pair）连接当前打开的工程。无界面模式（--headless）单独授权，可在编辑器关闭后处理已保存的工程。
                 </p>
+                <LocalWorkspace />
                 {!loggedIn ? (
-                  <p role="status">访客不能管理或使用无界面授权。请先从账号入口登录，再回来检查授权。</p>
+                  <p role="status">要使用已有账号工程，请先登录。独立本机工作区可直接在终端授权。</p>
                 ) : (
                   <>
                     {!access && (
@@ -194,7 +196,7 @@ export default function HeadlessAccess({ app, blocked }: HeadlessAccessProps) {
                             ? action(
                                 'list',
                                 '授权工程清单',
-                                '允许 Codex 持续列出当前账号和工作区的本机工程名与保存版本。不会开启工程读写。'
+                                '允许官方签名的 Codex 列出当前账号和工作区的工程名与保存版本。未授予读写权限。其他 Agent 需另行生成配置。'
                               )
                             : access.edit
                               ? action(
@@ -235,7 +237,7 @@ export default function HeadlessAccess({ app, blocked }: HeadlessAccessProps) {
                                 : action(
                                     'desktop',
                                     '授权桌面唤起',
-                                    '仅在你明确要求查看时，允许 Codex 唤起桌面并打开指定的已保存版本。未保存的工程不会被替换。'
+                                    '仅在你明确要求查看时，允许已授权的 Agent 唤起桌面并打开指定的已保存版本。未保存的工程不会被替换。'
                                   )}
                             </div>
                             <div className="headless-row">
@@ -297,15 +299,63 @@ export default function HeadlessAccess({ app, blocked }: HeadlessAccessProps) {
                             )}
                           </>
                         )}
+                        {access.enabled && access.generation && (
+                          <>
+                            <div className="headless-row">
+                              <strong>通用 Agent · {access.agentEnabled ? '已启用' : '未启用'}</strong>
+                              {action(
+                                'issueAgent',
+                                access.agentEnabled ? '重新生成通用 Agent 配置' : '生成通用 Agent 配置',
+                                '持有此配置的本机 Agent 将获得当前账号工作区上方列出的全部权限。凭据仅在生成时显示，重新生成会使旧配置失效。'
+                              )}
+                              {access.agentEnabled &&
+                                action(
+                                  'stopAgent',
+                                  '停用通用 Agent',
+                                  '立即停用当前账号的通用连接凭据，保留签名 Codex 和独立本机工作区的授权。'
+                                )}
+                            </div>
+                            <p className="headless-hint">
+                              请先选好权限。变更权限后需重新生成配置。请保留 env，仅粘贴到可信客户端的本机 MCP
+                              设置。
+                            </p>
+                            {agentToken && (
+                              <div className="headless-agent-config">
+                                <Button
+                                  size="sm"
+                                  variant="primary"
+                                  disabled={disabled}
+                                  onClick={() => copyConfig(agentToken)}
+                                >
+                                  复制通用 Agent 配置
+                                </Button>
+                                <p className="headless-hint">
+                                  含访问凭据，请勿分享。关闭面板或重新检查后将不再显示。
+                                </p>
+                                <details>
+                                  <summary>查看通用配置（含访问凭据）</summary>
+                                  <pre className="mcp-config-preview">
+                                    {configuration(access.command, agentToken)}
+                                  </pre>
+                                </details>
+                              </div>
+                            )}
+                          </>
+                        )}
                         <div className="headless-row">
-                          <strong>独立配置</strong>
-                          <Button size="sm" variant="secondary" disabled={disabled} onClick={copyConfig}>
-                            复制无界面 JSON 配置
+                          <strong>签名 Codex 专用</strong>
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            disabled={disabled}
+                            onClick={() => copyConfig()}
+                          >
+                            复制 Codex 配置
                           </Button>
                         </div>
                         {copyMessage && <p role="status">{copyMessage}</p>}
                         <details>
-                          <summary>查看 --stdio --headless 配置</summary>
+                          <summary>查看 Codex 的 --stdio --headless 配置</summary>
                           <pre className="mcp-config-preview">{configuration(access.command)}</pre>
                         </details>
                         <p className="headless-hint">

@@ -64,7 +64,7 @@ export default function TrackHeader({
       track.id,
       headers('[data-audio-source]').map((header) => header.dataset)
     );
-  const { lock, action, solo, items, blocked } = trackMenu({
+  const { lock, action, solo, sync, items, blocked } = trackMenu({
     track,
     linked,
     visible,
@@ -113,7 +113,25 @@ export default function TrackHeader({
           }
         }}
       >
-        <strong className="track-badge">{badge}</strong>
+        <Button
+          variant="bare"
+          className="track-badge channel-sync"
+          aria-label={label + ' · ' + sync.label}
+          aria-pressed={track.syncLocked ?? 'mixed'}
+          disabled={!sync.run}
+          title={
+            sync.reason ||
+            (track.syncLocked === undefined
+              ? '自动随动 · 主轨波纹时跟随空闲轨，点击开启同步锁'
+              : track.syncLocked
+                ? '同步锁开启 · 插入和波纹时随动，点击关闭'
+                : '同步锁关闭 · 不跟随其他轨道，右键可恢复自动')
+          }
+          onClick={sync.run}
+        >
+          {badge}
+          {track.syncLocked && <Icon name="link" size={11} />}
+        </Button>
         <span className="timeline-track-name">{name}</span>
         <Button
           variant="bare"

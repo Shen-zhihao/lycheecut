@@ -1,6 +1,6 @@
 // 右键要求绑定点击时的片段，普通助手仍使用原选区和工程候选。
 import { speechWindow, subtitleReview } from '@/domain/multitrack';
-import type { TimelineChange, TimelineProposal } from '@/domain/timelineEditing';
+import { timelineContextLimits, type TimelineChange, type TimelineProposal } from '@/domain/timelineEditing';
 import { readSpeech, type SourceSpeech } from '@/domain/timelineSpeech';
 import type { runScopedMedia } from '@/lib/scopedMedia';
 import type { EditorController } from '@/pages/smartEdit/lib/editorController';
@@ -9,13 +9,13 @@ import {
   automaticCutProblem,
   captureTimeline,
   partitionClipCaptions,
+  timelineContextMedia,
   type EditScope,
   type EditSnapshot,
   type TimelinePlan,
 } from '@/pages/smartEdit/lib/editProposal';
 import { clipProblem, trackAudible } from '@/pages/smartEdit/lib/timelineInteraction';
 import { availableMedia } from '@/pages/smartEdit/components/MediaLibrary/lib/libraryItems';
-import { sourceFrames } from '@/pages/smartEdit/components/MediaLibrary/lib/sourceRange';
 import {
   parseProposal,
   planSelectedChanges,
@@ -87,7 +87,10 @@ export function inspectIntent(app: Source, selection: EditScope, intent: LocalEd
   const track = timeline.tracks.find((entry) => entry.id === clip.track);
   const asset = app.assets[clip.asset];
   if (!track || clip.disabled) return '请先启用所选片段。';
-  if (!availableMedia(asset) || !sourceFrames(asset)) return '所选素材离线或不可用，请先重新关联。';
+  const input = timelineContextMedia(timeline, app.assets);
+  if (typeof input === 'string') return input;
+  if (!availableMedia(asset) || (asset.kind !== 'image' && !Number.isFinite(asset.duration)))
+    return '所选素材离线或不可用，请先重新关联。';
   const problem = clipProblem(timeline, clip, clip, asset);
   if (problem) return problem;
   const primary = timeline.tracks.find((item) => item.kind === 'video');
@@ -124,7 +127,9 @@ export function inspectIntent(app: Source, selection: EditScope, intent: LocalEd
     .sort((left, right) => left.start - right.start);
   const window = speechWindow(clip, lane.indexOf(clip), lane);
   const partition =
-    intent.kind === 'transcribe' ? partitionClipCaptions(app.editing.captions, window) : undefined;
+    intent.kind === 'transcribe'
+      ? partitionClipCaptions(app.editing.captions, window, timeline.fps)
+      : undefined;
   if (typeof partition === 'string') return partition;
   if (partition && subtitleReview(timeline, app.assets, partition.outside))
     return '段外字幕时码待核对，请先在文稿中核对时间。';
@@ -170,7 +175,7 @@ export function captureIntent(
     id,
     frame,
     scope,
-    transcript ? 2000 : 100,
+    transcript ? 2000 : timelineContextLimits.captions,
     target.window,
     kind === 'broll' ? { id: 'broll', version: 1, options: { maxCount: 3 } } : undefined
   );
@@ -244,6 +249,7 @@ export function planAssistantChanges(
   proposal: AssistantProposal,
   excluded: number[]
 ) {
+  if (app.timeline?.fps !== snapshot.context.fps) throw Error('工程帧率已变化，请重新生成方案。');
   if (snapshot.intent) {
     const target = inspectIntent(app, snapshot.scope, snapshot.intent);
     if (typeof target === 'string') throw Error(target);
@@ -326,6 +332,9 @@ export async function requestEdit({
   const snapshot = captureIntent(app, id, playheadFrame, selection, intent, speech);
   let reply: TimelineProposal | undefined;
   if (!localRecognition(draft)) {
+    // 本地整段识别可以生成 2000 句，附加模型校对仍受普通助手的单轮上限约束。
+    if (snapshot.context.captions.length > timelineContextLimits.captions)
+      throw Error('一次最多处理 100 句，请缩短选段。');
     const referenced = snapshot.context.assets
       .filter((asset) => referencedAssets.includes(snapshot.slots.get(asset.id) ?? ''))
       .map((asset) => asset.id);

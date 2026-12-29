@@ -143,7 +143,13 @@ fn join_episodes_preserves_order_canvas_and_audio() {
         assert!(file.name.contains(&format!("第{:02}集", index + 4)));
     }
     assert!(run(true).is_err());
-    assert_eq!(fs::read_dir(work.join("projects")).unwrap().count(), 1);
+    assert_eq!(
+        fs::read_dir(work.join("projects"))
+            .unwrap()
+            .filter(|entry| entry.as_ref().unwrap().file_name() != "backups")
+            .count(),
+        1
+    );
     assert_eq!(fs::read_dir(work.join("staging")).unwrap().count(), 0);
     assert_eq!(fs::read_dir(work.join("cache")).unwrap().count(), 0);
 }

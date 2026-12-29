@@ -297,7 +297,13 @@ fn same_revision_two_writers() {
         )
         .unwrap();
     assert_ne!(copy["projectId"], second["projectId"]);
-    assert_eq!(fs::read_dir(root.0.join("projects")).unwrap().count(), 2);
+    assert_eq!(
+        fs::read_dir(root.0.join("projects"))
+            .unwrap()
+            .filter(|entry| entry.as_ref().unwrap().file_name() != "backups")
+            .count(),
+        2
+    );
     assert_eq!(
         first
             .dispatch("get_edit_context", &json!({}), &grant, &config, || Ok(()))
@@ -991,6 +997,10 @@ fn preview_confirm_save_export_and_verify() {
         .is_err());
     grant.preview = true;
     let preview = media_result(&mut projects, &grant, &config, "render_preview", render);
+    let reviewed_digest = crate::media_sha256(std::path::Path::new(
+        preview["localFile"]["path"].as_str().unwrap(),
+    ))
+    .unwrap();
     let chunk=projects.dispatch("read_preview",&json!({"snapshotId":snapshot,"candidateId":candidate,"previewId":preview["previewId"],"offset":0}),&grant,&config,||Ok(())).unwrap();
     assert!(chunk["bytes"].as_u64().unwrap() > 0);
     let mut apply = json!({"snapshotId":snapshot,"operationId":Uuid::new_v4(),"candidateId":candidate,"previewId":preview["previewId"],"userConfirmed":true});
@@ -1045,6 +1055,8 @@ fn preview_confirm_save_export_and_verify() {
         export.clone(),
     );
     assert!(path.is_file());
+    assert_eq!(result["reusedPreview"], true);
+    assert_eq!(crate::media_sha256(&path).unwrap(), reviewed_digest);
     export["operationId"] = json!(Uuid::new_v4());
     assert_eq!(
         projects
@@ -1175,7 +1187,7 @@ fn open_saved_revision_only() {
         .is_ok());
     let file = fs::read_dir(root.0.join("projects"))
         .unwrap()
-        .next()
+        .find(|entry| entry.as_ref().unwrap().file_name() != "backups")
         .unwrap()
         .unwrap()
         .path();
@@ -1219,7 +1231,13 @@ fn lost_create_reply() {
         &json!({"name":"changed","operationId":request["operationId"]})
     )
     .is_err());
-    assert_eq!(fs::read_dir(root.0.join("projects")).unwrap().count(), 1);
+    assert_eq!(
+        fs::read_dir(root.0.join("projects"))
+            .unwrap()
+            .filter(|entry| entry.as_ref().unwrap().file_name() != "backups")
+            .count(),
+        1
+    );
 }
 
 #[test]

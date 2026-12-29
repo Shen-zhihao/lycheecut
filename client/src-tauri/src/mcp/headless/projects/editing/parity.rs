@@ -105,7 +105,7 @@ pub(super) fn changes(active: &Active, args: &Value) -> Reply {
     }
     Ok(json!({"changes":rows}))
 }
-fn ordinal(value: &Value, prefix: char, max: usize) -> bool {
+pub(super) fn ordinal(value: &Value, prefix: char, max: usize) -> bool {
     value
         .as_str()
         .and_then(|id| id.strip_prefix(prefix))
@@ -261,6 +261,8 @@ pub(super) fn review(
         "missing_asset",
         "possible_repeat",
         "possible_filler",
+        "possible_retake",
+        "possible_tangent",
         "overlap",
         "no_captions",
         "no_speech",
@@ -360,9 +362,14 @@ fn timed_transcript_and_actual_silent_gap_produce_consistent_candidates() {
     let snapshot = &saved["snapshotId"];
     let context = json!({"snapshotId":snapshot});
     grant.processing = true;
-    if !Runtime::resolve(&config).unwrap().transcription() {
-        let allowed = projects.actions(&grant, &config);
-        assert!(!allowed.contains(&"transcribe_media") && !allowed.contains(&"auto_edit"));
+    let runtime = Runtime::resolve(&config).unwrap();
+    let allowed = projects.actions(&grant, &config);
+    assert_eq!(
+        allowed.contains(&"transcribe_media"),
+        runtime.has_model("small") || runtime.has_model("medium")
+    );
+    if !runtime.has_model("small") {
+        assert!(!allowed.contains(&"auto_edit"));
         let request = json!({"snapshotId":snapshot,"operationId":Uuid::new_v4()});
         assert_eq!(call!("transcribe_media", request), Err(BUSY));
         assert!(call!("get_edit_context", json!({})).unwrap()["activeJobId"].is_null());
@@ -441,4 +448,35 @@ fn timed_transcript_and_actual_silent_gap_produce_consistent_candidates() {
         call!("read_script", json!({"snapshotId":copied["snapshotId"]})).unwrap()["total"],
         0
     );
+}
+
+#[test]
+fn presets_are_unambiguous_and_legacy_times_remain_valid() {
+    for (name, ms) in [("light", 400), ("standard", 200), ("aggressive", 100)] {
+        assert_eq!(keep(&json!({"preset":name})), Ok(ms));
+        assert_eq!(keep(&json!({"preset":name,"keepMs":ms})), Err(INVALID));
+    }
+    assert_eq!(keep(&json!({})), Ok(400));
+    assert_eq!(keep(&json!({"keepMs":240})), Ok(240));
+    assert_eq!(keep(&json!({"preset":"maximum"})), Err(INVALID));
+}
+
+#[test]
+fn first_video_fits_once_and_preserves_explicit_canvas() {
+    let mut doc = Document::blank("temporary", "untitled").unwrap();
+    doc.fit_first_video(Some((3840, 2160))).unwrap();
+    let dims = |doc: &Document| {
+        let t = doc.timeline().unwrap();
+        (t["width"].as_u64().unwrap(), t["height"].as_u64().unwrap())
+    };
+    assert_eq!(dims(&doc), (1920, 1080));
+    doc.fit_first_video(Some((1080, 1920))).unwrap();
+    assert_eq!(dims(&doc), (1920, 1080));
+    let mut vertical = Document::blank("temporary", "portrait").unwrap();
+    vertical.fit_first_video(Some((1080, 1920))).unwrap();
+    assert_eq!(dims(&vertical), (1080, 1920));
+    let mut preset = Document::blank("temporary", "square").unwrap();
+    preset.set_canvas(1080, 1080).unwrap();
+    preset.fit_first_video(Some((1920, 1080))).unwrap();
+    assert_eq!(dims(&preset), (1080, 1080));
 }

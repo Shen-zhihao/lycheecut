@@ -2,8 +2,10 @@
 const tolerance = 1e-9;
 export function pauseBounds(captions, scope) {
   const { start, end, fps, keepFrames } = scope;
-  const index = captions.findIndex((caption, position) => Math.round(caption.end * fps) === start &&
-    Math.round(captions[position + 1]?.start * fps) === end);
+  const index = captions.findIndex(
+    (caption, position) =>
+      Math.round(caption.end * fps) === start && Math.round(captions[position + 1]?.start * fps) === end
+  );
   if (index < 0) throw Error('停顿与字幕边界不一致，请重新核对。');
   const leftEnd = Math.max(start, Math.ceil(captions[index].end * fps - tolerance));
   const rightStart = Math.min(end, Math.floor(captions[index + 1].start * fps + tolerance));
@@ -22,29 +24,43 @@ export function pauseCut(bounds, keepFrames, sourceFrames, previous) {
   return { start, end, sourceFrames, music: false };
 }
 
-export function projectPause(clips, captions, cut) {
+export function projectPause(clips, captions, cut, fps = 30) {
   const { start, end } = cut;
-  if (captions.some(item => item.start * 30 < end - tolerance && start + tolerance < item.end * 30)) {
+  if (captions.some((item) => item.start * fps < end - tolerance && start + tolerance < item.end * fps)) {
     throw Error('候选切点会截断字幕，请先校对时间。');
   }
   const removed = end - start;
+  const shift = (seconds) => (seconds * fps - removed) / fps;
   return {
-    clips: clips.flatMap(clip => {
+    clips: clips.flatMap((clip) => {
       const finish = clip.start + clip.duration;
       const kept = [];
       if (clip.start < start) kept.push({ ...clip, duration: Math.min(finish, start) - clip.start });
       if (finish > end) {
         const from = Math.max(clip.start, end);
         kept.push({
-          ...clip, id: kept.length ? crypto.randomUUID() : clip.id, start: from - removed,
-          in: clip.in + from - clip.start, duration: finish - from,
+          ...clip,
+          id: kept.length ? crypto.randomUUID() : clip.id,
+          start: from - removed,
+          in: clip.in + from - clip.start,
+          duration: finish - from,
         });
       }
       return kept;
     }),
-    captions: captions.map(caption => {
-      if (caption.end * 30 <= start + tolerance) return caption;
-      return { ...caption, start: (caption.start * 30 - removed) / 30, end: (caption.end * 30 - removed) / 30 };
+    captions: captions.map((caption) => {
+      if (caption.end * fps <= start + tolerance) return caption;
+      // 字幕和逐词高亮使用同一条工程时钟。逐刀移动时保持时间表与原句绑定。
+      const line = { ...caption, start: shift(caption.start), end: shift(caption.end) };
+      const timing = caption.word_timing;
+      if (timing && timing.start === caption.start && timing.end === caption.end) {
+        line.word_timing = {
+          start: line.start,
+          end: line.end,
+          words: timing.words.map((word) => ({ ...word, start: shift(word.start), end: shift(word.end) })),
+        };
+      } else delete line.word_timing;
+      return line;
     }),
   };
 }

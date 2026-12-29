@@ -1,5 +1,11 @@
 // 只传当前工程已授权的素材标识和音频参数。原生层解析路径、管理临时文件和取消。
-import type { Timeline, TimelineClip, TimelineTrack } from '@/domain/timeline';
+import {
+  isTimelineFps,
+  timelineLimits,
+  type Timeline,
+  type TimelineClip,
+  type TimelineTrack,
+} from '@/domain/timeline';
 import { invoke, isDesktop } from '@/native';
 import type { EditorController } from '@/pages/smartEdit/lib/editorController';
 
@@ -116,7 +122,13 @@ function channelFields(track: TimelineTrack) {
   };
 }
 function snapshot(app: EditorController, timeline: Timeline, clipIds: string[]) {
-  const { width, height, version, fps, tracks, master } = timeline;
+  const { width, height, version, fps = 30, tracks, master } = timeline;
+  if (
+    !isTimelineFps(fps) ||
+    tracks.length > timelineLimits.tracks ||
+    timeline.clips.length > timelineLimits.clips
+  )
+    throw Error(messages.get('invalid'));
   const selection = clipIds.length
     ? clipIds.map((id) => {
         const item = timeline.clips.find((clip) => clip.id === id);
@@ -191,6 +203,8 @@ async function request(
 }
 
 export async function readMeters(app: EditorController, signal: AbortSignal): Promise<MeterEnvelope> {
+  const fps = app.timeline?.fps ?? 30;
+  const frames = Math.max(1, Math.round(app.timeMap.duration * fps));
   const result = await request(app, 'meters', [], signal);
   if (
     !record(result) ||
@@ -200,13 +214,13 @@ export async function readMeters(app: EditorController, signal: AbortSignal): Pr
     result.rate > 30 ||
     !Array.isArray(result.channels) ||
     !result.channels.length ||
-    result.channels.length > 9
+    result.channels.length > timelineLimits.tracks + 1
   )
     throw invalid();
   const rate = result.rate;
   const ids = new Set<string | null>();
   const channels: MeterEnvelope['channels'] = [];
-  const expected = Math.ceil((Math.max(1, Math.round(app.timeMap.duration * 30)) * rate) / 30) * 2;
+  const expected = Math.ceil((frames * rate) / fps) * 2;
   for (const row of result.channels) {
     if (!record(row)) throw invalid();
     const { id, peaks } = row;
@@ -259,13 +273,14 @@ export async function matchWaveforms(
   targetId: string,
   signal: AbortSignal
 ): Promise<WaveformMatch> {
+  const maxFrames = timelineLimits.assetSeconds * (app.timeline?.fps ?? 30);
   const result = await request(app, 'sync', [referenceId, targetId], signal);
   if (!record(result)) throw invalid();
   const { offsetFrames, confidence, matchedFrames } = result;
   if (
     typeof offsetFrames !== 'number' ||
     !Number.isSafeInteger(offsetFrames) ||
-    Math.abs(offsetFrames) > 108000 ||
+    Math.abs(offsetFrames) > maxFrames ||
     typeof confidence !== 'number' ||
     !Number.isFinite(confidence) ||
     confidence < 0 ||
@@ -273,7 +288,7 @@ export async function matchWaveforms(
     typeof matchedFrames !== 'number' ||
     !Number.isSafeInteger(matchedFrames) ||
     matchedFrames < 1 ||
-    matchedFrames > 108000
+    matchedFrames > maxFrames
   )
     throw invalid();
   return { offsetFrames, confidence, matchedFrames };

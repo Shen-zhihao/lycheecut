@@ -22,9 +22,7 @@ interface SceneCutsProps {
 }
 
 type Analysis =
-  | { state: 'running'; progress: number }
-  | { state: 'failed' }
-  | { state: 'ready'; review: SceneReview };
+  { state: 'running'; progress: number } | { state: 'failed' } | { state: 'ready'; review: SceneReview };
 
 const pageSize = 8;
 
@@ -61,7 +59,7 @@ export default function SceneCuts({ app, clip, close, locked }: SceneCutsProps) 
     void analyzeScenes(source, load, signal, (progress) => setAnalysis({ state: 'running', progress }))
       .then((review) => {
         if (signal.aborted) return;
-        const fits = review.frames.length + source.timeline.clips.length <= 100;
+        const fits = review.frames.length + source.timeline.clips.length <= 1000;
         setSelected(new Set(fits ? review.frames : []));
         setAnalysis({ state: 'ready', review });
       })

@@ -1,6 +1,8 @@
 // 多轨基础结构、工程素材绑定与分割规则。
 import type { EditorAsset } from './types.ts';
 import { validClipOverlaps } from '../../renderer/runtime/timelineBounds.js';
+import { graphicEnd, type TimelineGraphic } from '../../renderer/runtime/graphics.js';
+export { graphicEnd, validateGraphics, type TimelineGraphic } from '../../renderer/runtime/graphics.js';
 
 export interface MixChannel {
   gainDb?: number;
@@ -21,6 +23,8 @@ export interface TimelineTrack extends MixChannel {
   muted: boolean;
   hidden: boolean;
   locked?: boolean;
+  /** 未设置时沿用旧工程规则，只在主轨波纹操作中跟随空闲轨。 */
+  syncLocked?: boolean;
   solo?: boolean;
   height?: number;
   color?: string;
@@ -116,11 +120,49 @@ export interface TimelineAdjustment {
   disabled?: boolean;
   effects: ClipEffects;
 }
+// 这些关系要求移动时保留成员间的起点差。普通分离原声可独立移动。
+export function linkedClipGroups(clips: readonly TimelineClip[]): TimelineClip[][] {
+  const groups = new Map<string, TimelineClip[]>();
+  const pictures = new Set(
+    clips.flatMap((clip) => (clip.splitLinked && clip.detachedFrom ? [clip.detachedFrom] : []))
+  );
+  for (const clip of clips) {
+    const link = clip.splitLinked ? clip.detachedFrom : pictures.has(clip.id) ? clip.id : undefined;
+    for (const key of [
+      clip.groupId && 'group:' + clip.groupId,
+      clip.compoundId && 'compound:' + clip.compoundId,
+      clip.stemPair && 'stem:' + clip.stemPair,
+      link && 'audio:' + link,
+    ]) {
+      if (!key) continue;
+      const members = groups.get(key);
+      if (members) members.push(clip);
+      else groups.set(key, [clip]);
+    }
+  }
+  return [...groups.values()];
+}
+
+export const timelineLimits = {
+  assetSeconds: 3600,
+  projectSeconds: 7200,
+  tracks: 24,
+  clips: 1000,
+  assets: 1024,
+} as const;
+
+export type TimelineFps = 24 | 25 | 30 | 50 | 60;
+
+export function isTimelineFps(value: unknown): value is TimelineFps {
+  return value === 24 || value === 25 || value === 30 || value === 50 || value === 60;
+}
+
 export interface Timeline {
   master?: MasterMix;
   adjustments?: TimelineAdjustment[];
+  graphics?: TimelineGraphic[];
   version: 1;
-  fps: 30;
+  fps: TimelineFps;
   width: number;
   height: number;
   tracks: TimelineTrack[];
@@ -130,21 +172,34 @@ export interface Timeline {
   clips: TimelineClip[];
 }
 
-export const emptyTimeline = (): Timeline => ({
-  version: 1,
-  fps: 30,
-  width: 1080,
-  height: 1440,
-  // 轨道从底层向上保存，时间轴从上到下显示。
-  tracks: [
-    { id: 'a1', name: '音频 1', kind: 'audio', muted: false, hidden: false },
-    { id: 'v1', name: '视频 1', kind: 'video', muted: false, hidden: false },
-  ],
-  clips: [],
-});
+// 片尾图文与隐藏图层也决定节目时长，隐藏时仍保持时钟。
+export function timelineFrames(timeline: Pick<Timeline, 'clips' | 'graphics'>) {
+  return Math.max(graphicEnd(timeline.graphics), ...timeline.clips.map((clip) => clip.start + clip.duration));
+}
+
+export function emptyTimeline(fps: TimelineFps = 30): Timeline {
+  if (!isTimelineFps(fps)) throw Error('不支持该时间线帧率。');
+  return {
+    version: 1,
+    fps,
+    width: 1080,
+    height: 1440,
+    // 轨道从底层向上保存，时间轴从上到下显示。
+    tracks: [
+      { id: 'a1', name: '音频 1', kind: 'audio', muted: false, hidden: false },
+      { id: 'v1', name: '视频 1', kind: 'video', muted: false, hidden: false },
+    ],
+    clips: [],
+  };
+}
 
 export function timelineAssetSlot() {
   return 'asset_' + crypto.randomUUID().replaceAll('-', '').slice(0, 20);
+}
+
+function checkAssetCount(assets: Record<string, EditorAsset>) {
+  if (Object.keys(assets).length > timelineLimits.assets)
+    throw Error('单工程最多 1024 项素材，请先清理未使用的素材。');
 }
 
 // 只有当前工程明确绑定的素材可以沿用，不能按文件名或摘要猜测旧项目的来源。
@@ -169,6 +224,7 @@ export function bindTimelineAssets(timeline: Timeline, assets: Record<string, Ed
     }
     return { ...clip, asset: slot };
   });
+  checkAssetCount(bound);
   return slots.size ? { timeline: { ...timeline, clips }, assets: bound } : { timeline, assets };
 }
 
@@ -176,6 +232,7 @@ export function freeEditTimeline(timeline: Timeline | undefined, assets: Record<
   const base = timeline ?? emptyTimeline();
   if (base.clips.length) return bindTimelineAssets(base, assets);
   const main = assets.main ?? assets.source_main;
+  const duration = Math.floor((main?.duration ?? 0) * base.fps + 0.01);
   const track = base.tracks.find((item) => item.kind === 'video');
   if (
     !track ||
@@ -184,12 +241,13 @@ export function freeEditTimeline(timeline: Timeline | undefined, assets: Record<
     !main.path ||
     !main.asset_id ||
     !main.duration ||
-    !Number.isFinite(main.duration)
+    !Number.isFinite(main.duration) ||
+    duration < 1
   ) {
+    checkAssetCount(assets);
     return { timeline: base, assets };
   }
-  const duration = Math.min(108000, Math.floor(main.duration * base.fps + 0.01));
-  if (duration < 1) return { timeline: base, assets };
+  if (main.duration > timelineLimits.assetSeconds) throw Error('单个素材不能超过 60 分钟。');
   const slot = timelineAssetSlot();
   const clip = {
     id: crypto.randomUUID(),
@@ -202,7 +260,9 @@ export function freeEditTimeline(timeline: Timeline | undefined, assets: Record<
     fade_in: 0,
     fade_out: 0,
   };
-  return { timeline: { ...base, clips: [clip] }, assets: { ...assets, [slot]: main } };
+  const bound = { ...assets, [slot]: main };
+  checkAssetCount(bound);
+  return { timeline: { ...base, clips: [clip] }, assets: bound };
 }
 
 // 自动导入只使用正常播放的轨道，保留静音、隐藏及助手空镜轨的设置。
@@ -215,7 +275,9 @@ export function planTrackAppend(timeline: Timeline, asset: EditorAsset, trackId?
       (trackId ? item.id === trackId : !item.hidden && !item.muted && !item.id.startsWith('overlay_'))
   );
   if (!track) throw Error(`请先添加或启用${kind === 'video' ? '视频' : '音频'}轨道。`);
-  if (timeline.clips.length >= 100) throw Error('单工程最多 100 个片段。');
+  if (timeline.clips.length >= timelineLimits.clips) throw Error('单工程最多 1000 个片段。');
+  if (asset.kind !== 'image' && (asset.duration ?? 0) > timelineLimits.assetSeconds)
+    throw Error('单个素材不能超过 60 分钟。');
   const duration =
     asset.kind === 'image' ? 5 * timeline.fps : Math.floor((asset.duration ?? 0) * timeline.fps + 0.01);
   if (!Number.isSafeInteger(duration) || duration < 1) throw Error('无法读取素材时长，请重新导入。');
@@ -223,7 +285,8 @@ export function planTrackAppend(timeline: Timeline, asset: EditorAsset, trackId?
     0,
     ...timeline.clips.filter((clip) => clip.track === track.id).map((clip) => clip.start + clip.duration)
   );
-  if (start + duration > 3600 * timeline.fps) throw Error('加入后将超过 60 分钟，请先缩短时间线。');
+  if (start + duration > timelineLimits.projectSeconds * timeline.fps)
+    throw Error('加入后将超过 120 分钟，请先缩短时间线。');
   return { track, start, duration };
 }
 
@@ -236,7 +299,7 @@ export function splitProblem(timeline: Timeline, id: string, frame: number): str
   }
   if (clip.splitLinked || timeline.clips.some((audio) => audio.splitLinked && audio.detachedFrom === id))
     return '请先合拢音画或解除拆分编辑联动。';
-  if (timeline.clips.length >= 100) return '分割后将超过 100 个片段，请先减少片段。';
+  if (timeline.clips.length >= timelineLimits.clips) return '分割后将超过 1000 个片段，请先减少片段。';
   // 切后两部分必须各有至少一帧处于叠化区之外。
   let first = clip.start + 1;
   let last = clip.start + clip.duration - 1;
@@ -254,6 +317,11 @@ export function splitProblem(timeline: Timeline, id: string, frame: number): str
     (clip.effects?.audioOut ?? 0) > clip.start + clip.duration - frame
   )
     return '此处切分会截断独立声音淡变，请先缩短声音淡变。';
+  if (clip.effects?.keyframes) {
+    const offset = (clip.effects.keyframeOffset ?? 0) + frame - clip.start;
+    if (!Number.isSafeInteger(offset) || Math.abs(offset) > timelineLimits.projectSeconds * timeline.fps)
+      return '分割后关键帧偏移超出范围。';
+  }
   if (clip.sourceDuration !== undefined) {
     const left = frame - clip.start;
     const used = Math.round((clip.sourceDuration * left) / clip.duration);

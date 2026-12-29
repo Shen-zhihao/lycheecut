@@ -1,5 +1,5 @@
 // 多轨显示行沿用工程片段和变速映射，原声行不参与保存、计费或渲染。
-import type { Timeline, TimelineClip, TimelineTrack } from '@/domain/timeline';
+import type { Timeline, TimelineClip, TimelineFps, TimelineTrack } from '@/domain/timeline';
 import type { clipTimeProjection } from '@/domain/multitrack';
 import type { LocalAsset } from '@/native';
 import type { TimeMap } from '@/pages/smartEdit/lib/timelineInteraction/runtime';
@@ -11,6 +11,7 @@ export interface TrackItem {
   end: number;
   caption?: string;
   clip?: TimelineClip;
+  fps?: TimelineFps;
   timeMap?: TimeMap;
   originalStart?: number;
   originalAudio?: boolean;
@@ -39,15 +40,15 @@ export function projectMediaWindow(
   end: number,
   projection: ReturnType<typeof clipTimeProjection> | undefined
 ) {
-  const { clip, asset, timeMap, offset = 0, originalStart = clip ? clip.start / 30 : 0 } = item;
+  const { clip, asset, timeMap, fps = 30, offset = 0, originalStart = clip ? clip.start / fps : 0 } = item;
   const first = Math.max(item.start, start);
   const last = Math.min(item.end, end);
   const sourceAt = (output: number) => {
     const time = timeMap ? timeMap.toSource(output) : output - item.start + originalStart;
-    return projection ? projection.sourceFrameAt(time * 30) / 30 : time - originalStart + offset;
+    return projection ? projection.sourceFrameAt(time * fps) / fps : time - originalStart + offset;
   };
   const timelineAt = (source: number) =>
-    projection ? projection.timelineFrameAt(source * 30) / 30 : source - offset + originalStart;
+    projection ? projection.timelineFrameAt(source * fps) / fps : source - offset + originalStart;
   const outputAt = (source: number) => {
     const time = timelineAt(source);
     return timeMap ? timeMap.toOutput(time) : time - originalStart + item.start;
@@ -64,8 +65,8 @@ export function projectMediaWindow(
   } else if (clip && freeze !== undefined) {
     const length = clip.sourceDuration ?? clip.duration;
     const frame = Math.min(length - 1, Math.max(0, Math.floor((freeze * length) / clip.duration)));
-    from = (clip.in + frame) / 30;
-    until = Math.min(asset?.duration ?? 0, (clip.in + frame + 1) / 30);
+    from = (clip.in + frame) / fps;
+    until = Math.min(asset?.duration ?? 0, (clip.in + frame + 1) / fps);
   }
   if (last <= first || !Number.isFinite(from) || !Number.isFinite(until) || until <= from) from = until = 0;
   const left = fixed ? first : Math.min(outputAt(from), outputAt(until));
@@ -90,6 +91,7 @@ export function timelineRows(
       .map((clip) => ({
         id: clip.id,
         clip,
+        fps: timeline.fps,
         name:
           (clip.stem === 'voice' ? '人声 · ' : clip.stem === 'background' ? '背景声 · ' : '') +
           (assets[clip.asset]?.name || '缺失素材'),

@@ -12,9 +12,14 @@ use std::{
 use tauri::Manager;
 use tauri_plugin_dialog::DialogExt;
 
-const LIMIT: u64 = 4 * 1024 * 1024;
+const LIMIT: u64 = 32 * 1024 * 1024;
+pub mod archive;
 #[cfg(target_os = "macos")]
 pub(crate) mod background;
+mod backup;
+mod catalog;
+pub(crate) mod graphics;
+mod relink;
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct ProjectAsset {
@@ -50,11 +55,16 @@ pub struct ProjectDraft {
     template_states: BTreeMap<String, TemplateState>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     timeline_active: Option<bool>,
+    // 仅由无界面新工程写入。桌面旧工程和手动设置的画布保持不变。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    follow_first_video: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     timeline: Option<serde_json::Value>,
     // The active timeline stays in the legacy fields for desktop and headless MCP.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     timeline_book: Option<serde_json::Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    media_catalog: Option<serde_json::Value>,
     #[serde(default = "default_template")]
     template_id: String,
     #[serde(default)]
@@ -145,6 +155,13 @@ pub struct OpenedProject {
     speech: BTreeMap<String, serde_json::Value>,
     speech_incomplete: bool,
 }
+#[derive(Default, Serialize)]
+pub struct RelinkReport {
+    assets: BTreeMap<String, SelectedAsset>,
+    missing_slots: Vec<String>,
+    ambiguous_slots: Vec<String>,
+    invalid_slots: Vec<String>,
+}
 pub fn valid_project_id(id: &str) -> bool {
     uuid::Uuid::parse_str(id).is_ok_and(|value| value.to_string() == id)
 }
@@ -155,7 +172,73 @@ fn valid_source_id(value: &str) -> bool {
             .bytes()
             .all(|c| c.is_ascii_alphanumeric() || c == b'_' || c == b'-')
 }
+fn validate_timeline(
+    timeline: &serde_json::Value,
+    assets: &BTreeMap<String, ProjectAsset>,
+) -> Result<(), String> {
+    let invalid = "工程时间线的帧率、轨道、片段数量或时长无效。";
+    let fields = timeline.as_object().ok_or(invalid)?;
+    let fps = match fields.get("fps") {
+        None => 30,
+        Some(value) => value
+            .as_u64()
+            .filter(|fps| matches!(fps, 24 | 25 | 30 | 50 | 60))
+            .ok_or(invalid)?,
+    };
+    if let Some(layers) = fields.get("graphics") {
+        graphics::validate(layers, fps, |slot| {
+            assets.get(slot).is_some_and(|asset| asset.kind == "image")
+        })?;
+    }
+    if let Some(tracks) = fields.get("tracks") {
+        let tracks = tracks.as_array().ok_or(invalid)?;
+        if tracks.len() > 24
+            || tracks.iter().any(|track| {
+                track
+                    .get("syncLocked")
+                    .is_some_and(|flag| !flag.is_boolean())
+            })
+        {
+            return Err(invalid.into());
+        }
+    }
+    if let Some(clips) = fields.get("clips") {
+        let clips = clips.as_array().ok_or(invalid)?;
+        if clips.len() > 1000 {
+            return Err(invalid.into());
+        }
+        for clip in clips {
+            let start = match clip.get("start") {
+                Some(value) => value.as_u64().ok_or(invalid)?,
+                None => 0,
+            };
+            let duration = clip["duration"].as_u64().ok_or(invalid)?;
+            if duration == 0
+                || start
+                    .checked_add(duration)
+                    .is_none_or(|end| end > 7200 * fps)
+            {
+                return Err(invalid.into());
+            }
+        }
+    }
+    Ok(())
+}
+
 fn validate(draft: &ProjectDraft) -> Result<(), String> {
+    if let Some(raw) = &draft.media_catalog {
+        catalog::validate(raw, &draft.assets)?;
+    }
+    if let Some(timeline) = &draft.timeline {
+        validate_timeline(timeline, &draft.assets)?;
+    }
+    if let Some(book) = &draft.timeline_book {
+        for tab in book["tabs"].as_array().ok_or("工程时间线列表无效。")? {
+            if let Some(timeline) = tab.pointer("/draft/timeline") {
+                validate_timeline(timeline, &draft.assets)?;
+            }
+        }
+    }
     if draft.template_states.len() > 60 {
         return Err("工程中模板版本过多，请另存工程。".into());
     }
@@ -194,7 +277,7 @@ fn validate(draft: &ProjectDraft) -> Result<(), String> {
         return Err("工程文案或参数过大，请缩小后保存。".into());
     }
     // Bindings and the persistent local media library share path-free asset references.
-    if !["light", "balanced", "fast"].contains(&draft.profile.as_str()) || draft.assets.len() > 256
+    if !["light", "balanced", "fast"].contains(&draft.profile.as_str()) || draft.assets.len() > 1024
     {
         return Err("工程设置不支持或素材数量过多。".into());
     }
@@ -264,24 +347,40 @@ fn locate(cfg: &storage::StorageConfig, id: &str) -> Result<PathBuf, String> {
         let dir = root.join("projects");
         storage::plain_path(&dir)?;
         let path = dir.join(format!("{id}.json"));
-        if path.exists() {
-            storage::plain_path(&path)?;
-            return Ok(path);
+        // 失效链接也占用当前盘的工程位置，不能回退到旧盘后再覆盖它。
+        match fs::symlink_metadata(&path) {
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(_) => return Err("无法核对工程文件，请检查工作磁盘。".into()),
+            Ok(_) => {
+                storage::plain_path(&path)?;
+                return Ok(path);
+            }
         }
     }
     Err("工程文件不存在，请连接原工作磁盘。".into())
 }
-fn read_file(path: &Path) -> Result<(StoredProject, String), String> {
+fn project_bytes(path: &Path) -> Result<Vec<u8>, String> {
+    use std::io::Read;
     storage::plain_path(path)?;
-    if fs::metadata(path).map_err(|_| "无法读取工程。")?.len() > LIMIT {
+    let file = crate::local_media::grant::open_storage_file(path)?;
+    let metadata = file.metadata().map_err(|_| "无法读取工程。")?;
+    if !metadata.is_file() || metadata.len() > LIMIT {
         return Err("工程文件过大，无法打开。".into());
     }
-    let bytes = fs::read(path).map_err(|_| "无法读取工程。")?;
+    let mut bytes = Vec::with_capacity(metadata.len() as usize);
+    file.take(LIMIT + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|_| "无法读取工程。")?;
     if bytes.len() as u64 > LIMIT {
         return Err("工程文件过大，无法打开。".into());
     }
+    Ok(bytes)
+}
+
+fn read_file(path: &Path) -> Result<(StoredProject, String), String> {
+    let bytes = project_bytes(path)?;
     let revision = format!("{:x}", Sha256::digest(&bytes));
-    let project: StoredProject =
+    let mut project: StoredProject =
         serde_json::from_slice(&bytes).map_err(|_| "工程文件格式不支持或已损坏。")?;
     if project.format != "likeai-editor-project"
         || !valid_project_id(&project.id)
@@ -295,6 +394,30 @@ fn read_file(path: &Path) -> Result<(StoredProject, String), String> {
         return Err("此工程版本不受当前客户端支持。".into());
     }
     validate(&project.draft)?;
+    // 仅补齐旧工程缺省的帧率，不改变磁盘字节及其修订摘要。
+    if let Some(timeline) = project
+        .draft
+        .timeline
+        .as_mut()
+        .and_then(|t| t.as_object_mut())
+    {
+        timeline.entry("fps").or_insert(30.into());
+    }
+    if let Some(tabs) = project
+        .draft
+        .timeline_book
+        .as_mut()
+        .and_then(|book| book["tabs"].as_array_mut())
+    {
+        for tab in tabs {
+            if let Some(timeline) = tab
+                .pointer_mut("/draft/timeline")
+                .and_then(|t| t.as_object_mut())
+            {
+                timeline.entry("fps").or_insert(30.into());
+            }
+        }
+    }
     Ok((project, revision))
 }
 fn read(path: &Path, id: &str, owner: &str) -> Result<(StoredProject, String), String> {
@@ -307,14 +430,23 @@ fn read(path: &Path, id: &str, owner: &str) -> Result<(StoredProject, String), S
 
 fn persist(cfg: &storage::StorageConfig, project: &StoredProject) -> Result<SavedProject, String> {
     let bytes = serde_json::to_vec_pretty(project).map_err(|_| "无法保存工程。")?;
+    persist_encoded(cfg, project, bytes)
+}
+
+fn persist_encoded(
+    cfg: &storage::StorageConfig,
+    project: &StoredProject,
+    bytes: Vec<u8>,
+) -> Result<SavedProject, String> {
+    validate(&project.draft)?;
     if bytes.len() as u64 > LIMIT {
         return Err("工程文件过大，无法保存。".into());
     }
-    let path = storage::directory(cfg, "projects")?.join(format!("{}.json", project.id));
-    storage::atomic_write(&path, &bytes)?;
+    let revision = format!("{:x}", Sha256::digest(&bytes));
+    backup::publish(cfg, project, &bytes, &revision)?;
     Ok(SavedProject {
         id: project.id.clone(),
-        revision: format!("{:x}", Sha256::digest(&bytes)),
+        revision,
         updated_at: project.updated_at,
         speech_incomplete: false,
     })
@@ -375,6 +507,89 @@ pub async fn import_legacy_editor_project(
     })
     .await
     .map_err(|_| "旧工程导入失败。".to_string())?
+}
+
+// 与本地素材选择保持相同的窗口、来源和页面边界，包括再次确认后返回的页面。
+fn project_page(actual: &tauri::Url, expected: &tauri::Url) -> bool {
+    actual.scheme() == expected.scheme()
+        && actual.host_str() == expected.host_str()
+        && actual.port_or_known_default() == expected.port_or_known_default()
+        && actual.path().strip_prefix('/').unwrap_or(actual.path())
+            == expected.path().strip_prefix('/').unwrap_or(expected.path())
+        && actual.username().is_empty()
+        && actual.password().is_none()
+        && actual.query().is_none()
+        && actual.fragment().is_none()
+}
+
+fn require_project_window(window: &tauri::WebviewWindow) -> Result<(), String> {
+    let invalid = "请在工程主窗口进行此操作。";
+    if window.label() != "main" {
+        return Err(invalid.into());
+    }
+    let config = window.app_handle().config();
+    let expected = if tauri::is_dev() {
+        config.build.dev_url.clone().ok_or(invalid)?
+    } else {
+        let origin = if cfg!(windows) {
+            let main = config
+                .app
+                .windows
+                .iter()
+                .find(|item| item.label == "main")
+                .ok_or(invalid)?;
+            if main.use_https_scheme {
+                "https://tauri.localhost"
+            } else {
+                "http://tauri.localhost"
+            }
+        } else {
+            "tauri://localhost"
+        };
+        tauri::Url::parse(origin).map_err(|_| invalid)?
+    };
+    if !project_page(&window.url().map_err(|_| invalid)?, &expected) {
+        return Err(invalid.into());
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn list_editor_project_backups(
+    window: tauri::WebviewWindow,
+    app: tauri::AppHandle,
+    workspace_id: String,
+) -> Result<ProjectList, String> {
+    require_project_window(&window)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<storage::StorageState>();
+        let workspace = state.lock()?;
+        workspace.require_session(&workspace_id)?;
+        let _lease = storage::operation_lease(&app)?;
+        Ok(backup::catalog(&storage::config(&app)?, &workspace.owner))
+    })
+    .await
+    .map_err(|_| "工程备份列表读取失败。".to_string())?
+}
+
+#[tauri::command]
+pub async fn restore_editor_project_backup(
+    window: tauri::WebviewWindow,
+    app: tauri::AppHandle,
+    workspace_id: String,
+    id: String,
+    revision: String,
+) -> Result<SavedProject, String> {
+    require_project_window(&window)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<storage::StorageState>();
+        let workspace = state.lock()?;
+        workspace.require_session(&workspace_id)?;
+        let _lease = storage::operation_lease(&app)?;
+        backup::restore(&storage::config(&app)?, &workspace.owner, &id, &revision)
+    })
+    .await
+    .map_err(|_| "恢复结果未确认，请刷新工程列表核对。".to_string())?
 }
 
 #[tauri::command]
@@ -631,20 +846,30 @@ fn same_movie_source(draft: &ProjectDraft, job: &serde_json::Value) -> bool {
             "tracks",
             "clips",
             "adjustments",
+            "graphics",
             "master",
         ]
         .iter()
         .all(|key| timeline[*key] == job["timeline"][*key])
         && !clips.is_empty()
-        && clips.iter().all(|clip| {
-            let Some(slot) = clip["asset"].as_str() else {
-                return false;
-            };
-            draft.assets.get(slot).is_some_and(|asset| {
-                job["assets"][slot]["asset_id"] == asset.asset_id
-                    && job["assets"][slot]["kind"] == asset.kind
+        && clips
+            .iter()
+            .chain(
+                timeline["graphics"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter(|item| item["kind"] == "image"),
+            )
+            .all(|clip| {
+                let Some(slot) = clip["asset"].as_str() else {
+                    return false;
+                };
+                draft.assets.get(slot).is_some_and(|asset| {
+                    job["assets"][slot]["asset_id"] == asset.asset_id
+                        && job["assets"][slot]["kind"] == asset.kind
+                })
             })
-        })
 }
 
 #[tauri::command]
@@ -856,6 +1081,102 @@ pub async fn save_editor_project(
     .await
     .map_err(|_| "工程保存未完成。".to_string())?
 }
+#[tauri::command]
+pub async fn relink_editor_project_assets(
+    window: tauri::WebviewWindow,
+    app: tauri::AppHandle,
+    workspace_id: String,
+    id: String,
+    revision: String,
+) -> Result<Option<RelinkReport>, String> {
+    use crate::local_media::grant;
+    use tauri_plugin_dialog::{MessageDialogButtons, MessageDialogKind};
+    require_project_window(&window)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<storage::StorageState>();
+        let (initial, root) = {
+            let workspace = state.lock()?;
+            workspace.require_session(&workspace_id)?;
+            let _lease = storage::operation_lease(&app)?;
+            let cfg = storage::config(&app)?;
+            verify_saved_revision(&locate(&cfg, &id)?, &id, &workspace.owner, Some(&revision))?;
+            let root = grant::workspace_identity(Path::new(&cfg.active_root))?;
+            (cfg, root)
+        };
+        let Some(path) = app
+            .dialog()
+            .file()
+            .set_parent(&window)
+            .set_title("选择缺失素材所在的文件夹")
+            .blocking_pick_folder()
+        else {
+            return Ok(None);
+        };
+        let path = path.into_path().map_err(|_| "请选择本机文件夹。")?;
+        let source = grant::PinnedObject::pin(&path, true)?;
+        let config_dir = storage::config_directory(&app)?;
+        if source.has_ancestor_identity(&grant::workspace_identity(&config_dir)?) {
+            return Err("请选择工作区和配置目录以外的素材文件夹。".into());
+        }
+        let message = format!(
+            concat!(
+                "仅本次读取以下文件夹内的视频、图片和音频，不含子文件夹和隐藏文件。",
+                "最多 {} 个文件、共 {} GiB。\n",
+                "文件将临时复制到工作目录校验，仅保留内容唯一匹配的缺失素材。原文件保持不变。\n\n{}"
+            ),
+            grant::MAX_FILES,
+            grant::MAX_BYTES / (1024 * 1024 * 1024),
+            clean_path(&path)
+        );
+        let confirmed = app
+            .dialog()
+            .message(message)
+            .title("批量重新关联素材")
+            .parent(&window)
+            .kind(MessageDialogKind::Warning)
+            .buttons(MessageDialogButtons::OkCancelCustom(
+                "确认重连".into(),
+                "取消".into(),
+            ))
+            .blocking_show();
+        if !confirmed {
+            return Ok(None);
+        }
+        require_project_window(&window)?;
+        let workspace = state.lock()?;
+        workspace.require_session(&workspace_id)?;
+        let _lease = storage::operation_lease(&app)?;
+        let _media = storage::media_lease(&app, true)?;
+        let cfg = storage::config(&app)?;
+        if cfg != initial || grant::workspace_identity(Path::new(&cfg.active_root))? != root {
+            return Err("工作目录已变化，请重新选择素材。".into());
+        }
+        let probe = crate::runtime_paths(&app)?
+            .ffprobe
+            .unwrap_or_else(|| PathBuf::from("ffprobe"));
+        let result = relink::run(
+            &cfg,
+            &workspace_id,
+            &workspace.owner,
+            &id,
+            &revision,
+            source,
+            &probe,
+        )?;
+        require_project_window(&window)?;
+        let mut ids = state.media_ids.lock().map_err(lock_error)?;
+        // 与打开工程一致，仅登记已核验的托管素材 ID，不给源目录或路径增加授权。
+        for asset in result.assets.values() {
+            if let Some(id) = &asset.asset_id {
+                ids.insert(id.clone());
+            }
+        }
+        Ok(Some(result))
+    })
+    .await
+    .map_err(|_| "素材重连未完成，请重新核对工程。".to_string())?
+}
+
 #[tauri::command]
 pub async fn open_editor_project(
     app: tauri::AppHandle,
@@ -1191,10 +1512,9 @@ mod tests {
         let file = std::env::temp_dir().join(format!("{id}.json"));
         fs::write(&file, serde_json::to_vec_pretty(&project).unwrap()).unwrap();
         let (restored, revision) = read(&file, &id, "alice").unwrap();
-        assert_eq!(
-            restored.draft.timeline.unwrap(),
-            project["draft"]["timeline"]
-        );
+        let mut expected = project["draft"]["timeline"].clone();
+        expected["fps"] = json!(30);
+        assert_eq!(restored.draft.timeline.unwrap(), expected);
         assert_eq!(restored.draft.editing.unwrap(), project["draft"]["editing"]);
         assert!(read(&file, &id, "bob").is_err());
         project["draft"]["subtitles"] = json!(true);
@@ -1250,14 +1570,151 @@ mod tests {
     }
 
     #[test]
+    fn native_project_has_separate_media_and_file_limits() {
+        let mut draft: ProjectDraft =
+            serde_json::from_value(legacy("test")["draft"].clone()).unwrap();
+        let asset = ProjectAsset {
+            asset_id: format!("{}.mp4", "a".repeat(64)),
+            name: "画面".into(),
+            kind: "video".into(),
+            duration: Some(1.0),
+            has_audio: None,
+        };
+        for i in 0..1024 {
+            draft.assets.insert(format!("lib_{i}"), asset.clone());
+        }
+        assert!(validate(&draft).is_ok());
+        draft.assets.insert("overflow".into(), asset);
+        assert!(validate(&draft).is_err());
+        assert_eq!(LIMIT, 32 * 1024 * 1024);
+    }
+
+    #[test]
+    fn project_clocks_accept_five_integer_rates_and_enforce_limits_in_all_tabs() {
+        let mut draft: ProjectDraft =
+            serde_json::from_value(legacy("test")["draft"].clone()).unwrap();
+        for fps in [24, 25, 30, 50, 60] {
+            let clip = json!({"start":7200*fps-1,"duration":1});
+            draft.timeline =
+                Some(json!({"fps":fps,"tracks":vec![json!({});24],"clips":vec![clip;1000]}));
+            assert!(validate(&draft).is_ok());
+            draft.timeline.as_mut().unwrap()["clips"][0]["duration"] = json!(2);
+            assert!(validate(&draft).is_err());
+        }
+        for bad in [
+            json!({"fps":null}),
+            json!({"fps":"30"}),
+            json!({"fps":29.97}),
+            json!({"fps":30.0}),
+            json!({"fps":48}),
+            json!({"tracks":vec![json!({});25]}),
+            json!({"tracks":[{"syncLocked": "false"}]}),
+            json!({"clips":vec![json!({"duration":1});1001]}),
+            json!({"clips":[{"start":216000,"duration":1}]}),
+            json!({"clips":[{"start":u64::MAX,"duration":1}]}),
+        ] {
+            draft.timeline = None;
+            draft.timeline_book = Some(json!({"tabs":[{"draft":{"timeline":bad}}]}));
+            assert!(validate(&draft).is_err());
+        }
+    }
+
+    #[test]
+    fn graphics_round_trip_rejects_bad_time_ranges_and_unknown_image_slots() {
+        let mut draft = legacy("test")["draft"].clone();
+        draft["timeline"] = json!({"fps":25,"graphics":[
+            {"id":"title_1","kind":"text","text":"影片标题\n01","color":"#F3F2EE","fontSize":8,"align":"center","start":0,"duration":75,"x":50,"y":35,"width":80,"height":22,"opacity":100,"entrance":"fade","motionFrames":12},
+            {"id":"logo","kind":"image","asset":"lib_logo","start":25,"duration":75,"x":90,"y":90,"width":12,"height":12,"opacity":40}
+        ]});
+        draft["assets"]["lib_logo"] =
+            json!({"name":"图标.png","asset_id":format!("{}.png","d".repeat(64)),"kind":"image"});
+        let original: ProjectDraft = serde_json::from_value(draft.clone()).unwrap();
+        assert!(validate(&original).is_ok());
+        assert_eq!(
+            serde_json::to_value(&original).unwrap()["timeline"]["graphics"],
+            draft["timeline"]["graphics"]
+        );
+        for (at, value) in [
+            ("/graphics/0/duration", json!(0)),
+            ("/graphics/0/start", json!(180000)),
+            ("/graphics/0/id", json!("logo")),
+            ("/graphics/0/color", json!("#09000000")),
+            ("/graphics/0/align", json!(["left"])),
+            ("/graphics/0/motionFrames", json!(76)),
+            ("/graphics/1/asset", json!("../outside.png")),
+            ("/graphics/1/x", json!(101)),
+        ] {
+            let mut invalid = draft.clone();
+            *invalid["timeline"].pointer_mut(at).unwrap() = value;
+            assert!(
+                validate(&serde_json::from_value(invalid).unwrap()).is_err(),
+                "accepted {at}"
+            );
+        }
+        let mut missing = draft.clone();
+        missing["assets"] = json!({});
+        assert!(validate(&serde_json::from_value(missing).unwrap()).is_err());
+        draft["timeline_book"] =
+            json!({"tabs":[{"draft":{"timeline":{"graphics":[{"path":"/outside"}]}}}]});
+        assert!(validate(&serde_json::from_value(draft).unwrap()).is_err());
+    }
+
+    #[test]
+    fn media_catalog_is_optional_and_rejects_unsafe_portable_metadata() {
+        let mut value = legacy("test")["draft"].clone();
+        assert!(!serde_json::to_value(
+            serde_json::from_value::<ProjectDraft>(value.clone()).unwrap()
+        )
+        .unwrap()
+        .as_object()
+        .unwrap()
+        .contains_key("media_catalog"));
+        let id = format!("{}.mp4", "b".repeat(64));
+        value["assets"]["main"] =
+            json!({"name":"源素材.mp4", "asset_id":id, "kind":"video","duration":30});
+        value["media_catalog"] = json!({
+            "bins":[{"id":"raw","parentId":null,"name":"原片"},{"id":"take","parentId":"raw","name":"第二机位"}],
+            "entries":{(&id):{"binId":"take","tags":["采访"],"favorite":true}},
+            "collections":[{"id":"saved","name":"精选","filter":{"query":"","kind":"video","status":"ready","onTimeline":"all","binId":"raw","tag":"采访","favorite":true}}]
+        });
+        let draft: ProjectDraft = serde_json::from_value(value.clone()).unwrap();
+        assert!(validate(&draft).is_ok());
+        assert_eq!(
+            serde_json::to_value(draft).unwrap()["media_catalog"],
+            value["media_catalog"]
+        );
+        for (path, item) in [
+            ("/bins/0/parentId".to_string(), json!("take")),
+            ("/bins/0/name".to_string(), json!("../../etc")),
+            (format!("/entries/{id}/binId"), json!("missing")),
+            (
+                "/collections/0/filter/query".to_string(),
+                json!("C:\\source"),
+            ),
+            ("/collections/0/filter/status".to_string(), json!("remote")),
+            (
+                format!("/entries/{id}"),
+                json!({"binId":null,"tags":[],"favorite":true,"path":"secret"}),
+            ),
+        ] {
+            let mut bad = value.clone();
+            *bad["media_catalog"].pointer_mut(&path).unwrap() = item;
+            let parsed: ProjectDraft = serde_json::from_value(bad).unwrap();
+            assert!(validate(&parsed).is_err(), "accepted {path}");
+        }
+        value["assets"] = json!({});
+        assert!(validate(&serde_json::from_value(value).unwrap()).is_err());
+    }
+
+    #[test]
     fn duration_limit_matches_the_native_picker() {
         let mut draft = legacy("test")["draft"].clone();
-        let probe = json!({"format":{"duration":"600.2"},"streams":[{"codec_type":"video","duration":"600"}]});
+        let probe = json!({"format":{"duration":"3600.2"},"streams":[{"codec_type":"video","duration":"3600"}]});
         let (seconds, _) = crate::media_duration::selected_media_info(&probe, false).unwrap();
         draft["assets"]["main"] = json!({"name":"口播.mp4","asset_id":format!("{}.mp4","a".repeat(64)),"kind":"video","duration":seconds});
         let mut parsed: ProjectDraft = serde_json::from_value(draft).unwrap();
         assert!(validate(&parsed).is_ok());
-        parsed.assets.get_mut("main").unwrap().duration = Some(18001.0 / 30.0);
+        parsed.assets.get_mut("main").unwrap().duration = Some(108001.0 / 30.0);
         assert!(validate(&parsed).is_err());
     }
 

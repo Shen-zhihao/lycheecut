@@ -29,6 +29,7 @@ function signed(value: number) {
 
 export default function LoudnessMatch(props: LoudnessMatchProps) {
   const { app, clips, locked, close } = props;
+  const fps = app.timeline?.fps ?? 30;
   const [initial] = useState<LoudnessSelection>(() => ({ app, clips, locked }));
   const [level, setLevel] = useState('-16');
   const [peak, setPeak] = useState('-1.5');
@@ -156,7 +157,7 @@ export default function LoudnessMatch(props: LoudnessMatchProps) {
           {rows.map(({ clip, measurement, gain, note }, index) => {
             const name = app.assets[clip.asset].name;
             const stem = clip.stem === 'voice' ? '人声 · ' : clip.stem === 'background' ? '背景 · ' : '';
-            const at = Math.round(app.timeMap.toOutput(clip.start / 30) * 30);
+            const at = Math.round(app.timeMap.toOutput(clip.start / fps) * fps);
             return (
               <li key={clip.id}>
                 <header>
@@ -164,7 +165,7 @@ export default function LoudnessMatch(props: LoudnessMatchProps) {
                     {index + 1}. {stem}
                     {name}
                   </strong>
-                  <time>{frameTime(at, 30)}</time>
+                  <time>{frameTime(at, fps)}</time>
                 </header>
                 {measurement && (
                   <div>

@@ -23,7 +23,8 @@ const hooks = registerHooks({
   },
 });
 const { useMultitrack } = await import('../src/pages/smartEdit/hooks/useMultitrack.ts');
-const { defaults } = await import('@/shortcuts/bindings');
+const { defaults, recordedCombo, restoreBindings, validateBindings } = await import('@/shortcuts/bindings');
+const { formatCombo, matchesKey } = await import('@/shortcuts/keyCombo');
 const { timelineShortcut } =
   await import('@/pages/smartEdit/components/TimelineActions/lib/timelineShortcut');
 hooks.deregister();
@@ -166,4 +167,104 @@ test('标记和入出点写入实际播放头源帧，取消空白处的拖动�
   editing.down(pointer(40, 20), 'voice', 'move', 1);
   editing.up(pointer(36, 20));
   assert.equal(writes.length, 3);
+});
+
+function keyPress(key, modifiers = {}) {
+  return { key, ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, ...modifiers };
+}
+
+test('主修饰键随平台匹配，macOS 保留独立 Control', () => {
+  const command = keyPress('s', { metaKey: true });
+  const control = keyPress('s', { ctrlKey: true });
+  assert.equal(recordedCombo(command, true), 'cmd+s');
+  assert.equal(recordedCombo(control, false), 'cmd+s');
+  assert.equal(recordedCombo(control, true), 'ctrl+s');
+  assert.equal(matchesKey('cmd+s', control, true), false);
+  assert.equal(matchesKey('ctrl+s', control, true), true);
+  assert.equal(matchesKey('cmd+s', command, false), false);
+  assert.equal(formatCombo('cmd+s', true), '⌘+S');
+  assert.equal(formatCombo('cmd+s', false), 'Ctrl+S');
+});
+
+test('录入和执行均忽略输入法、死键、AltGr 和长按录入', () => {
+  for (const event of [
+    keyPress('x', { isComposing: true }),
+    keyPress('x', { keyCode: 229 }),
+    keyPress('x', { nativeEvent: { keyCode: 229 } }),
+    keyPress('x', { ctrlKey: true, altKey: true, getModifierState: (name) => name === 'AltGraph' }),
+    keyPress('Process'),
+    keyPress('Dead'),
+  ]) {
+    assert.equal(recordedCombo(event), '');
+    assert.equal(matchesKey('x', event), false);
+  }
+  assert.equal(recordedCombo(keyPress('x', { repeat: true })), '');
+  assert.equal(recordedCombo(keyPress('Control', { ctrlKey: true })), '');
+});
+
+test('固定素材和时间线按键参与冲突校验，带修饰键的 I/O 可用', () => {
+  for (const [key, label] of [
+    ['i', /入点/],
+    ['O', /出点/],
+    ['m', /标记/],
+    ['q', /片头/],
+    ['w', /片尾/],
+    ['meta+g', /成组/],
+    ['shift+ctrl+g', /解除成组/],
+    ['option+arrowleft', /微移/],
+    ['shift+alt+arrowright', /微移/],
+  ]) {
+    assert.throws(() => validateBindings({ ...defaults(), split: key }, true), label);
+  }
+  assert.doesNotThrow(() => validateBindings({ ...defaults(), split: 'shift+i' }, true));
+  assert.doesNotThrow(() => validateBindings({ ...defaults(), split: 'alt+o' }, false));
+});
+
+test('按运行时等价关系检查修饰键顺序、Delete 与 Backspace 以及加号', () => {
+  assert.throws(() => validateBindings({ ...defaults(), split: 'Backspace' }), /移除选中片段/);
+  assert.throws(() => validateBindings({ ...defaults(), save: 'shift+meta+z' }, true), /重做多轨编辑/);
+  assert.throws(() => validateBindings({ ...defaults(), split: 'control+s' }, false), /保存工程/);
+  assert.throws(
+    () => validateBindings({ ...defaults(), split: '+', undo: 'shift++' }, false, 'split'),
+    /撤销多轨编辑/
+  );
+  assert.equal(recordedCombo(keyPress('+', { shiftKey: true })), '+');
+  assert.equal(matchesKey('shift++', keyPress('+')), true);
+  assert.equal(formatCombo('ctrl++', false), 'Ctrl++');
+});
+
+test('保留界面导航和系统组合，旧业务和四向控制器键值互不遮挡工作台', () => {
+  for (const key of ['shift+tab', 'cmd+escape', 'alt+f4', 'ctrl+w', 'shift+f10', 'contextmenu']) {
+    assert.throws(() => validateBindings({ ...defaults(), split: key }, false), /保留/);
+  }
+  assert.doesNotThrow(() => validateBindings({ ...defaults(), split: 'cmd+shift+k' }));
+  assert.doesNotThrow(() => validateBindings({ ...defaults(), split: 'arrowup' }));
+});
+
+test('恢复本机配置保留有效映射，忽略保留键、坏值和连带冲突', () => {
+  const bindings = restoreBindings({
+    split: 'I',
+    frameNext: 'cmd+b',
+    fit: 'shift+bogus',
+    save: 17,
+    play: 'K',
+    frameBack: 'P',
+    remove: 'ArrowLeft',
+    shareWork: 'cmd+shift+j',
+    volumeUp: 'PageUp',
+    unknownCommand: 'Q',
+  });
+  assert.deepEqual(bindings, {
+    ...defaults(),
+    play: 'k',
+    frameBack: 'p',
+    remove: 'arrowleft',
+    shareWork: 'cmd+shift+j',
+    volumeUp: 'pageup',
+  });
+  assert.deepEqual(restoreBindings({ save: 'cmd+o', open: 'cmd+s' }), {
+    ...defaults(),
+    save: 'cmd+o',
+    open: 'cmd+s',
+  });
 });

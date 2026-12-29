@@ -1,6 +1,17 @@
 // 在本机把选区映射成临时编号，并将本轮建议转换为可试听、可撤销的多轨编辑副本。
-import type { TimelineContext, TimelineProposal, TimelineSkillRequest } from '@/domain/timelineEditing';
-import type { TimelineClip } from '@/domain/timeline';
+import {
+  timelineContextLimits,
+  type TimelineContext,
+  type TimelineProposal,
+  type TimelineSkillRequest,
+} from '@/domain/timelineEditing';
+import {
+  isTimelineFps,
+  timelineFrames,
+  timelineLimits,
+  type TimelineClip,
+  type TimelineFps,
+} from '@/domain/timeline';
 import { clipFitsSource, cutSentences, transcriptSource, type MultitrackTimeline } from '@/domain/multitrack';
 import { checkOverlayTiming } from './captionTiming.ts';
 import { mediaKey } from '@/lib/editorMedia';
@@ -40,20 +51,61 @@ function requireSimpleClips(timeline: MultitrackTimeline) {
   }
 }
 
+const contextTooLarge = '当前工程超出 AI 剪辑范围，请先精简素材或片段。';
+
+function timelineContextProblem(timeline: MultitrackTimeline) {
+  if (!isTimelineFps(timeline.fps)) return '时间线帧率无效，请重新打开工程。';
+  if (
+    timeline.tracks.length > timelineContextLimits.tracks ||
+    timeline.clips.length > timelineContextLimits.clips ||
+    timelineFrames(timeline) > timelineContextLimits.seconds * timeline.fps
+  )
+    return contextTooLarge;
+  return '';
+}
+
+// 右键识别在启动媒体任务前就要知道能否生成候选。别名和离线素材不占用临时编号。
+export function timelineContextMedia(timeline: MultitrackTimeline, assets: Source['assets']) {
+  const problem = timelineContextProblem(timeline);
+  if (problem) return problem;
+  const durationFrames = timelineFrames(timeline);
+  const media = new Map<
+    string,
+    { id: string; slot: string; asset: Source['assets'][string]; frames: number }
+  >();
+  for (const [slot, asset] of Object.entries(assets)) {
+    const key = mediaKey(asset);
+    if (!asset.path || asset.missing || media.has(key)) continue;
+    const frames =
+      asset.kind === 'image' ? durationFrames : Math.floor((asset.duration ?? 0) * timeline.fps + 0.01);
+    if (frames < 1 || !Number.isSafeInteger(frames)) continue;
+    if (media.size >= timelineContextLimits.assets) return contextTooLarge;
+    if (asset.kind !== 'image' && (asset.duration ?? 0) > timelineLimits.assetSeconds)
+      return '素材时长超出范围，请先核对。';
+    media.set(key, { id: 'a' + (media.size + 1), slot, asset, frames });
+  }
+  return { durationFrames, media };
+}
+
 export function captureTimeline(
   app: Source,
   id: string,
   frame: number,
   scope: EditScope,
-  captionLimit: 100 | 2000 = 100,
+  captionLimit: 100 | 2000 = timelineContextLimits.captions,
   speechRange?: { start: number; end: number },
   skill?: TimelineSkillRequest
 ) {
   const { timeline, editing, assets } = app;
   if (!timeline?.clips.length) throw Error('请先把素材加入时间线。');
+  const input = timelineContextMedia(timeline, assets);
+  if (typeof input === 'string') throw Error(input);
+  const { durationFrames, media } = input;
+  const { fps } = timeline;
   if (scope.kind !== 'all' && scope.kind !== 'captions' && scope.kind !== 'clip')
     throw Error('选区类型无效，请重新选择。');
   if (skill && skill.id !== 'proofread' && skill.id !== 'broll') {
+    if (fps !== 30) throw Error('此技能仅支持 30 fps 时间线。');
     requireSimpleClips(timeline);
     if (timeline.adjustments?.length) throw Error('整片自动剪辑无法保留调整层，请改用文稿剪切。');
   }
@@ -68,14 +120,13 @@ export function captureTimeline(
   if (stale && skill?.id !== 'proofread' && skill?.id !== 'broll') {
     throw Error('时间线已变化。仅修改文字可选择「字幕校对」，其他剪辑请先核对时间。');
   }
-  const durationFrames = Math.max(...timeline.clips.map((clip) => clip.start + clip.duration));
   const matches = skill?.id === 'broll' ? checkOverlayTiming(timeline, currentSource) : undefined;
   let skippedCaptions = 0;
   const context: TimelineContext = {
     ...(skill && { skill }),
     kind: 'timeline',
     id,
-    fps: 30,
+    fps,
     durationFrames,
     playheadFrame: Math.max(0, Math.min(durationFrames - 1, Math.round(frame))),
     clips: [],
@@ -83,12 +134,7 @@ export function captureTimeline(
     assets: [],
   };
   const slots = new Map<string, string>();
-  const assetIds = new Map<string, string>();
-  for (const [slot, asset] of Object.entries(assets)) {
-    if (!asset.path || asset.missing || assetIds.has(mediaKey(asset))) continue;
-    const length = asset.kind === 'image' ? durationFrames : Math.floor((asset.duration ?? 0) * 30 + 0.01);
-    if (length < 1 || !Number.isFinite(length)) continue;
-    const assetId = `a${context.assets.length + 1}`;
+  for (const { id: assetId, slot, asset, frames } of media.values()) {
     const filename = asset.name
       .split(/[\\/]/)
       .at(-1)
@@ -98,19 +144,16 @@ export function captureTimeline(
       filename && !/^(data|blob):|:\/\//i.test(asset.name) && !/^\.{1,2}$/.test(filename)
         ? Array.from(filename).slice(0, 80).join('').trim()
         : `素材 ${assetId}`;
-    context.assets.push({ id: assetId, name, durationFrames: length, kind: asset.kind });
+    context.assets.push({ id: assetId, name, durationFrames: frames, kind: asset.kind });
     slots.set(assetId, slot);
-    assetIds.set(mediaKey(asset), assetId);
   }
-  if (context.assets.length > 100 || timeline.clips.length > 100 || durationFrames > 108000)
-    throw Error('当前工程超出 AI 剪辑范围，请先精简素材或片段。');
   const clips = new Map<string, string>();
   const ordered = [...timeline.clips].sort((a, b) => a.start - b.start);
   for (const [index, clip] of ordered.entries()) {
     const source = assets[clip.asset];
-    const assetId = source && assetIds.get(mediaKey(source));
+    const assetId = source && media.get(mediaKey(source))?.id;
     if (!assetId || source.missing) throw Error('时间线存在未关联素材，请先重新关联。');
-    if (!clipFitsSource(clip, source)) throw Error('片段入点或使用范围超出素材时长，请先核对。');
+    if (!clipFitsSource(clip, source, fps)) throw Error('片段入点或使用范围超出素材时长，请先核对。');
     const clipId = `c${index + 1}`;
     context.clips.push({
       id: clipId,
@@ -126,18 +169,18 @@ export function captureTimeline(
   const captions = new Map<string, string>();
   for (const [index, caption] of editing.captions.entries()) {
     if (!includeCaptions) break;
-    const startFrame = Math.round(caption.start * 30);
-    const endFrame = Math.round(caption.end * 30);
+    const startFrame = Math.round(caption.start * fps);
+    const endFrame = Math.round(caption.end * fps);
     if (scope.kind === 'captions' && !scope.ids.includes(caption.id)) continue;
     if (
       speechRange &&
-      (caption.start * 30 < speechRange.start - 1e-7 || caption.end * 30 > speechRange.end + 1e-7)
+      (caption.start * fps < speechRange.start - 1e-7 || caption.end * fps > speechRange.end + 1e-7)
     )
       continue;
     if (
       selectedClip &&
-      (caption.start * 30 < selectedClip.start - 1e-7 ||
-        caption.end * 30 > selectedClip.start + selectedClip.duration + 1e-7)
+      (caption.start * fps < selectedClip.start - 1e-7 ||
+        caption.end * fps > selectedClip.start + selectedClip.duration + 1e-7)
     )
       continue;
     const outside =
@@ -183,13 +226,14 @@ export type EditSnapshot = ReturnType<typeof captureTimeline> & { isolatedClip?:
 // 只允许替换完整落在源帧选区内的字幕，禁止四舍五入后把跨界字幕当成段内字幕。
 export function partitionClipCaptions(
   captions: Source['editing']['captions'],
-  range: { start: number; end: number }
+  range: { start: number; end: number },
+  fps: TimelineFps = 30
 ) {
   const within: Source['editing']['captions'] = [];
   const outside: Source['editing']['captions'] = [];
   for (const caption of captions) {
-    const startFrame = caption.start * 30;
-    const endFrame = caption.end * 30;
+    const startFrame = caption.start * fps;
+    const endFrame = caption.end * fps;
     if (endFrame <= range.start + 1e-7 || startFrame >= range.end - 1e-7) outside.push(caption);
     else if (startFrame >= range.start - 1e-7 && endFrame <= range.end + 1e-7) within.push(caption);
     else return '有字幕跨过选段边界，请先校正时码。';
@@ -215,7 +259,7 @@ function cutInClip(timeline: MultitrackTimeline, editing: Source['editing'], cli
     )
   )
     throw Error('选段与相邻画面叠化，请先调整转场再剪掉台词。');
-  const partition = partitionClipCaptions(editing.captions, { start: clip.start, end });
+  const partition = partitionClipCaptions(editing.captions, { start: clip.start, end }, timeline.fps);
   if (typeof partition === 'string') throw Error(partition);
   const part = cutSentences(
     { ...timeline, clips: [clip] },
@@ -231,7 +275,6 @@ function cutInClip(timeline: MultitrackTimeline, editing: Source['editing'], cli
   )
     throw Error('选段剪切会影响其他片段上的调整层，请改用文稿剪切。');
   const clips = timeline.clips.flatMap((item) => (item === clip ? part.timeline.clips : [item]));
-  if (clips.length > 100) throw Error('剪辑后会超过 100 个片段，请减少选区。');
   const captions = [...partition.outside, ...part.editing.captions].sort(
     (left, right) => left.start - right.start
   );
@@ -249,11 +292,18 @@ export function planTimeline(
   if (
     !app.timeline ||
     snapshot.revision !== app.editorRevision ||
+    snapshot.context.fps !== app.timeline.fps ||
     snapshot.context.id !== proposal.contextId
   ) {
     throw Error('工程或选区已变化，请重新生成方案。');
   }
   const { context, scope } = snapshot;
+  const { fps } = app.timeline;
+  // 只有 MCP v1 传入共享素材帧范围，它的帧号不能按其他工程帧率解释。
+  if (overlayRanges && fps !== 30) throw Error('共享剪辑仅支持 30 fps 时间线。');
+  const problem = timelineContextProblem(app.timeline);
+  if (problem) throw Error(problem);
+  if (proposal.changes.length > timelineContextLimits.changes) throw Error('一次最多处理 20 项剪辑建议。');
   if (snapshot.isolatedClip) {
     const clip = scope.kind === 'clip' && app.timeline.clips.find((item) => item.id === scope.id);
     if (!clip || clip.disabled) throw Error('所选片段已变化或已禁用，请重新选择。');
@@ -312,8 +362,10 @@ export function planTimeline(
     : snapshot.isolatedClip && scope.kind === 'clip'
       ? cutInClip(timeline, editing, scope.id, cuts)
       : cutSentences(timeline, editing, cuts);
+  // 整句删减可能把原片段切成两段，和空镜一起检查本轮结果，不能截断或部分应用。
+  if (next.timeline.clips.length + overlays.size > timelineContextLimits.clips)
+    throw Error('剪辑后会超出 100 个片段的上限，请减少勾选。');
   if (overlays.size) {
-    if (next.timeline.clips.length + overlays.size > 100) throw Error('插入空镜会超出片段上限，请减少勾选。');
     const tracks = [...next.timeline.tracks];
     next.timeline.tracks = tracks;
     const clips = next.timeline.clips;
@@ -350,10 +402,10 @@ export function planTimeline(
         })
       )
         throw Error('空镜需要本次共享范围内的画面片段。');
-      const start = Math.round(caption.start * 30);
+      const start = Math.round(caption.start * fps);
       const sourceIn = range?.start ?? 0;
       const duration = Math.min(
-        Math.round(caption.end * 30) - start,
+        Math.round(caption.end * fps) - start,
         asset.durationFrames - sourceIn,
         range?.duration ?? asset.durationFrames
       );
@@ -373,7 +425,8 @@ export function planTimeline(
           )
       );
       if (!track) {
-        if (tracks.length >= 8) throw Error('空镜时段没有空闲轨道，请减少勾选或调整时间。');
+        if (tracks.length >= timelineContextLimits.tracks)
+          throw Error('空镜时段没有空闲轨道，请减少勾选或调整时间。');
         track = {
           id: 'overlay_' + crypto.randomUUID(),
           kind: 'video',
@@ -400,8 +453,8 @@ export function planTimeline(
   const result = cuts.length
     ? { ...next.timeline, transcriptSource: transcriptSource(next.timeline, app.assets) }
     : next.timeline;
-  const sourceDuration = Math.max(...result.clips.map((clip) => clip.start + clip.duration)) / 30;
-  const timeMap = createTimeMap(next.editing.automation, sourceDuration);
+  const sourceDuration = Math.max(...result.clips.map((clip) => clip.start + clip.duration)) / fps;
+  const timeMap = createTimeMap(next.editing.automation, sourceDuration, fps);
   return {
     timeline: result,
     editing: next.editing,

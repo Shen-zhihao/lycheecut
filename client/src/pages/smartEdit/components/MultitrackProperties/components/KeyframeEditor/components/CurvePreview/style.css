@@ -1,0 +1,56 @@
+.keyframe-graph {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-1);
+  color: var(--muted);
+  font-size: var(--font-caption);
+}
+.keyframe-graph-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--space-1);
+}
+.keyframe-graph-toolbar > div {
+  display: flex;
+  gap: var(--space-1);
+}
+.keyframe-graph-toolbar .ui-bare {
+  min-height: var(--control-small);
+  padding-inline: var(--space-2);
+  border-radius: var(--space-1);
+  color: var(--muted);
+}
+.keyframe-graph-toolbar [aria-pressed='true'] {
+  color: var(--primary-strong);
+  background: var(--accent-soft);
+  font-weight: 600;
+}
+.keyframe-graph > svg {
+  width: 100%;
+  height: clamp(60px, 28cqi, 96px);
+  padding-inline: var(--space-1);
+  border-radius: var(--space-1);
+  background-color: var(--raise);
+  background-image:
+    linear-gradient(to right, var(--line) 1px, transparent 1px),
+    linear-gradient(var(--line) 1px, transparent 1px);
+  background-size: 25% 50%;
+  border: 1px solid var(--line);
+  fill: none;
+}
+.keyframe-graph path {
+  vector-effect: non-scaling-stroke;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.keyframe-graph-path {
+  stroke: var(--primary);
+  stroke-width: 2;
+}
+.keyframe-zero {
+  stroke: var(--muted);
+  stroke-width: 1;
+  stroke-dasharray: 4 4;
+}

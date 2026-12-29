@@ -22,7 +22,9 @@ export function libraryItems(assets: EditorController['assets'], timeline: Edito
     const previous = groups.get(key);
     // captureTimeline 为每个文件分配第一个可用槽位的临时编号，引用必须与它一致。
     const current =
-      previous && previous.status === 'ready' && sourceFrames(assets[previous.id]) ? previous : item;
+      previous && previous.status === 'ready' && sourceFrames(assets[previous.id], timeline?.fps)
+        ? previous
+        : item;
     const usageCount = (previous?.usageCount ?? 0) + item.usageCount;
     groups.set(key, { ...current, usageCount, onTimeline: usageCount > 0 });
   }
@@ -33,7 +35,7 @@ export type SpeechMatch = { frame: number; text: string };
 
 const normalized = (text: string) => text.normalize('NFKC').replace(/\s+/gu, '').toLocaleLowerCase();
 
-function speechMatches(words: TimelineSpeech['words'], phrase: string) {
+function speechMatches(words: TimelineSpeech['words'], phrase: string, fps: number) {
   const found = new Map<number, SpeechMatch>();
   let first = 0;
   let text = '';
@@ -53,7 +55,7 @@ function speechMatches(words: TimelineSpeech['words'], phrase: string) {
       const length = normalized(words[first].text).length;
       const offset = text.indexOf(phrase);
       if (offset >= 0 && offset < length) {
-        const frame = Math.floor(words[first].sourceStart * 30 + 1e-8);
+        const frame = Math.floor(words[first].sourceStart * fps + 1e-8);
         if (!found.has(frame))
           found.set(frame, {
             frame,
@@ -76,7 +78,8 @@ export function searchLibrary(
   items: MediaLibraryItem[],
   filter: MediaLibraryFilter,
   assets: EditorController['assets'],
-  words?: TimelineSpeech['words']
+  words?: TimelineSpeech['words'],
+  fps = 30
 ) {
   const quoted = /["“]([^"”]+)["”]?/u.exec(filter.query);
   const phrase = normalized(quoted?.[1] ?? filter.query);
@@ -93,7 +96,7 @@ export function searchLibrary(
   }
   return filterMediaLibrary(items, { ...filter, query }).flatMap((item) => {
     const group = item.assetId && byMedia.get(item.assetId);
-    const matches = group ? speechMatches(group, phrase) : [];
+    const matches = group ? speechMatches(group, phrase, fps) : [];
     if (!matches.length && (quoted || !normalized(item.name).includes(phrase))) return [];
     return [{ item, matches }];
   });

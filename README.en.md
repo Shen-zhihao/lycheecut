@@ -95,14 +95,19 @@ The model identifies clips, captions and assets by temporary references such as 
 
 ## MCP connections
 
-The Model Context Protocol (MCP) servers `lycheecut` and `lycheecut-headless` use separate configurations. Both support stdio and paginated tool discovery. Copy the appropriate `mcpServers` configuration from the app.
+Open **Agent 连接** (Agent connections). LycheeCut discovers local installations of Codex, Claude Code, Cursor, Gemini CLI and VS Code. Select the client and scope, then confirm. LycheeCut adds a single `lycheecut` service to that client's user configuration. No JSON editing is required. Restart the client or start a new session to load the configuration.
 
-| Mode | Scope | Connection |
+- **Register only** enables automatic registration. Clients discovered on subsequent launches start with no project access.
+- **Connect all available clients** applies your selection to available and pending clients. To change an existing connection, select the scope and click **更新** (Update) for that client.
+- You control permissions per client. Disconnecting invalidates its registered credential and preserves saved projects. LycheeCut leaves existing manual configurations alone.
+
+| Scope | Availability | Permissions |
 | --- | --- | --- |
-| [Desktop MCP](contracts/mcp/v1/README.md) | Inspect or edit the active project or selection. The 37 tools respect local settings and the shared scope. | Use `--stdio --pair` for a persistent connection. macOS also supports one-time pairing. Windows uses a named pipe. |
-| [Headless MCP](contracts/mcp/headless/v1/README.md) | On macOS, open saved projects, batch-import media, preview edits, review footage and export. Includes the 37 desktop tool names and 15 additional tools. | Sign in, open **无界面 MCP** in the multitrack workspace, grant the permissions you need and copy the `--stdio --headless` configuration. |
+| [Current desktop project](contracts/mcp/v1/README.md) | macOS and Windows, 37 tools. The editor must be open. The connection follows the active project. | Read-only by default. Opt into editing, caption text, operation history, import and export separately. |
+| [Independent local workspace](contracts/mcp/headless/v1/README.md) | macOS, 52 tools. No login required. Each client gets an isolated offline folder. | Listing only by default. Import, processing, caption text, preview and export require separate grants. Access expires after eight hours. |
+| [Account workspace](contracts/mcp/headless/v1/README.md) | macOS, 52 tools. Work with saved account projects even when the editor is closed. | Sign in, check your account permissions and confirm which client can use them. Recheck after changing accounts, permissions or working directories. |
 
-Headless mode requires a locally installed, officially signed Codex client. It checks the saved login, workspace and permissions. Guest editing remains available in the desktop app. The Windows bridge requires the editor to stay open. Windows and Linux do not have a standalone headless engine.
+A denied operation never switches to another workspace. Other stdio clients can still use manual setup under **账号权限与其他客户端**. See the [registration and cleanup guide (中文)](docs/mcp-background-service.md).
 
 Start with `get_connection_status` and `get_capabilities`. On a new headless connection, open or create a project before requesting `get_edit_context`. Use `tools/list` for complete tool definitions.
 

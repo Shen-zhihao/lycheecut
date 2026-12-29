@@ -1,14 +1,15 @@
 // 波纹操作先生成待确认的结果，主轨字幕、曲线和标记按同一段源帧收拢。
 import {
   cutTimelineRanges,
+  shiftLanguageCaptions,
   mainAudioClips,
+  mapCaptionTime,
   transcriptSource,
   type MultitrackTimeline,
 } from '@/domain/multitrack';
-import { splitClip } from '@/domain/timeline';
+import { linkedClipGroups, splitClip } from '@/domain/timeline';
 import type { EditorController } from '@/pages/smartEdit/lib/editorController';
 import { clipProblem } from './drag.ts';
-import { normalizeCaptions } from './runtime.ts';
 
 export type RippleMode = 'delete' | 'gap' | 'trimHead' | 'trimTail';
 
@@ -50,7 +51,7 @@ export function planRipple(
       throw Error('修剪会移除定格画面，请先调整定格帧。');
     const problem = clipProblem(timeline, original, original, asset);
     if (problem) throw Error(problem);
-    // 只取会影响切点的同轨邻片做临时分割。最终只保留一半，满 100 段时也不增加工程片段数。
+    // 只取会影响切点的同轨邻片做临时分割。最终只保留一半，满 1000 段时也不增加工程片段数。
     const neighbors = clips.filter(
       (item) =>
         item.track === track.id &&
@@ -62,14 +63,13 @@ export function planRipple(
     // 待删除的一半用临时 ID，保留的一半始终沿用原 ID，选区和素材关系不变。
     selected = head ? { ...left, id: right.id } : right;
     const retained = head ? { ...right, id } : left;
-    if (Math.abs(retained.effects?.keyframeOffset ?? 0) > 108000) throw Error('修剪后关键帧偏移超出范围。');
     const issue = clipProblem(timeline, original, retained, asset);
     if (issue) throw Error(issue);
     clips = clips.flatMap((item) =>
       item !== original ? [item] : head ? [selected, retained] : [retained, selected]
     );
   }
-  const primary = track === tracks.find((item) => item.kind === 'video');
+  const main = tracks.find((item) => item.kind === 'video');
   const start =
     mode !== 'gap'
       ? selected.start
@@ -83,39 +83,49 @@ export function planRipple(
   const frames = end - start;
   if (frames < 1) throw Error('片段前没有可闭合的间隙。');
 
-  // 横跨删除区间的音乐和叠加画面留在原位，不切开它们。辅助轨操作仅收拢本轨。
+  // 旧工程只在主轨波纹时跟随空闲轨。显式开启同步的轨道不能悄悄落在原位。
   const occupied = new Set(
     clips
       .filter((item) => item !== selected && item.start < end && item.start + item.duration > start)
       .map((item) => item.track)
   );
   if (occupied.has(track.id)) throw Error('剪点位于转场内，请先移除相邻转场。');
-  const moving = new Set(
-    tracks
-      .filter((item) => !item.locked && !occupied.has(item.id) && (primary || item === track))
-      .map((item) => item.id)
-  );
-  if (trimming) {
-    // 即便目标未成组，后段也可能与锁轨、跨剪点的保留轨或剪点前的片段关联。
-    const moved = new Set(
-      timeline.clips.filter((item) => moving.has(item.track) && item.start >= end).map((item) => item.id)
-    );
-    for (const item of timeline.clips) {
-      if (item.splitLinked && item.detachedFrom && moved.has(item.id) !== moved.has(item.detachedFrom))
-        throw Error('修剪会错开已展开的音画，请先解除联动。');
-      if (!moved.has(item.id)) continue;
-      if (
-        item.groupId &&
-        timeline.clips.some((other) => other.groupId === item.groupId && !moved.has(other.id))
-      )
-        throw Error('修剪会错开编组成员，请先取消编组。');
-      if (
-        item.compoundId &&
-        timeline.clips.some((other) => other.compoundId === item.compoundId && !moved.has(other.id))
-      )
-        throw Error('修剪会错开复合片段成员，请先拆开复合片段。');
+  const moving = new Set([track.id]);
+  const later = new Set(clips.filter((item) => item.start >= end).map((item) => item.track));
+  for (const lane of tracks) {
+    if (lane === track) continue;
+    if (lane.syncLocked && lane.locked && (occupied.has(lane.id) || later.has(lane.id)))
+      throw Error('「' + lane.name + '」已开启同步锁且轨道锁定，请先解锁轨道或关闭同步锁。');
+    if (lane.locked) continue;
+    if (lane.syncLocked && occupied.has(lane.id))
+      throw Error('「' + lane.name + '」的同步锁轨道跨越剪点，请先分割或关闭同步锁。');
+    if (!occupied.has(lane.id) && (lane.syncLocked ?? main === track)) moving.add(lane.id);
+  }
+
+  // 编组、复合、分离人声和 J/L 可能跨越多轨，整组要么位移相同，要么整个操作取消。
+  const relations = linkedClipGroups(clips);
+  if (mode !== 'gap' && relations.some((members) => members.includes(selected)))
+    throw Error('删除会拆开编组、复合片段或联动音画，请先解除关联。');
+  let previous = 0;
+  while (previous !== moving.size) {
+    previous = moving.size;
+    for (const members of relations) {
+      if (!members.some((item) => moving.has(item.track) && item.start >= end)) continue;
+      for (const item of members) {
+        const lane = tracks.find((value) => value.id === item.track);
+        if (
+          item.start < end ||
+          !lane ||
+          lane.locked ||
+          occupied.has(lane.id) ||
+          (lane.syncLocked === false && lane !== track)
+        )
+          throw Error('操作会错开联动音画、编组或复合片段，请检查关联轨道的锁定状态与剪点。');
+        moving.add(lane.id);
+      }
     }
   }
+  const primary = main === track || (!!main && moving.has(main.id) && later.has(main.id));
   const next = { ...timeline };
   let result = editing;
   let shifted = 0;
@@ -125,22 +135,8 @@ export function planRipple(
     const captions = editing.captions.flatMap((caption) => {
       if (caption.end <= start / fps + 1e-7) return [caption];
       if (caption.start >= end / fps - 1e-7) {
-        const moved = { ...caption, start: shiftTime(caption.start), end: shiftTime(caption.end) };
+        const moved = mapCaptionTime(caption, shiftTime);
         if (moved.end <= moved.start) throw Error('剪点与字幕重叠，请先调整字幕时间。');
-        if (caption.word_timing) {
-          // 先按原句验证词表，防止过期时码在后续波纹中碰巧对齐。
-          const timing = normalizeCaptions([caption])[0].word_timing;
-          delete moved.word_timing;
-          if (timing) {
-            const words = timing.words.map((word) => ({
-              ...word,
-              start: shiftTime(word.start),
-              end: shiftTime(word.end),
-            }));
-            if (words.every((word) => word.end > word.start))
-              moved.word_timing = { start: moved.start, end: moved.end, words };
-          }
-        }
         shifted++;
         return [moved];
       }
@@ -162,9 +158,15 @@ export function planRipple(
     }
     const cut = cutTimelineRanges({ ...timeline, clips: affected }, editing.automation, [{ start, end }]);
     if (cut.adjustments) next.adjustments = cut.adjustments;
+    if (cut.graphics) next.graphics = cut.graphics;
     const byId = new Map(cut.clips.map((item) => [item.id, item]));
     next.clips = clips.flatMap((item) => (moving.has(item.track) ? (byId.get(item.id) ?? []) : item));
-    result = { ...editing, captions, automation: cut.automation };
+    result = {
+      ...editing,
+      ...shiftLanguageCaptions(editing, [{ start, end }], fps),
+      captions,
+      automation: cut.automation,
+    };
     if (timeline.transcriptSource !== undefined) {
       const reviewed = timeline.transcriptSource === transcriptSource(timeline, assets);
       const nextSource = transcriptSource(next, assets);
@@ -199,10 +201,9 @@ export function planRipple(
     next.clips = clips
       .filter((item) => mode === 'gap' || item !== selected)
       .map((item) =>
-        item.track === track.id && item.start >= end ? { ...item, start: item.start - frames } : item
+        moving.has(item.track) && item.start >= end ? { ...item, start: item.start - frames } : item
       );
   }
-  const later = new Set(clips.filter((item) => item.start >= end).map((item) => item.track));
   const movedTracks = tracks
     .filter((item) => moving.has(item.id) && later.has(item.id))
     .map((item) => item.name);

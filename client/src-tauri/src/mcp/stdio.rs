@@ -22,9 +22,11 @@ const CANCEL_ACK_TIMEOUT: Duration = Duration::from_secs(5);
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum Mode<'a> {
+    Managed,
     Once(Uuid),
     Fixed(&'a str),
     Headless(&'a str),
+    LocalHeadless(&'a str, Uuid),
 }
 
 fn mode<'a>(
@@ -32,10 +34,19 @@ fn mode<'a>(
     mut arguments: impl Iterator<Item = std::ffi::OsString>,
 ) -> Option<Mode<'a>> {
     let value = arguments.next()?;
-    if arguments.next().is_some() {
-        return None;
+    if let Some(option) = arguments.next() {
+        if value != "--headless" || option != "--local" {
+            return None;
+        }
+        let raw = arguments.next()?;
+        let id = super::headless::local::id(raw.to_str()?).ok()?;
+        return arguments
+            .next()
+            .is_none()
+            .then_some(Mode::LocalHeadless(identifier, id));
     }
     match value.to_str()? {
+        "--agent" => Some(Mode::Managed),
         "--pair" => Some(Mode::Fixed(identifier)),
         "--headless" => Some(Mode::Headless(identifier)),
         other => Uuid::parse_str(other)
@@ -65,9 +76,25 @@ pub fn stdio(identifier: &str) {
     let Some(mode) = mode(identifier, std::env::args_os().skip(2)) else {
         return;
     };
-    if matches!(mode, Mode::Fixed(_)) && super::daemon::proxy_stdio(identifier).unwrap_or(false) {
+    if mode != Mode::Managed && std::env::var_os("LYCHEECUT_AGENT_KEY").is_some() {
         return;
     }
+    let mode = if mode == Mode::Managed {
+        use crate::agent_connections::{start, Route};
+        match start(identifier) {
+            Ok(Route::Desktop { .. }) => Mode::Fixed(identifier),
+            Ok(Route::Account { .. }) => Mode::Headless(identifier),
+            Ok(Route::Local { workspace, .. }) => Mode::LocalHeadless(identifier, workspace),
+            Ok(Route::Pending) => Mode::Managed,
+            Err(_) => return,
+        }
+    } else if matches!(mode, Mode::Fixed(_))
+        && super::daemon::proxy_stdio(identifier).unwrap_or(false)
+    {
+        return;
+    } else {
+        mode
+    };
     bridge(mode, io::stdin().as_raw_fd(), io::stdout().as_raw_fd());
 }
 
@@ -81,7 +108,10 @@ pub(super) fn bridge(mode: Mode<'_>, input_fd: RawFd, output_fd: RawFd) {
     let mut bridge = Bridge::default();
     bridge.fixed = matches!(mode, Mode::Fixed(_));
     if let Mode::Headless(identifier) = mode {
-        bridge.headless = Some(super::headless::Session::new(identifier));
+        bridge.headless = Some(super::headless::Session::from_stdio(identifier, None));
+    }
+    if let Mode::LocalHeadless(identifier, id) = mode {
+        bridge.headless = Some(super::headless::Session::from_stdio(identifier, Some(id)));
     }
     let mut connection: Option<Desktop> = None;
     let mut input = transport::Lines::default();
@@ -149,10 +179,16 @@ pub(super) fn bridge(mode: Mode<'_>, input_fd: RawFd, output_fd: RawFd) {
                 })
                 .saturating_duration_since(Instant::now())
         });
-        let poll_result = transport::poll(
-            &mut descriptors,
-            timeout.or_else(|| drain_until.map(transport::remaining)),
-        );
+        let mut timeout = timeout.or_else(|| drain_until.map(transport::remaining));
+        // 空闲的已连接客户端也要在撤权后释放桌面工作区，不能占用下一次配对。
+        if connection.is_some() && crate::agent_connections::current_route().is_some() {
+            if !crate::agent_connections::live() {
+                break;
+            }
+            let check = Duration::from_secs(1);
+            timeout = Some(timeout.map_or(check, |time| time.min(check)));
+        }
+        let poll_result = transport::poll(&mut descriptors, timeout);
         if poll_result.is_err() {
             break;
         }
@@ -286,7 +322,9 @@ impl StdoutBuffer {
         let Output::Frame(frame, permission) = front else {
             unreachable!()
         };
-        if permission.as_ref().is_some_and(|allowed| !allowed()) {
+        if !crate::agent_connections::live()
+            || permission.as_ref().is_some_and(|allowed| !allowed())
+        {
             return Err(io::ErrorKind::PermissionDenied.into());
         }
         let remaining = &frame[self.offset..];
@@ -343,6 +381,14 @@ fn handle_host_line(
             arguments,
             wait,
         } => {
+            if !crate::agent_connections::allowed(&name) {
+                let result = if name == "get_connection_status" {
+                    protocol::disconnected_result(&name, &arguments)
+                } else {
+                    protocol::tool_result(Err(protocol::DENIED))
+                };
+                return output.push(&Bridge::completion(rpc_id, result));
+            }
             if let Some(session) = bridge.headless.as_mut() {
                 let (result, permission) = session.call(&name, &arguments);
                 return output.push_checked(&Bridge::completion(rpc_id, result), permission);
@@ -688,6 +734,18 @@ mod tests {
     fn startup_is_explicit_and_does_not_fall_back_on_malformed_arguments() {
         let parse = |args: &[&str]| mode("test", args.iter().map(std::ffi::OsString::from));
         let id = Uuid::new_v4();
+        assert!(
+            parse(&["--agent"]).is_some(),
+            "统一入口使用 --stdio --agent"
+        );
+        assert!(parse(&["--agent", "--headless"]).is_none());
+        assert_eq!(
+            parse(&["--headless", "--local", &id.to_string()]),
+            Some(Mode::LocalHeadless("test", id))
+        );
+        assert!(parse(&["--headless", "--local", "invalid"]).is_none());
+        assert!(parse(&["--headless", "--local", &id.to_string(), "--edit"]).is_none());
+        assert!(parse(&["--pair", "--local", &id.to_string()]).is_none());
         assert_eq!(parse(&["--pair"]), Some(Mode::Fixed("test")));
         assert_eq!(parse(&[&id.to_string()]), Some(Mode::Once(id)));
         for invalid in [

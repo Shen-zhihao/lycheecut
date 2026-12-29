@@ -1,21 +1,83 @@
 // 在构建后的独立前端复现四项编辑回归，原生 IPC、媒体就绪和模型回复仅在本进程模拟。
 import { chromium } from 'playwright';
 import { fileURLToPath } from 'node:url';
-import { resolve, sep } from 'node:path';
-import { existsSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { dirname, resolve, sep } from 'node:path';
+import { existsSync, readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 const dist = fileURLToPath(new URL('../dist', import.meta.url));
+const renderer = createRequire(resolve(dirname(dirname(dist)), 'packages/renderer/package.json'));
+const { movieQuality } = renderer('./movieQuality.cjs');
+const { qualitySignals } = renderer('./qualitySignals.cjs');
 const origin = 'https://lycheecut.invalid';
-function installBridge({ simulateMcp, music, macMode, limited }) {
+function installBridge({
+  simulateMcp,
+  music,
+  macMode,
+  limited,
+  newAgents,
+  range,
+  automation,
+  sourceMonitor,
+}) {
   if (macMode) Object.defineProperty(navigator, 'platform', { value: 'MacIntel' });
   const account = '1'.repeat(64);
   const handoff = { operationId: crypto.randomUUID(), id: crypto.randomUUID(), revision: 'a'.repeat(64) };
   let pendingHandoff = macMode === 'handoff';
   window.handoffLog = [];
   window.grantLog = [];
+  window.agentRequests = [];
+  const componentList = ['chromium', 'mono', 'emoji'].map((id) => ({
+    id,
+    version: '1.2.3',
+    bytes: 205522835,
+    downloadBytes: 99275008,
+    state: 'missing',
+  }));
+  for (const [id, bytes] of [
+    ['whisper-small', 190085487],
+    ['whisper-medium', 539212467],
+  ]) {
+    componentList.push({
+      id,
+      version: 'Q5',
+      bytes,
+      downloadBytes: bytes,
+      state: 'missing',
+      selected: id === 'whisper-small',
+    });
+  }
+  const models = [];
+  const usage = [];
+  const measured = (probe, model) => ({
+    timestamp: Math.floor(Date.now() / 1000),
+    providerId: 'quick-deepseek',
+    model,
+    probe,
+    succeeded: true,
+    input: 100,
+    output: 20,
+    total: 120,
+    cached: 5,
+    estimated: probe,
+    currency: probe ? 'CNY' : 'USD',
+    cost: probe ? 0.0004 : 0,
+  });
+  window.settingsChanges = [];
+  const clients = [
+    { id: 'codex', state: 'available' },
+    { id: 'cursor', state: 'available' },
+    { id: 'claude', state: 'conflict' },
+    { id: 'gemini', state: 'missing' },
+    { id: 'vscode', state: 'missing' },
+  ];
+  for (const client of clients) client.managed = false;
+  let automatic = newAgents ? null : false;
   let grant = {
+    agentEnabled: false,
+    generation: null,
     command: '/Applications/LycheeCut.app/Contents/MacOS/lycheecut',
     enabled: false,
     edit: false,
@@ -53,7 +115,7 @@ function installBridge({ simulateMcp, music, macMode, limited }) {
     });
   const assets = {
     asset_test: {
-      asset_id: 'sample',
+      asset_id: sourceMonitor ? 'c'.repeat(64) + '.mp4' : 'sample',
       name: '片头.mp4',
       kind: 'video',
       has_audio: true,
@@ -64,6 +126,7 @@ function installBridge({ simulateMcp, music, macMode, limited }) {
   const timeline = {
     version: 1,
     fps: 30,
+    ...range,
     width: 1080,
     height: 1440,
     tracks: [
@@ -118,6 +181,7 @@ function installBridge({ simulateMcp, music, macMode, limited }) {
     timeline_active: true,
     timeline,
     editing: {
+      automation,
       captions: [
         { id: 'first', start: 1, end: 3, text: '这是开头' },
         { id: 'second', start: 3, end: 6, text: '第二句' },
@@ -138,10 +202,23 @@ function installBridge({ simulateMcp, music, macMode, limited }) {
   window.audioCalls = [];
   window.mediaCalls = [];
   const audioTasks = new Map();
+  const reviews = new Map();
+  window.framingJobs = [];
+  window.framingCancels = [];
   window.__TAURI__ = {
     window: { getCurrentWindow: () => ({}) },
     event: {
       listen: async (name, cb) => {
+        if (name.startsWith('review-timeline-')) {
+          reviews.set(name, cb);
+          return () => reviews.delete(name);
+        }
+        if (name === 'whisper-download-progress') {
+          window.speechProgress = cb;
+          return () => {
+            window.speechProgress = undefined;
+          };
+        }
         if (name === 'render-event') render = cb;
         if (name === 'desktop-project-request') {
           window.wakeHandoff = () => {
@@ -162,6 +239,7 @@ function installBridge({ simulateMcp, music, macMode, limited }) {
       },
     },
     core: {
+      convertFileSrc: (path, protocol) => 'https://' + protocol + '.invalid/' + path,
       invoke: async (name, args) => {
         window.handled.push(name);
         const saved = {
@@ -191,12 +269,26 @@ function installBridge({ simulateMcp, music, macMode, limited }) {
           case 'activate_workspace':
             return args.token
               ? { id: 'test', owner: account, userId: 'fixture' }
-              : { id: 'test', owner: 'fixture', userId: null };
+              : {
+                  id: sourceMonitor ? 'c0dd69ef-88b5-4e0e-8caa-31fd2d87e8fc' : 'test',
+                  owner: 'fixture',
+                  userId: null,
+                };
           case 'headless_access':
             window.grantLog.push(structuredClone(args));
+            if ('agentEnabled' in args) {
+              if (!grant.enabled || args.expectedGeneration !== grant.generation)
+                throw Error('grant_changed');
+              grant = { ...grant, generation: crypto.randomUUID(), agentEnabled: args.agentEnabled };
+              return args.agentEnabled
+                ? { ...grant, agentToken: crypto.randomUUID() }
+                : structuredClone(grant);
+            }
             if ('enabled' in args) {
               grant = {
                 ...grant,
+                generation: args.enabled ? crypto.randomUUID() : null,
+                agentEnabled: false,
                 enabled: args.enabled,
                 edit: args.edit ?? false,
                 directories: args.enabled
@@ -207,6 +299,58 @@ function installBridge({ simulateMcp, music, macMode, limited }) {
             return structuredClone(grant);
           case 'storage_info':
             return {};
+          case 'agent_connections': {
+            const { request } = args;
+            window.agentRequests.push(structuredClone(request));
+            if (request.action === 'automatic') {
+              automatic = request.enabled;
+              if (automatic)
+                for (const client of clients) {
+                  if (client.state === 'available') {
+                    client.state = 'registered';
+                    client.managed = true;
+                  }
+                }
+            }
+            if (request.action === 'connect') {
+              automatic = request.automatic;
+              for (const client of clients) {
+                if (!request.clients.includes(client.id)) continue;
+                client.state = 'connected';
+                client.managed = true;
+                client.scope = structuredClone(request.scope);
+                if (request.scope.mode === 'local') {
+                  client.localRoot = '/Synthetic/Local/' + client.id;
+                  client.scope.expires = Math.floor(Date.now() / 1000) + 28800;
+                  client.scope.permissions = Object.keys(request.scope)
+                    .filter((name) => request.scope[name] === true)
+                    .map((name) => (name === 'output' ? '--export' : '--' + name));
+                }
+              }
+            }
+            if (request.action === 'disconnect') {
+              for (const client of clients) {
+                if (request.clients.includes(client.id)) {
+                  client.state = 'available';
+                  client.managed = false;
+                  delete client.scope;
+                }
+              }
+            }
+            return structuredClone({
+              clients,
+              automatic,
+              enabled: true,
+              skills: 'absent',
+              preferences: { mcp_edit: true, mcp_script: true, mcp_history: true },
+            });
+          }
+          case 'mcp_config':
+            return {
+              command: '/Applications/LycheeCut.app/Contents/MacOS/lycheecut',
+              args: ['--stdio', '--pair'],
+              serverName: 'lycheecut',
+            };
           case 'get_install_preferences':
             return {
               mcp_enabled: simulateMcp,
@@ -235,6 +379,20 @@ function installBridge({ simulateMcp, music, macMode, limited }) {
                 path: '/fixture/import.mp4',
               },
             ];
+          case 'export_editor_archive':
+            window.lastArchive = args;
+            return window.cancelArchive ? null : { name: draft.name, assets: 1, bytes: 2048 };
+          case 'import_editor_archive':
+            if (window.cancelArchive) return null;
+            if (window.damagedArchive) return { name: '不完整', assets: 1, bytes: -1 };
+            window.importedArchive = {
+              name: '归档样片',
+              assets: 1,
+              bytes: 2048,
+              project_id: crypto.randomUUID(),
+              revision: 'f'.repeat(64),
+            };
+            return window.importedArchive;
           case 'list_editor_projects':
             return { items: [saved], unavailable_roots: 0, unreadable_files: 0 };
           case 'open_editor_project':
@@ -243,13 +401,65 @@ function installBridge({ simulateMcp, music, macMode, limited }) {
               ...(macMode === 'handoff' ? { id: handoff.id, revision: handoff.revision } : {}),
               assets,
               draft: structuredClone(draft),
+              ...(window.importedArchive && args.id === window.importedArchive.project_id
+                ? {
+                    id: args.id,
+                    revision: window.importedArchive.revision,
+                    draft: { ...structuredClone(draft), name: window.importedArchive.name },
+                  }
+                : {}),
               missing_slots: [],
             };
           case 'save_editor_project':
             draft = structuredClone(args.draft);
             return { ...saved, revision: 'r' + ++revision };
+          case 'manage_render_components': {
+            const item = componentList.find((item) => item.id === args.id);
+            if (item) {
+              window.settingsChanges.push(args.action);
+              if (args.action === 'select') {
+                for (const row of componentList)
+                  if (row.id.startsWith('whisper-')) row.selected = row.id === item.id;
+              } else {
+                if (args.action === 'install' && item.id.startsWith('whisper-')) {
+                  window.speechProgress?.({ payload: { id: item.id, percent: 42 } });
+                  if (window.holdModel)
+                    await new Promise((resolve) => {
+                      window.finishModel = resolve;
+                    });
+                }
+                item.state = args.action === 'install' ? 'ready' : 'missing';
+              }
+            }
+            return structuredClone(componentList);
+          }
+          case 'list_llm_models':
+            if (args.apiKey === 'bad-fixture') throw Error('密钥未通过验证，请核对服务商和密钥。');
+            if (window.modelListFailure) throw Error('暂时无法读取模型列表。');
+            return ['deepseek-v4-pro', 'deepseek-flash'];
+          case 'test_llm_provider': {
+            const row = measured(true, args.model);
+            usage.unshift(row);
+            return { ok: true, usage: row, usageSaved: true };
+          }
+          case 'get_llm_usage':
+            return structuredClone(usage);
+          case 'save_llm_provider': {
+            const { api_key, ...data } = args.input;
+            window.settingsChanges.push({
+              model: data.model,
+              default: args.makeDefault,
+              hasKey: Boolean(api_key),
+            });
+            const idx = models.findIndex((item) => item.id === data.id);
+            const result = { ...data, has_api_key: Boolean(api_key) || Boolean(models[idx]?.has_api_key) };
+            if (idx >= 0) models.splice(idx, 1);
+            models.unshift(result);
+            return result;
+          }
           case 'list_llm_providers':
             return [
+              ...models,
               {
                 id: 'demo',
                 name: 'mock',
@@ -261,6 +471,11 @@ function installBridge({ simulateMcp, music, macMode, limited }) {
               },
             ];
           case 'complete_llm_edit': {
+            if (args.input.provider_id === 'quick-deepseek') {
+              const row = measured(false, args.input.expected_model);
+              usage.unshift(row);
+              return { usage: row, usageSaved: true, content: 'invalid edit proposal' };
+            }
             const context = JSON.parse(args.input.messages[0].content.split('时间线上下文：').at(-1));
             window.lastSelection = context;
             if (music && context.clips.length === 1 && context.captions.length === 0)
@@ -282,16 +497,143 @@ function installBridge({ simulateMcp, music, macMode, limited }) {
               }),
             };
           }
-          case 'start_render': {
-            if (!args.preview) throw Error('不允许真实导出');
-            const id = 'render' + ++task;
-            setTimeout(
-              () =>
-                render({
-                  payload: { task_id: id, type: 'preview', url: 'https://local-preview.invalid/' + id },
-                }),
-              15
+          case 'list_export_queue':
+            return structuredClone((window.queueData ??= { items: [], paused: false, parallelism: 2 }));
+          case 'enqueue_exports': {
+            const rows = (window.queueData ??= { items: [], paused: false, parallelism: 2 });
+            (window.queueCalls ??= []).push(structuredClone(args));
+            if (window.cancelQueueFolder) return null;
+            rows.items.push(
+              ...args.request.items.map(({ label }, index) => ({
+                id: crypto.randomUUID(),
+                batchId: args.request.requestId,
+                label,
+                projectName: args.request.projectName,
+                fileName: '视频' + index + '.mp4',
+                createdAt: Date.now(),
+                retryable: false,
+                status: index < 2 ? 'running' : 'queued',
+                stage: 'segment-render',
+                percent: 25,
+              }))
             );
+            return structuredClone(rows);
+          }
+          case 'control_export_queue': {
+            (window.queueActions ??= []).push(structuredClone(args));
+            const rows = window.queueData;
+            const row = rows.items.find((item) => item.id === args.id);
+            switch (args.action) {
+              case 'pauseAll':
+                rows.paused = true;
+                break;
+              case 'resumeAll':
+                rows.paused = false;
+                break;
+              case 'pause':
+                row.status = 'paused';
+                break;
+              case 'resume':
+                row.status = 'queued';
+                break;
+              case 'cancel':
+                row.status = 'cancelled';
+                row.finishedAt = Date.now();
+                break;
+              case 'serial':
+                rows.parallelism = 1;
+                break;
+              case 'parallel':
+                rows.parallelism = 2;
+                break;
+              case 'clear':
+                rows.items = rows.items.filter((item) =>
+                  ['running', 'queued', 'paused'].includes(item.status)
+                );
+                break;
+              case 'reveal':
+                break;
+              case 'retry':
+                row.status = 'queued';
+                row.retryable = false;
+                break;
+              case 'first':
+                rows.items = [row, ...rows.items.filter((item) => item.id !== args.id)];
+                break;
+              default:
+                throw Error('unexpected queue action');
+            }
+            return structuredClone(rows);
+          }
+          case 'choose_output':
+            (window.exportExtensions ??= []).push(args?.extension ?? 'mp4');
+            if (!window.exportChoices?.length) throw Error('未预期的保存对话框');
+            return window.exportChoices.shift();
+          case 'verify_editor_movie':
+            (window.movieChecks ??= []).push(structuredClone(args));
+            if (window.movieUnavailable) throw Error('无法读取本次成片。');
+            if (window.holdMovieCheck)
+              await new Promise((resolve) => {
+                window.finishMovieCheck = resolve;
+              });
+            return !window.movieChanged && args.id === saved.id && args.revision === saved.revision;
+          case 'start_render': {
+            const id = 'render' + ++task;
+            if (args.job.kind === 'review-timeline' && args.job.framing === true) {
+              const { reviewKey, coverage } = args.job;
+              const receive = reviews.get('review-timeline-' + reviewKey);
+              if (!receive || args.preview) throw Error('取景分析没有绑定当前审片任务');
+              const { startFrame, endFrame } = coverage[0];
+              window.framingJobs.push(structuredClone(args.job));
+              window.finishFraming = (mode = 'face') => {
+                const moving = mode === 'moving' || mode === 'fromCenter';
+                const count = Math.min(moving ? 30 : 6, endFrame - startFrame);
+                const samples = Array.from({ length: count }, (_, index) => ({
+                  frame: startFrame + Math.floor(((endFrame - startFrame) * index) / count),
+                  focus: mode === 'uncertain' ? 0.5 : 0.8,
+                  confidence: mode === 'uncertain' ? 0.01 : mode === 'weak' ? 0.38 : 0.95,
+                  faces:
+                    moving || mode === 'face' || mode === 'clipped'
+                      ? [
+                          {
+                            x:
+                              mode === 'fromCenter'
+                                ? 0.425 + Math.max(0, index - 2) * 0.013
+                                : moving
+                                  ? 0.03 + 0.026 * index
+                                  : 0.7 + (index % 2) * 0.002,
+                            y: mode === 'clipped' && index === 0 ? 0.02 : 0.4,
+                            width: 0.15,
+                            height: 0.2,
+                          },
+                        ]
+                      : [],
+                }));
+                receive({
+                  payload: {
+                    type: mode === 'error' ? 'error' : 'review-timeline',
+                    task_id: id,
+                    reviewKey,
+                    frames: 300,
+                    framing: { width: 240, height: 320, samples },
+                  },
+                });
+              };
+              return id;
+            }
+            if (!args.preview) {
+              if (!window.exportCalls) throw Error('不允许真实导出');
+              window.exportCalls.push(structuredClone(args));
+              window.emitExport = (event) => render({ payload: { type: 'progress', task_id: id, ...event } });
+              for (const event of window.earlyEvents ?? []) window.emitExport(event);
+              return id;
+            }
+            const ready = () =>
+              render({
+                payload: { task_id: id, type: 'preview', url: 'https://local-preview.invalid/' + id },
+              });
+            if (window.holdPreview) window.finishPreview = ready;
+            else setTimeout(ready, 15);
             return id;
           }
           case 'audio_workbench': {
@@ -343,9 +685,21 @@ function installBridge({ simulateMcp, music, macMode, limited }) {
             }
             if (args.request.mode === 'scenes') return { mode: 'scenes', sceneFrames: [90, 180] };
             return { mode: args.request.mode, images: [], peaks: args.request.mode === 'peak' ? [0.25] : [] };
-          case 'close_mcp':
           case 'check_editor_revision':
+            if (
+              window.exportCalls &&
+              (window.staleExport || args.id !== saved.id || args.revision !== saved.revision)
+            )
+              throw Error('工程版本已变化，请重新打开工程。');
+            return;
           case 'cancel_render':
+            if (args?.reviewKey) {
+              window.framingCancels.push(args.reviewKey);
+              return;
+            }
+            if (window.cancelEvent) window.emitExport(window.cancelEvent);
+            return;
+          case 'close_mcp':
           case 'cancel_media_visuals':
             return;
           default:
@@ -358,8 +712,22 @@ function installBridge({ simulateMcp, music, macMode, limited }) {
 function respondToPlayer() {
   let frame = 0;
   let version = 0;
+  let ranges = [];
   window.addEventListener('message', (event) => {
     const d = event.data;
+    if (d?.type === 'likeai-preview-cache-request') {
+      if (d.action === 'cancel') return;
+      if (d.action === 'warm') ranges = window.partialCache ? [] : [{ start: d.start, end: d.end }];
+      parent.postMessage(
+        {
+          type: 'likeai-preview-cache-reply',
+          id: d.id,
+          result: { supported: true, fps: 30, total: 300, ranges },
+        },
+        event.origin
+      );
+      return;
+    }
     if (d?.type !== 'likeai-preview-command') return;
     if (d.version) version = d.version;
     if (d.action === 'seek' || d.action === 'scrub') frame = d.frame;
@@ -390,8 +758,26 @@ async function exercise(t, action, simulateMcp = false, music = false, options =
   page.on('pageerror', (error) => errors.push(error.message));
   page.setDefaultTimeout(6500);
   await page.addInitScript(installBridge, { simulateMcp, music, ...options });
+  const sample =
+    options.sourceMonitor && process.env.CC_SOURCE_SAMPLE
+      ? readFileSync(process.env.CC_SOURCE_SAMPLE)
+      : undefined;
   await page.route('**/*', (route) => {
     const url = new URL(route.request().url());
+    if (url.origin === 'https://talkpreview.invalid' && url.pathname.startsWith('/source/') && sample) {
+      const match = /^bytes=(\d+)-(\d*)$/.exec(route.request().headers().range ?? '');
+      const start = match ? Number(match[1]) : 0;
+      const end = Math.min(sample.length, match?.[2] ? Number(match[2]) + 1 : sample.length);
+      return route.fulfill({
+        status: match ? 206 : 200,
+        contentType: 'video/mp4',
+        body: sample.subarray(start, end),
+        headers: {
+          'accept-ranges': 'bytes',
+          ...(match ? { 'content-range': 'bytes ' + start + '-' + (end - 1) + '/' + sample.length } : {}),
+        },
+      });
+    }
     if (url.origin === 'https://local-preview.invalid')
       return route.fulfill({
         contentType: 'text/html',
@@ -411,7 +797,7 @@ async function exercise(t, action, simulateMcp = false, music = false, options =
     await page.locator('.project-summary').first().waitFor({ state: 'hidden' });
   };
   try {
-    if (options.macMode !== 'handoff') await open();
+    if (options.macMode !== 'handoff' && !options.newAgents) await open();
     await action({ page, button, open });
     assert.deepEqual(errors, []);
   } catch (error) {
@@ -469,6 +855,7 @@ test('文稿候选仅在确认后写入，一步撤销', (t) =>
       () => Number(document.querySelector('.edit-cursor-layer')?.dataset.cursors) === 2
     );
     assert.match(await page.locator('.cursor-status').textContent(), /已应用 · 1 项/);
+    assert.equal(await page.locator('.cursor-status img').count(), 0);
     assert.equal(
       await page.evaluate(() => window.savedDraft().timeline.clips.reduce((sum, c) => sum + c.duration, 0)),
       240
@@ -536,6 +923,527 @@ test('收起属性后重新导出，可调取景并保留母版，窄窗仍可�
     await page.locator('.studio-shade').waitFor({ state: 'hidden' });
     assert.ok(await page.locator('.studio-timeline').isVisible());
   }));
+const segmentProgress = {
+  stage: 'segment-render',
+  completed_chunks: 2,
+  total_chunks: 5,
+  reused_chunks: 1,
+  backend: 'cpu',
+  percent: 38,
+};
+async function prepareSegmentExport(page, button) {
+  await page.locator('.editor-playback button[aria-label=播放]:enabled').waitFor();
+  await page.evaluate(() => {
+    window.exportChoices = ['/fixture/first.mp4', null, '/fixture/second.mp4'];
+    window.exportCalls = [];
+  });
+  await button('导出').click();
+}
+
+async function exportQualityMovie(
+  page,
+  button,
+  { fps = 60, frames = 600, offset = 0, startFrame = 240, endFrame = 242, kind = 'audio_peak' } = {}
+) {
+  await prepareSegmentExport(page, button);
+  if (offset) await selectDeliveryOption(page, '导出范围', '入点到出点');
+  if (fps !== 30) await selectDeliveryOption(page, '输出帧率', fps + ' fps');
+  await button(fps === 30 && !offset ? '导出视频' : '导出所选版本').click();
+  await page.locator('.export-waiting').waitFor();
+  const job = await page.evaluate(() => window.exportCalls.at(-1).job);
+  assert.equal(job.delivery?.start ?? 0, offset);
+  assert.equal(job.delivery?.profile?.fps ?? 30, fps);
+  // 使用实际提交的工程和内存样本产生报告。配乐区间必须由台词、轨道、增益与变速共同检出。
+  const samples = (frames * 48000) / fps;
+  const stream = { start_time: 0, duration: frames / fps };
+  const signals = qualitySignals({ frames, fps, picture: stream, sound: stream, samples });
+  const audio = Buffer.alloc(samples * 4, 8);
+  if (kind === 'audio_peak') {
+    for (let frame = startFrame; frame < endFrame; frame++)
+      audio.writeInt16LE(32767, (frame * 48000 * 4) / fps);
+  }
+  signals.audio(audio);
+  for (let frame = 0; frame < frames; frame++) signals.video(Buffer.alloc(256, 32 + (frame % 190)));
+  const quality = movieQuality(job, 300, signals.finish(), frames, fps, offset);
+  assert.deepEqual(
+    quality.issues.map((issue) => [issue.kind, issue.startFrame, issue.endFrame]),
+    [[kind, startFrame, endFrame]]
+  );
+  const result = {
+    type: 'result',
+    output: job.output.path,
+    verifiedSha256: 'a'.repeat(64),
+    verifiedFrames: frames,
+    audioSamples: samples,
+    subtitle_pass: true,
+    quality,
+  };
+  await page.evaluate((event) => window.emitExport(event), result);
+  await page.locator('.quality-report').waitFor();
+  return result;
+}
+
+async function expectReadOnlyQuality(page) {
+  const report = page.locator('.quality-report');
+  await report.waitFor();
+  assert.equal(await report.getByRole('listitem').count(), 1);
+  assert.equal(await report.locator('button').count(), 0);
+  assert.match(await page.locator('.delivery-saved').innerText(), /只读/);
+  assert.equal(await page.getByRole('button', { name: '应用质检修复' }).count(), 0);
+}
+
+test('成片质检 · 60 fps 的第 240 帧在工程第 4 秒，生成和应用前都核对同一文件', (t) =>
+  exercise(t, async ({ page, button }) => {
+    await exportQualityMovie(page, button);
+    await button('预览修复').click();
+    await button('应用质检修复').waitFor();
+    assert.match(await page.locator('.whole-review').innerText(), /原片 4\.00 秒/);
+    assert.equal(await page.evaluate(() => window.savedDraft().timeline.master?.gainDb), undefined);
+    await button('应用质检修复').click();
+    await button('确认').click();
+    await page.waitForFunction(() => window.savedDraft().timeline.master?.gainDb === -3);
+    const checks = await page.evaluate(() => window.movieChecks);
+    assert.equal(checks.length, 2);
+    assert.deepEqual(checks[0], {
+      path: '/fixture/first.mp4',
+      expected: 'a'.repeat(64),
+      workspaceId: 'test',
+      id: 'sample-project',
+      revision: 'r1',
+    });
+    assert.deepEqual(checks[1], checks[0]);
+  }));
+
+test('成片质检 · 选区内 60 fps 奇数起帧向下取整，定位等当前预览就绪且只启动一次', (t) =>
+  exercise(
+    t,
+    async ({ page, button }) => {
+      await exportQualityMovie(page, button, { offset: 30, frames: 480, startFrame: 181, endFrame: 182 });
+      await page.evaluate(() => {
+        window.holdPreview = true;
+      });
+      await page.locator('.quality-report').getByRole('button', { name: '定位' }).click();
+      await page.waitForFunction(() => !!window.finishPreview);
+      await page.evaluate(() => {
+        window.holdPreview = false;
+        window.finishPreview();
+      });
+      await page
+        .locator('.playback-time')
+        .filter({ hasText: /^00:00:04:00/ })
+        .waitFor();
+      assert.equal(
+        await page.evaluate(() => window.handled.filter((name) => name === 'start_render').length),
+        3
+      );
+      await button('预览修复').click();
+      await button('应用质检修复').waitFor();
+      assert.match(await page.locator('.whole-review').innerText(), /原片 4\.00 秒/);
+    },
+    false,
+    false,
+    { range: { inFrame: 30, outFrame: 270 } }
+  ));
+
+for (const { fps, inFrame, outFrame, offset, frames, startFrame, endFrame, automation } of [
+  { fps: 25, inFrame: 60, outFrame: 270, offset: 60, frames: 175, startFrame: 50, endFrame: 100 },
+  // 成片 82 帧反推得到 103 个工程帧，必须裁回实际选区 [78, 180)，否则配乐不能覆盖整个疑点。
+  { fps: 24, inFrame: 78, outFrame: 180, offset: 78, frames: 82, startFrame: 34, endFrame: 82 },
+  {
+    fps: 50,
+    inFrame: 60,
+    outFrame: 270,
+    offset: 30,
+    frames: 175,
+    startFrame: 50,
+    endFrame: 100,
+    automation: { version: 1, points: [{ at: 0, speed: 2, gain: 1 }] },
+  },
+])
+  test('成片质检 · ' + fps + ' fps 选区的疑点只修改覆盖对应台词的第二段配乐', (t) =>
+    exercise(
+      t,
+      async ({ page, button }) => {
+        await exportQualityMovie(page, button, {
+          fps,
+          offset,
+          frames,
+          startFrame,
+          endFrame,
+          kind: 'music_mask',
+        });
+        await button('预览修复').click();
+        await button('应用质检修复').waitFor();
+        assert.match(
+          await page.locator('.whole-review').innerText(),
+          automation ? /原片 2\.00 秒/ : /原片 4\.00 秒/
+        );
+        await button('应用质检修复').click();
+        await button('确认').click();
+        await page.waitForFunction(() =>
+          window.savedDraft().timeline.clips.some((clip) => clip.volume_db === -3)
+        );
+        assert.deepEqual(
+          await page.evaluate(() => window.savedDraft().timeline.clips.map((clip) => clip.volume_db)),
+          [0, 0, -3]
+        );
+      },
+      false,
+      true,
+      { range: { inFrame, outFrame }, automation }
+    )
+  );
+
+test('成片质检 · 24 fps 选区最后一帧定位在出点之前', (t) =>
+  exercise(
+    t,
+    async ({ page, button }) => {
+      // [18, 120) 共 102 个工程帧，成片 82 帧。最后一帧只覆盖第 119 帧。
+      await exportQualityMovie(page, button, {
+        fps: 24,
+        offset: 18,
+        frames: 82,
+        startFrame: 81,
+        endFrame: 82,
+      });
+      await page.locator('.quality-report').getByRole('button', { name: '定位' }).click();
+      await page
+        .locator('.playback-time')
+        .filter({ hasText: /^00:00:03:29/ })
+        .waitFor();
+      await button('预览修复').click();
+      await button('应用质检修复').waitFor();
+      assert.match(await page.locator('.whole-review').innerText(), /原片 3\.97 秒/);
+    },
+    false,
+    false,
+    { range: { inFrame: 18, outFrame: 120 } }
+  ));
+
+test('成片质检 · 切换烧录后完整核验回执不能回退成可操作的旧报告', (t) =>
+  exercise(t, async ({ page, button }) => {
+    await exportQualityMovie(page, button, { fps: 30, frames: 300 });
+    await button('预览修复').waitFor();
+    await page.getByRole('checkbox', { name: '烧录字幕' }).uncheck();
+    await expectReadOnlyQuality(page);
+    await page.getByRole('checkbox', { name: '烧录字幕' }).check();
+    await expectReadOnlyQuality(page);
+  }));
+
+test('成片质检 · 工程变化后放弃等待中的定位，即使预览进程仍然相同', (t) =>
+  exercise(t, async ({ page, button }) => {
+    await exportQualityMovie(page, button);
+    await page.evaluate(() => {
+      window.holdPreview = true;
+    });
+    await page.locator('.quality-report').getByRole('button', { name: '定位' }).click();
+    await page.waitForFunction(() => !!window.finishPreview);
+    assert.equal(await page.locator('.quality-report button').count(), 0);
+    await page.getByRole('checkbox', { name: '烧录字幕' }).uncheck();
+    await page.evaluate(() => window.finishPreview());
+    await page.locator('.editor-playback button[aria-label=播放]:enabled').waitFor();
+    await expectReadOnlyQuality(page);
+    assert.match(await page.locator('.playback-time').innerText(), /^00:00:00:00/);
+  }));
+
+test('成片质检 · 普通导出使用完整回执，对照原片期间不能替换已预览的候选', (t) =>
+  exercise(t, async ({ page, button }) => {
+    await exportQualityMovie(page, button, { fps: 30, frames: 300, startFrame: 120, endFrame: 121 });
+    await page
+      .locator('.delivery-saved')
+      .getByText(/文件核验通过/)
+      .waitFor();
+    await button('预览修复').click();
+    await page.locator('.whole-review button:enabled').filter({ hasText: '应用质检修复' }).waitFor();
+    await button('对照原片').click();
+    await page.locator('.editor-playback button[aria-label=播放]:enabled').waitFor();
+    await button('导出').click();
+    await page.locator('.quality-report').waitFor();
+    assert.equal(await page.locator('.quality-report button').count(), 0);
+    assert.equal(await page.evaluate(() => window.movieChecks.length), 2);
+    assert.equal(await page.evaluate(() => window.savedDraft().timeline.master?.gainDb), undefined);
+  }));
+
+test('成片质检 · 复制时间线后内容相同也只能查看原报告', (t) =>
+  exercise(t, async ({ page, button }) => {
+    await exportQualityMovie(page, button);
+    await button('+ 新时间线').click();
+    await page.getByRole('tab', { name: '时间线 2' }).waitFor();
+    await button('导出').click();
+    await expectReadOnlyQuality(page);
+  }));
+
+test('成片质检 · 原生核验失败时只读，不允许再次从失效回执发起修复', (t) =>
+  exercise(t, async ({ page, button }) => {
+    await exportQualityMovie(page, button);
+    await page.evaluate(() => {
+      window.movieUnavailable = true;
+    });
+    await button('预览修复').click();
+    await page.waitForFunction(() => window.movieChecks?.length === 1);
+    await expectReadOnlyQuality(page);
+  }));
+
+test('成片质检 · 同名新导出不能接收前一任务迟到的核验结果', (t) =>
+  exercise(t, async ({ page, button }) => {
+    const first = await exportQualityMovie(page, button);
+    await page.evaluate(() => {
+      window.holdMovieCheck = true;
+      window.exportChoices = ['/fixture/first.mp4'];
+    });
+    await button('预览修复').click();
+    await page.waitForFunction(() => !!window.finishMovieCheck);
+    await page.getByLabel('输出帧率', { exact: true }).first().scrollIntoViewIfNeeded();
+    await selectDeliveryOption(page, '输出帧率', '60 fps');
+    await button('导出所选版本').click();
+    await page.locator('.export-waiting').waitFor();
+    await page.evaluate((event) => window.emitExport(event), { ...first, verifiedSha256: 'b'.repeat(64) });
+    await page.locator('.quality-report').waitFor();
+    assert.equal(await button('预览修复').count(), 1);
+    await page.evaluate(() => {
+      window.holdMovieCheck = false;
+      window.finishMovieCheck();
+    });
+    await button('预览修复').waitFor();
+    assert.equal(await button('应用质检修复').count(), 0);
+    await button('预览修复').click();
+    await button('应用质检修复').waitFor();
+    assert.deepEqual(await page.evaluate(() => window.movieChecks.map((check) => check.expected)), [
+      'a'.repeat(64),
+      'b'.repeat(64),
+    ]);
+  }));
+
+test('成片质检 · 回执文件与实际选址不符时不登记该文件和报告', (t) =>
+  exercise(t, async ({ page, button }) => {
+    const first = await exportQualityMovie(page, button);
+    await page.evaluate(() => {
+      window.exportChoices = ['/fixture/second.mp4'];
+    });
+    await selectDeliveryOption(page, '输出帧率', '60 fps');
+    await button('导出所选版本').click();
+    await page.locator('.export-waiting').waitFor();
+    await page.evaluate((event) => window.emitExport(event), first);
+    await page.locator('.export-waiting').waitFor({ state: 'hidden' });
+    assert.equal(await page.locator('.delivery-saved').count(), 0);
+    assert.equal(await button('预览修复').count(), 0);
+  }));
+
+test('成片质检 · 预览后成片被替换，确认也不写入时间线', (t) =>
+  exercise(t, async ({ page, button }) => {
+    await exportQualityMovie(page, button);
+    await button('预览修复').click();
+    await button('应用质检修复').click();
+    await page.evaluate(() => {
+      window.movieChanged = true;
+    });
+    await button('确认').click();
+    await page.waitForFunction(
+      () => window.movieChecks?.length === 2 || window.savedDraft().timeline.master?.gainDb === -3
+    );
+    assert.equal(await page.evaluate(() => window.savedDraft().timeline.master?.gainDb), undefined);
+    assert.equal(
+      await page.locator('.whole-review button:enabled').filter({ hasText: '应用质检修复' }).count(),
+      0
+    );
+    await button('导出').click();
+    await expectReadOnlyQuality(page);
+  }));
+
+test('成片质检 · 核验中工程改变不能再生成候选，忙时不重复核验', (t) =>
+  exercise(t, async ({ page, button }) => {
+    await exportQualityMovie(page, button);
+    await page.evaluate(() => {
+      window.holdMovieCheck = true;
+    });
+    await button('预览修复').click();
+    await page.waitForFunction(() => !!window.finishMovieCheck);
+    assert.equal(await page.locator('.quality-report button:enabled').count(), 0);
+    await page.getByRole('checkbox', { name: '烧录字幕' }).uncheck();
+    await page.evaluate(() => window.finishMovieCheck());
+    await page.waitForFunction(() => !window.savedDraft().subtitles);
+    assert.equal(await button('应用质检修复').count(), 0);
+    assert.equal(await page.locator('.quality-report button:enabled').count(), 0);
+    assert.equal(await page.evaluate(() => window.movieChecks.length), 1);
+  }));
+
+test('成片质检 · 保留 AI 候选，即使暂未勾选改动也不可用质检修复覆盖', (t) =>
+  exercise(t, async ({ page, button }) => {
+    await exportQualityMovie(page, button);
+    await page.evaluate(() => {
+      window.holdMovieCheck = true;
+    });
+    await button('预览修复').click();
+    await page.waitForFunction(() => !!window.finishMovieCheck);
+    await button('AI 剪辑').click();
+    await page.locator('.local-edit-assistant textarea').last().fill('调整音量和字幕');
+    await button('发送剪辑要求').click();
+    const choices = page.locator('.local-edit-candidate input[type="checkbox"]');
+    await choices.nth(1).waitFor();
+    await page.evaluate(() => window.finishMovieCheck());
+    await choices.nth(1).uncheck();
+    await choices.first().uncheck();
+    await button('导出').click();
+    await page.locator('.quality-report').waitFor();
+    assert.equal(await choices.count(), 2);
+    assert.equal(await page.locator('.quality-report button').count(), 0);
+    assert.equal(await button('应用质检修复').count(), 0);
+    await choices.first().check();
+    await button('应用选中').click();
+    await button('确认').click();
+    await page.waitForFunction(() => window.savedDraft().timeline.clips[0].volume_db === -3);
+    assert.equal(await page.evaluate(() => window.savedDraft().timeline.master?.gainDb), undefined);
+  }));
+test('分段导出 · 保留进度后再次选址，取消选址不提交，沿用多轨校验与成片回执', (t) =>
+  exercise(t, async ({ page, button }) => {
+    await prepareSegmentExport(page, button);
+    await button('导出视频').click();
+    const waiting = page.locator('.export-waiting');
+    await waiting.waitFor();
+    await page.evaluate((event) => window.emitExport(event), segmentProgress);
+    await waiting.getByText('38%').waitFor();
+    const progress = await waiting.innerText();
+    for (const text of ['渲染', '2/5', '复用 1', 'CPU', '暂停并保留进度'])
+      assert.ok(progress.includes(text), progress);
+    await button('暂停并保留进度').click();
+    const resume = button('继续导出');
+    await resume.click();
+    assert.equal(await page.evaluate(() => window.exportCalls.length), 1);
+    await resume.click();
+    await page.waitForFunction(() => window.exportCalls.length === 2);
+    const [first, second] = await page.evaluate(() => window.exportCalls);
+    assert.equal(first.job.verifyMovie, true);
+    assert.ok(first.savedExport);
+    assert.equal(first.job.output.path, '/fixture/first.mp4');
+    assert.equal(second.job.output.path, '/fixture/second.mp4');
+    assert.deepEqual(second, { ...first, job: { ...first.job, output: second.job.output } });
+    assert.equal(
+      await page.evaluate(() => window.handled.filter((name) => name === 'choose_output').length),
+      3
+    );
+    await page.evaluate((progress) => {
+      window.cancelEvent = { type: 'error', message: '媒体处理已停止或失败。' };
+      window.emitExport({ ...progress, completed_chunks: 3, backend: 'nvenc' });
+    }, segmentProgress);
+    await waiting.getByText('38%').waitFor();
+    assert.match(await waiting.innerText(), /NVENC/);
+    await button('暂停并保留进度').click();
+    await resume.waitFor();
+    const recovery = await page.locator('.workbench-scroll').filter({ has: resume }).innerText();
+    assert.ok(recovery.includes('已暂停') && recovery.includes('3/5'), recovery);
+    assert.doesNotMatch(await page.locator('body').innerText(), /导出或文件核验未完成|媒体处理已停止或失败/);
+    await page.getByRole('checkbox', { name: '烧录字幕' }).click();
+    assert.equal(await resume.count(), 0);
+  }));
+test('分段导出 · 失败早于启动回执，恢复取景后重新授权，修订不符拒绝提交', (t) =>
+  exercise(t, async ({ page, button }) => {
+    await prepareSegmentExport(page, button);
+    const portrait = async () => {
+      await page.getByLabel('导出画幅', { exact: true }).first().click();
+      await page.getByText('竖屏 9:16', { exact: true }).last().click();
+    };
+    await portrait();
+    await page.evaluate((event) => {
+      window.earlyEvents = [event, { stage: 'audio-normalize' }, { type: 'error', message: '导出中断' }];
+      window.exportChoices = ['/fixture/first.mp4', '/fixture/second.mp4', '/fixture/third.mp4'];
+    }, segmentProgress);
+    await button('导出所选版本').click();
+    await page.waitForFunction(() => window.exportCalls.length === 1);
+    const resume = button('继续导出');
+    await resume.waitFor();
+    await page.getByText('2/5', { exact: false }).first().waitFor();
+    await page.getByRole('group', { name: '本次导出' }).getByRole('button', { name: '重置' }).click();
+    assert.equal(await resume.count(), 0);
+    await portrait();
+    await page.evaluate(() => {
+      window.staleExport = true;
+      window.earlyEvents = [];
+    });
+    await resume.click();
+    await page.waitForFunction(() => window.exportChoices.length === 1);
+    assert.equal(await page.evaluate(() => window.exportCalls.length), 1);
+    await page.evaluate(() => {
+      window.staleExport = false;
+    });
+    await resume.click();
+    await page.waitForFunction(() => window.exportCalls.length === 2);
+    const [first, second] = await page.evaluate(() => window.exportCalls);
+    assert.equal(first.job.delivery.height, 1920);
+    assert.deepEqual(second.job.delivery, first.job.delivery);
+    assert.equal(second.job.output.path, '/fixture/third.mp4');
+    assert.equal('resume_from' in second.job, false);
+    const waiting = page.locator('.export-waiting');
+    for (const [stage, label] of [
+      ['segment-reuse', '复用'],
+      ['segment-join', '拼接'],
+      ['delivery-encode', '编码'],
+      ['audio-normalize', '响度'],
+      ['ffmpeg-encode', '编码'],
+      ['encoder-fallback', '兼容'],
+    ]) {
+      await page.evaluate((event) => window.emitExport(event), {
+        ...segmentProgress,
+        stage,
+        backend: 'videotoolbox',
+      });
+      await waiting.getByRole('status').filter({ hasText: label }).waitFor();
+      assert.match(await waiting.innerText(), /VideoToolbox/);
+    }
+    await page.evaluate(() => window.emitExport({ type: 'result', output: '/fixture/third.mp4' }));
+    await waiting.waitFor({ state: 'hidden' });
+    assert.equal(await resume.count(), 0);
+  }));
+test('分段导出 · 拒绝无效计数，重开后普通导出仍可收到缓存复用进度', (t) =>
+  exercise(t, async ({ page, button, open }) => {
+    await prepareSegmentExport(page, button);
+    await page.evaluate(() => {
+      window.exportChoices = ['/fixture/first.mp4', '/fixture/second.mp4'];
+    });
+    await button('导出视频').click();
+    const waiting = page.locator('.export-waiting');
+    await waiting.waitFor();
+    await page.evaluate((progress) => {
+      window.emitExport({ ...progress, completed_chunks: 8 });
+      window.emitExport({ type: 'error', completed_chunks: 0, total_chunks: 5 });
+    }, segmentProgress);
+    await waiting.waitFor({ state: 'hidden' });
+    assert.equal(await button('继续导出').count(), 0);
+    await open();
+    await page.locator('.editor-playback button[aria-label=播放]:enabled').waitFor();
+    await button('导出').click();
+    await button('导出视频').click();
+    await waiting.waitFor();
+    await page.evaluate(
+      (progress) => window.emitExport({ ...progress, stage: 'segment-reuse' }),
+      segmentProgress
+    );
+    await waiting.getByText('38%').waitFor();
+    assert.match(await waiting.innerText(), /复用 1/);
+    await page.evaluate(() => window.emitExport({ type: 'cancelled' }));
+    await button('继续导出').waitFor();
+    const [first, second] = await page.evaluate(() => window.exportCalls);
+    assert.deepEqual(second.job, { ...first.job, output: { path: '/fixture/second.mp4' } });
+  }));
+test('分段导出 · 外部 MCP 失败和分段进度都不授予本地续渲', (t) =>
+  exercise(
+    t,
+    async ({ page, button }) => {
+      await prepareSegmentExport(page, button);
+      const job = await page.evaluate(() =>
+        window.mcpCall('request_export', { operationId: crypto.randomUUID() })
+      );
+      assert.ok(job.jobId, JSON.stringify(job));
+      await page.waitForFunction(() => window.exportCalls.length === 1);
+      await page.evaluate((event) => window.emitExport(event), segmentProgress);
+      const waiting = page.locator('.export-waiting');
+      await waiting.getByText('38%').waitFor();
+      assert.equal(await button('暂停并保留进度').count(), 0);
+      await page.evaluate(() => window.emitExport({ type: 'error', message: '导出中断' }));
+      await waiting.waitFor({ state: 'hidden' });
+      assert.equal(await button('继续导出').count(), 0);
+    },
+    true
+  ));
 test('检查器开启推近、单步撤销与时间线高度调整', (t) =>
   exercise(t, async ({ page, button }) => {
     await page.locator('.editor-playback button[aria-label=播放]:enabled').waitFor();
@@ -761,12 +1669,124 @@ test('取消确认不演示，AI 两项并行动画可提前停止，应用与�
       1
     );
   }));
+test('第一次启动发现客户端，可以只自动注册，不授予工程访问', (t) =>
+  exercise(
+    t,
+    async ({ page, button }) => {
+      await page.getByText('发现本机 Agent', { exact: true }).waitFor();
+      assert.deepEqual(await page.evaluate(() => window.agentRequests.map((r) => r.action)), ['startup']);
+      await button('仅注册，暂不授权').click();
+      await button('确认开启自动注册').click();
+      await page.getByText('已注册，待授权', { exact: true }).first().waitFor();
+      assert.deepEqual(await page.evaluate(() => window.agentRequests.map((r) => r.action)), [
+        'startup',
+        'automatic',
+      ]);
+      assert.equal(await page.evaluate(() => window.grantLog.length), 0);
+    },
+    false,
+    false,
+    { macMode: 'guest', newAgents: true }
+  ));
+
+test('独立工作区的分级权限不泄漏到其他客户端或其他模式', (t) =>
+  exercise(
+    t,
+    async ({ page, button }) => {
+      await button('Agent 连接').click();
+      await button('独立本机工作区').click();
+      const choice = (name) => page.locator('.agent-body > .agent-options').getByLabel(name, { exact: true });
+      assert.ok(await choice('导出成片').isDisabled());
+      await choice('工程读写').check();
+      await choice('转写和试剪').check();
+      await choice('导出成片').check();
+      await choice('工程读写').uncheck();
+      assert.equal(await choice('导出成片').isChecked(), false);
+      await choice('工程读写').check();
+      await choice('导入素材').check();
+      await button('连接 Cursor').click();
+      await button('确认连接').click();
+      await button('断开 Cursor').waitFor();
+      const writes = await page.evaluate(() => window.agentRequests.filter((r) => r.action === 'connect'));
+      assert.equal(writes.length, 1);
+      assert.deepEqual(writes[0].clients, ['cursor']);
+      assert.deepEqual(writes[0].scope, {
+        mode: 'local',
+        edit: true,
+        import: true,
+        processing: false,
+        script: false,
+        preview: false,
+        output: false,
+      });
+      assert.equal(await page.evaluate(() => window.grantLog.length), 0);
+      await button('当前桌面工程').click();
+      assert.equal(await choice('工程读写').isChecked(), false);
+    },
+    false,
+    false,
+    { macMode: 'guest' }
+  ));
+
+test('Agent 连接首次发现不写权限，确认只接入可用客户端，断开可取消', (t) =>
+  exercise(
+    t,
+    async ({ page, button }) => {
+      await button('Agent 连接').click();
+      await button('一键连接已安装客户端').click();
+      assert.equal(
+        await page.evaluate(() => window.agentRequests.some((request) => request.action === 'connect')),
+        false
+      );
+      await button('确认连接').click();
+      await button('断开 Codex').waitFor();
+      const writes = await page.evaluate(() =>
+        window.agentRequests.filter((request) => request.action === 'connect')
+      );
+      assert.equal(writes.length, 1);
+      assert.deepEqual(writes[0].clients, ['codex', 'cursor']);
+      assert.equal(writes[0].scope.mode, 'desktop');
+      assert.equal(writes[0].scope.edit, false);
+      await button('断开 Codex').click();
+      await button('取消').click();
+      await button('断开 Codex').click();
+      await button('确认断开').click();
+      await button('连接 Codex').waitFor();
+      assert.ok(await button('断开 Cursor').isVisible());
+      assert.equal(
+        await page.evaluate(
+          () => window.agentRequests.filter((request) => request.action === 'disconnect').length
+        ),
+        1
+      );
+    },
+    true
+  ));
+
 test('Mac 访客能发现无界面 MCP，打开、退出面板均不读取凭据或改变授权', (t) =>
   exercise(
     t,
     async ({ page, button }) => {
+      await button('Agent 连接').click();
+      await page.locator('.agent-manual summary').click();
       await button('无界面 MCP').click();
-      await page.getByText(/访客不能管理或使用无界面授权/).waitFor();
+      await page.getByText(/独立本机工作区可直接在终端授权/).waitFor();
+      await page.locator('.local-workspace summary').click();
+      await button('查看授权命令').click();
+      const command = page.locator('.local-workspace pre');
+      await command.waitFor();
+      assert.match(await command.innerText(), /--mcp-local grant new --agent$/);
+      await page.getByLabel('生成通用 Agent 配置', { exact: true }).uncheck();
+      assert.match(await command.innerText(), /--mcp-local grant new$/);
+      const permission = (name) => page.locator('.local-grants').getByLabel(name, { exact: true });
+      assert.ok(await permission('字幕正文').isDisabled());
+      await permission('工程读写').check();
+      await permission('转写和试剪').check();
+      await permission('字幕正文').check();
+      assert.match(await command.innerText(), /--edit --processing --script$/);
+      await permission('工程读写').uncheck();
+      assert.match(await command.innerText(), /--mcp-local grant new$/);
+      assert.ok(await permission('字幕正文').isDisabled());
       assert.equal(await button('检查本机授权').count(), 0);
       await page.keyboard.press('Escape');
       await page.locator('.headless-body').waitFor({ state: 'detached' });
@@ -799,6 +1819,8 @@ test('Mac 已授权的冷启动交接只打开指定版本，管理面板确认�
         await page.evaluate(() => window.handled.filter((name) => name === 'open_editor_project').length),
         1
       );
+      await button('Agent 连接').click();
+      await page.locator('.agent-manual summary').click();
       await button('无界面 MCP').click();
       await button('检查本机授权').click();
       await button('授权工程清单').click();
@@ -811,11 +1833,11 @@ test('Mac 已授权的冷启动交接只打开指定版本，管理面板确认�
       await button('授权工程清单').click();
       await button('确认授权工程清单').click();
       await button('授权工程读写').waitFor();
-      await page.locator('.headless-body summary').click();
+      await page.locator('.headless-body summary').filter({ hasText: '--stdio --headless' }).click();
       const config = JSON.parse(await page.locator('.headless-body pre').innerText());
       assert.deepEqual(config.mcpServers['lycheecut-headless'].args, ['--stdio', '--headless']);
-      await button('撤销全部无界面授权').click();
-      await button('确认撤销全部无界面授权').click();
+      await button('撤销账号工作区授权').click();
+      await button('确认撤销账号工作区授权').click();
       await button('授权工程清单').waitFor();
       assert.deepEqual(await page.evaluate(() => window.grantLog.filter((args) => 'enabled' in args)), [
         { workspaceId: 'test', enabled: true, edit: false },
@@ -830,6 +1852,101 @@ test('Mac 已授权的冷启动交接只打开指定版本，管理面板确认�
     false,
     false,
     { macMode: 'handoff' }
+  ));
+
+test('账号连接需单独核对授权代次，注册时不把凭据交给界面', (t) =>
+  exercise(
+    t,
+    async ({ page, button }) => {
+      await page.waitForFunction(() => window.handoffLog.includes('loaded'));
+      await button('Agent 连接').click();
+      await button('账号工作区').click();
+      assert.equal(await button('连接 Cursor').isDisabled(), true);
+      await page.locator('.agent-manual summary').click();
+      await button('无界面 MCP').click();
+      await button('检查本机授权').click();
+      await button('授权工程清单').click();
+      await button('确认授权工程清单').click();
+      await button('授权工程读写').waitFor();
+      await page.keyboard.press('Escape');
+      await page.locator('.headless-body').waitFor({ state: 'detached' });
+      await button('核对账号授权').click();
+      await button('连接 Cursor').click();
+      await button('确认连接').click();
+      await button('断开 Cursor').waitFor();
+      const requests = await page.evaluate(() =>
+        window.agentRequests.filter((entry) => entry.action === 'connect')
+      );
+      assert.equal(requests.length, 1);
+      assert.equal(requests[0].scope.mode, 'account');
+      assert.equal(requests[0].scope.workspaceId, 'test');
+      assert.ok(requests[0].scope.generation);
+      assert.equal(JSON.stringify(requests).includes('agentToken'), false);
+    },
+    false,
+    false,
+    { macMode: 'handoff' }
+  ));
+
+test('Mac 通用无界面配置必须确认，读取不泄露凭据，停用后保留原工程权限', (t) =>
+  exercise(
+    t,
+    async ({ page, button }) => {
+      await page.waitForFunction(() => window.handoffLog.includes('loaded'));
+      await button('Agent 连接').click();
+      await page.locator('.agent-manual summary').click();
+      await button('无界面 MCP').click();
+      await button('检查本机授权').click();
+      await button('授权工程清单').click();
+      await button('确认授权工程清单').click();
+      await button('生成通用 Agent 配置').click();
+      await button('取消').click();
+      assert.equal(
+        await page.evaluate(() => window.grantLog.filter((args) => 'agentEnabled' in args).length),
+        0
+      );
+      await button('生成通用 Agent 配置').click();
+      await button('确认生成通用 Agent 配置').click();
+      const issued = page.locator('.headless-agent-config pre');
+      await button('复制通用 Agent 配置').waitFor();
+      assert.equal(await issued.isVisible(), false);
+      await page.locator('.headless-agent-config summary').click();
+      await issued.waitFor();
+      const config = JSON.parse(await issued.innerText()).mcpServers['lycheecut-headless'];
+      assert.deepEqual(config.args, ['--stdio', '--headless']);
+      assert.match(config.env.LYCHEECUT_MCP_TOKEN, /^[a-f0-9-]{36}$/);
+      await button('检查本机授权').click();
+      await issued.waitFor({ state: 'detached' });
+      assert.ok(
+        !(await page.locator('.headless-body').textContent()).includes(config.env.LYCHEECUT_MCP_TOKEN)
+      );
+      await button('停用通用 Agent').click();
+      await button('确认停用通用 Agent').click();
+      await button('生成通用 Agent 配置').waitFor();
+      assert.ok(await button('授权工程读写').isVisible());
+    },
+    false,
+    false,
+    { macMode: 'handoff' }
+  ));
+
+test('Windows 可查看通用桌面 stdio 配置，不显示 Mac 专用无界面授权', (t) =>
+  exercise(
+    t,
+    async ({ page, button }) => {
+      await button('Agent 连接').click();
+      await page.locator('.agent-manual summary').click();
+      assert.equal(await button('无界面 MCP').count(), 0);
+      await button('桌面 MCP').click();
+      const config = JSON.parse(await page.locator('.mcp-config-preview').innerText()).mcpServers.lycheecut;
+      assert.deepEqual(config.args, ['--stdio', '--pair']);
+      assert.ok(config.command);
+      assert.equal(config.env, undefined);
+      await page.keyboard.press('Escape');
+      await page.locator('.mcp-config-preview').waitFor({ state: 'detached' });
+      assert.equal(await page.evaluate(() => window.handled.includes('headless_access')), false);
+    },
+    true
   ));
 
 test('Windows MCP 绑定真实帧数和脱敏选区，正文及历史开关关闭时拒绝相关请求', (t) =>
@@ -888,7 +2005,28 @@ test('外部 MCP 上轨使用单光标，结束后停留，撤销后移除', (t)
       assert.ok(job.jobId, JSON.stringify(job));
       const layer = page.locator('.edit-cursor-layer[data-agent=MCP]');
       await layer.waitFor();
+      assert.equal(
+        await layer.locator('.cursor-status img').getAttribute('src', { timeout: 1500 }),
+        '/lycheecut.png'
+      );
       await page.locator('.edit-cursor-layer[data-parked=true]').waitFor();
+      // 停留时状态条已隐藏，光标旁仍应有红底胶片图案。
+      assert.ok(
+        await layer.locator('canvas').evaluate((canvas) => {
+          const ctx = canvas.getContext('2d');
+          const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+          for (let offset = 0; offset < pixels.length; offset += 4) {
+            if (
+              pixels[offset] === 243 &&
+              pixels[offset + 1] === 47 &&
+              pixels[offset + 2] === 63 &&
+              pixels[offset + 3] === 255
+            )
+              return true;
+          }
+          return false;
+        })
+      );
       assert.equal(await layer.getAttribute('data-cursors'), '1');
       assert.equal(
         await page.evaluate(
@@ -2042,4 +3180,980 @@ test('工作台 · 上下剪点跳转只取主画面，简览与多轨展示同�
     await button('展开多轨').click();
     await frame(90);
     assert.deepEqual(await saved(), before);
+  }));
+
+test('工作区设置按需安装组件，快捷连接只保存密钥并选中新模型', (t) =>
+  exercise(t, async ({ page, button }) => {
+    await button('工作区').click();
+    await button('组件管理').click();
+    const dialog = page.getByRole('dialog', { name: '工作区设置' });
+    await dialog.getByText('已安装 0.0 MB').waitFor();
+    await button('模板渲染引擎下载').click();
+    await dialog.getByText('已安装 205.5 MB').waitFor();
+    await button('模板渲染引擎卸载').click();
+    await button('取消').click();
+    assert.deepEqual(await page.evaluate(() => window.settingsChanges), ['install']);
+    await button('模型连接').click();
+    const key = dialog.getByLabel('API Key', { exact: true });
+    await key.fill('test-only');
+    assert.equal(await key.getAttribute('type'), 'password');
+    await dialog.getByLabel('服务商').selectOption('deepseek');
+    assert.equal(await key.inputValue(), '');
+    await key.fill('test-only');
+    await button('检测并使用').click();
+    await dialog.getByText(/已设为 AI 剪辑默认模型/).waitFor();
+    assert.equal(await key.inputValue(), '');
+    const changes = await page.evaluate(() => window.settingsChanges);
+    assert.equal(changes.length, 2);
+    assert.ok(changes[1].hasKey && changes[1].default);
+    assert.equal(
+      await page.evaluate(() => window.handled.filter((name) => name === 'complete_llm_edit').length),
+      0
+    );
+    await page.keyboard.press('Escape');
+    await dialog.waitFor({ state: 'hidden' });
+    await button('AI 剪辑').click();
+    await page.locator('.local-edit-assistant-toolbar select').first().waitFor();
+    assert.equal(
+      await page.locator('.local-edit-assistant-toolbar select').first().inputValue(),
+      'quick-deepseek'
+    );
+  }));
+
+test('模型连接拒绝坏密钥，切换复用原密钥，取消不请求，统计与实际剪辑使用的模型一致', (t) =>
+  exercise(t, async ({ page, button }) => {
+    await button('工作区').click();
+    await button('模型连接').click();
+    const dialog = page.getByRole('dialog', { name: '工作区设置' });
+    const key = dialog.getByLabel('API Key', { exact: true });
+    await dialog.getByLabel('服务商').selectOption('deepseek');
+    await key.fill('bad-fixture');
+    await button('检测并使用').click();
+    await dialog.getByText(/密钥未通过验证/).waitFor();
+    assert.equal(await key.inputValue(), 'bad-fixture');
+    assert.equal(await page.evaluate(() => window.settingsChanges.length), 0);
+    await key.fill('only-for-test');
+    await button('检测并使用').click();
+    const models = dialog.getByRole('combobox', { name: '对话模型', exact: true });
+    await models.waitFor();
+    assert.equal(await models.inputValue(), 'deepseek-flash');
+    await page.evaluate(() => {
+      window.modelListFailure = true;
+    });
+    await button('刷新模型').click();
+    await dialog.getByText('暂时无法读取模型列表。').waitFor();
+    assert.equal(await models.inputValue(), 'deepseek-flash');
+    await models.selectOption('deepseek-v4-pro');
+    await button('切换并设为默认').click();
+    await dialog.getByText(/下次发送时生效/).waitFor();
+    assert.deepEqual(await page.evaluate(() => window.settingsChanges.map((row) => row.hasKey)), [
+      true,
+      false,
+    ]);
+    await button('测试对话').click();
+    await button('取消').click();
+    assert.equal(await page.evaluate(() => window.handled.includes('test_llm_provider')), false);
+    await button('测试对话').click();
+    await button('确认').click();
+    await dialog.getByText(/对话测试通过/).waitFor();
+    await dialog.getByRole('button', { name: '调用统计' }).click();
+    await dialog.getByText(/对话测试$/).waitFor();
+    assert.equal(await dialog.locator('.usage-row').count(), 1);
+    assert.match(await dialog.innerText(), /估算 ¥0.0004/);
+    await page.keyboard.press('Escape');
+    await dialog.waitFor({ state: 'hidden' });
+    await button('AI 剪辑').click();
+    await page.locator('.local-edit-assistant textarea').last().fill('调整音量');
+    await button('发送剪辑要求').click();
+    await page.getByRole('button', { name: /本次 · 120 Token/ }).click();
+    await dialog.getByText('回传 $0.00').waitFor();
+    assert.equal(await dialog.locator('.usage-row').count(), 2);
+    assert.equal(await dialog.locator('.usage-row strong').first().textContent(), 'deepseek-v4-pro');
+    assert.equal(
+      await page.evaluate(() => window.handled.filter((item) => item === 'complete_llm_edit').length),
+      1
+    );
+    assert.ok(!(await page.evaluate(() => JSON.stringify(localStorage))).includes('only-for-test'));
+  }));
+
+test('转写模型选择不触发下载，显示进度，取消卸载不删除，确认后可重新安装', (t) =>
+  exercise(t, async ({ page, button }) => {
+    await button('工作区').click();
+    await button('组件管理').click();
+    const dialog = page.getByRole('dialog', { name: '工作区设置' });
+    const choice = dialog.getByRole('combobox', { name: '本地转写模型' });
+    await choice.waitFor();
+    assert.equal(await choice.inputValue(), 'whisper-small');
+    await choice.selectOption('whisper-medium');
+    await dialog.getByText(/新转写将使用所选模型/).waitFor();
+    assert.deepEqual(await page.evaluate(() => window.settingsChanges), ['select']);
+    await page.evaluate(() => {
+      window.holdModel = true;
+    });
+    await button('Whisper Medium下载').click();
+    await dialog.getByText('42%').waitFor();
+    assert.equal(await choice.isDisabled(), true);
+    await page.evaluate(() => window.finishModel());
+    await button('Whisper Medium卸载').waitFor();
+    assert.equal(await page.evaluate(() => typeof window.speechProgress), 'undefined');
+    await button('Whisper Medium卸载').click();
+    await button('取消').click();
+    assert.deepEqual(await page.evaluate(() => window.settingsChanges), ['select', 'install']);
+    await button('Whisper Medium卸载').click();
+    await button('确认').click();
+    await button('Whisper Medium下载').waitFor();
+    assert.deepEqual(await page.evaluate(() => window.settingsChanges), ['select', 'install', 'remove']);
+    assert.equal(await page.evaluate(() => window.handled.filter((cmd) => cmd === 'start_render').length), 0);
+  }));
+// 导出面板使用真实页面与测试桥接，只有显式导出才申请文件位置。
+async function selectDeliveryOption(page, name, option) {
+  await page.getByLabel(name, { exact: true }).first().click();
+  await page.getByText(option, { exact: true }).last().click();
+}
+
+async function startFraming(page, button, name = '智能取景') {
+  const count = await page.evaluate(() => window.framingJobs.length);
+  await button(name).click();
+  await page.waitForFunction((before) => window.framingJobs.length > before, count);
+  return page.evaluate(() => window.framingJobs.at(-1));
+}
+
+test('智能取景 · 只在裁切时出现，按选区分析并用同一个取景框对比、采用和撤销', (t) =>
+  exercise(
+    t,
+    async ({ page, button }) => {
+      await prepareSegmentExport(page, button);
+      assert.equal(await button('智能取景').count(), 0);
+      await selectDeliveryOption(page, '导出范围', '入点到出点');
+      await selectDeliveryOption(page, '输出帧率', '60 fps');
+      await selectDeliveryOption(page, '导出画幅', '竖屏 9:16');
+      const frame = page.locator('.delivery-window');
+      await frame.press('Home');
+      assert.equal(await frame.getAttribute('aria-valuenow'), '0');
+      assert.equal(await button('智能取景').count(), 1);
+      const job = await startFraming(page, button);
+      assert.equal(job.axis, 'x');
+      assert.equal(job.visible, 0.75);
+      assert.deepEqual(job.coverage, [{ startFrame: 30, endFrame: 270 }]);
+      assert.equal(await button('导出所选版本').isDisabled(), true);
+      assert.equal(await button('取消分析').isEnabled(), true);
+      await page.evaluate(() => {
+        window.holdPreview = true;
+        window.finishFraming();
+      });
+      await page.waitForFunction(() => !!window.finishPreview);
+      assert.equal(await page.locator('.delivery-window').count(), 0);
+      assert.equal(
+        await page.locator('.smart-framing button:enabled').filter({ hasText: '采用建议' }).count(),
+        0
+      );
+      await page.evaluate(() => {
+        window.holdPreview = false;
+        window.finishPreview();
+      });
+      await frame.waitFor();
+      await button('采用建议').waitFor();
+      const detail = await page.locator('.smart-framing').innerText();
+      for (const label of ['人脸', '选区', '固定', '6 帧']) assert.ok(detail.includes(label), detail);
+      const suggested = Number(await frame.getAttribute('aria-valuenow'));
+      assert.ok(suggested > 50);
+      await button('原取景').click();
+      assert.equal(await frame.getAttribute('aria-valuenow'), '0');
+      assert.equal(await button('采用建议').isDisabled(), true);
+      await button('建议取景').click();
+      assert.equal(Number(await frame.getAttribute('aria-valuenow')), suggested);
+      await button('采用建议').click();
+      assert.equal(Number(await frame.getAttribute('aria-valuenow')), suggested);
+      await button('撤销取景').click();
+      assert.equal(await frame.getAttribute('aria-valuenow'), '0');
+      assert.equal(await page.evaluate(() => window.framingJobs.length), 1);
+      assert.equal(await page.evaluate(() => window.exportCalls.length), 0);
+      assert.equal(await page.evaluate(() => window.savedDraft().timeline.width), 1080);
+    },
+    false,
+    false,
+    { range: { inFrame: 30, outFrame: 270 } }
+  ));
+
+test('智能取景 · 对比原位时后台使用原位，切回建议后批量和前台使用预览位置', (t) =>
+  exercise(t, async ({ page, button }) => {
+    await prepareSegmentExport(page, button);
+    await selectDeliveryOption(page, '导出画幅', '竖屏 9:16');
+    const frame = page.locator('.delivery-window');
+    await frame.press('Home');
+    await startFraming(page, button);
+    await page.evaluate(() => window.finishFraming());
+    await button('原取景').click();
+    await button('后台导出').click();
+    const queue = page.getByRole('dialog', { name: '导出任务' });
+    await queue.waitFor();
+    assert.equal(await page.evaluate(() => window.queueCalls[0].request.items[0].job.delivery.x), 0);
+    await page.keyboard.press('Escape');
+    await queue.waitFor({ state: 'hidden' });
+    await button('建议取景').click();
+    const offset = await frame.evaluate(
+      (element) => Number.parseFloat(element.style.left) / (100 - Number.parseFloat(element.style.width))
+    );
+    assert.ok(offset > 0.5);
+    await button('批量导出').click();
+    await button('选择文件夹并加入队列').click();
+    await queue.waitFor();
+    const queued = await page.evaluate(() => window.queueCalls[1].request.items[0].job.delivery);
+    assert.ok(Math.abs(queued.x - offset) < 0.00001);
+    await page.keyboard.press('Escape');
+    await queue.waitFor({ state: 'hidden' });
+    await button('导出所选版本').click();
+    await page.waitForFunction(() => window.exportCalls.length === 1);
+    assert.deepEqual(await page.evaluate(() => window.exportCalls[0].job.delivery), queued);
+  }));
+
+for (const action of ['预览', '采用', '原位', '撤销', '拖动'])
+  test('智能取景 · 单人移动时' + action + '，导出只使用当前显示的跟随或固定取景', (t) =>
+    exercise(t, async ({ page, button }) => {
+      if (action === '预览') await page.setViewportSize({ width: 760, height: 720 });
+      await prepareSegmentExport(page, button);
+      await selectDeliveryOption(page, '导出画幅', '竖屏 9:16');
+      const frame = page.locator('.delivery-window');
+      await frame.press('Home');
+      await startFraming(page, button);
+      await page.evaluate(() => window.finishFraming('moving'));
+      await button('采用建议').waitFor();
+      const panel = page.locator('.smart-framing');
+      const detail = await panel.innerText();
+      for (const label of ['跟随人脸', '30 帧', '播放', '拖动', '固定'])
+        assert.ok(detail.includes(label), detail);
+      if (action === '预览') {
+        const controls = await panel.boundingBox();
+        const footer = await page.locator('.delivery-footer').boundingBox();
+        assert.ok(controls.y + controls.height <= footer.y + 1, '建议和确认操作不应被固定导出栏挡住');
+      }
+      if (action === '原位') await button('原取景').click();
+      if (action === '采用' || action === '撤销' || action === '拖动') {
+        await button('采用建议').click();
+        assert.match(await panel.innerText(), /跟随人脸/);
+      }
+      if (action === '撤销') await button('撤销取景').click();
+      if (action === '拖动') {
+        const rect = await frame.boundingBox();
+        const x = rect.x + rect.width / 2,
+          y = rect.y + rect.height / 2;
+        await page.mouse.move(x, y);
+        await page.mouse.down();
+        await page.mouse.move(x + 18, y);
+        await page.mouse.up();
+        await button('智能取景').waitFor();
+        assert.doesNotMatch(await panel.innerText(), /跟随人脸/);
+      }
+      const shown = Number(await frame.getAttribute('aria-valuenow'));
+      await button('导出所选版本').click();
+      await page.waitForFunction(() => window.exportCalls.length === 1);
+      const delivery = await page.evaluate(() => window.exportCalls[0].job.delivery);
+      if (action === '预览' || action === '采用') {
+        assert.equal(delivery.follow?.axis, 'x');
+        const { points } = delivery.follow;
+        assert.ok(points.length > 1 && points.at(-1).offset > points[0].offset);
+      } else {
+        assert.equal(delivery.follow, undefined);
+        assert.equal(Math.round(delivery.x * 100), shown);
+        if (action !== '拖动') assert.equal(delivery.x, 0);
+      }
+    })
+  );
+
+test('智能取景 · 选区内移动播放头可对比人脸轨迹，首帧居中仍可切回固定居中', (t) =>
+  exercise(
+    t,
+    async ({ page, button }) => {
+      await prepareSegmentExport(page, button);
+      await selectDeliveryOption(page, '导出范围', '入点到出点');
+      await selectDeliveryOption(page, '导出画幅', '竖屏 9:16');
+      await startFraming(page, button);
+      await page.evaluate(() => window.finishFraming('fromCenter'));
+      await button('采用建议').waitFor();
+      await page.locator('.editor-playback button[aria-label=播放]:enabled').waitFor();
+      const frame = page.locator('.delivery-window');
+      assert.equal(await frame.getAttribute('aria-valuenow'), '50');
+      const ruler = page.getByLabel('时间标尺', { exact: true });
+      await ruler.click({ position: { x: (await ruler.boundingBox()).width * 0.7, y: 12 } });
+      await page.locator('.delivery-window[aria-valuenow="100"]').waitFor();
+      await button('原取景').click();
+      assert.equal(await frame.getAttribute('aria-valuenow'), '50');
+      await button('建议取景').click();
+      assert.equal(await frame.getAttribute('aria-valuenow'), '100');
+      await button('采用建议').click();
+      await button('后台导出').click();
+      const queue = page.getByRole('dialog', { name: '导出任务' });
+      await queue.waitFor();
+      const tracked = await page.evaluate(() => window.queueCalls[0].request.items[0].job.delivery);
+      assert.deepEqual([tracked.start, tracked.end, tracked.follow.axis], [30, 270, 'x']);
+      assert.equal(tracked.follow.points.length, 30);
+      assert.deepEqual(tracked.follow.points[0], { frame: 0, offset: 0.5 });
+      assert.deepEqual(tracked.follow.points.at(-1), { frame: 232, offset: 1 });
+      await page.keyboard.press('Escape');
+      await queue.waitFor({ state: 'hidden' });
+      assert.ok(await button('居中').isEnabled());
+      await button('居中').click();
+      assert.equal(await frame.getAttribute('aria-valuenow'), '50');
+      await button('导出所选版本').click();
+      await page.waitForFunction(() => window.exportCalls.length === 1);
+      const centered = await page.evaluate(() => window.exportCalls[0].job.delivery);
+      assert.equal(centered.follow, undefined);
+      assert.equal(centered.x, 0.5);
+    },
+    false,
+    false,
+    { range: { inFrame: 30, outFrame: 270 } }
+  ));
+
+test('智能取景 · 分析时可取消，收起和切换面板停止当前任务，迟到回执不得覆盖手动取景', (t) =>
+  exercise(t, async ({ page, button }) => {
+    await prepareSegmentExport(page, button);
+    await selectDeliveryOption(page, '导出画幅', '竖屏 9:16');
+    const frame = page.locator('.delivery-window');
+    await frame.press('Home');
+    const keys = [];
+    for (const action of ['取消分析', '收起属性', '字幕']) {
+      const job = await startFraming(page, button);
+      keys.push(job.reviewKey);
+      await page.evaluate(() => {
+        window.previousFraming = window.finishFraming;
+      });
+      if (action === '字幕') await page.getByRole('tab', { name: action, exact: true }).click();
+      else await button(action).click();
+      await page.waitForFunction((count) => window.framingCancels.length === count, keys.length);
+      if (action !== '取消分析') await button('导出').click();
+      await frame.waitFor();
+      assert.equal(await frame.getAttribute('aria-valuenow'), '0');
+    }
+    assert.deepEqual(await page.evaluate(() => window.framingCancels), keys);
+    await startFraming(page, button);
+    await page.evaluate(() => {
+      window.previousFraming();
+      window.finishFraming('uncertain');
+    });
+    await button('重试').waitFor();
+    assert.match(await page.locator('.smart-framing').innerText(), /手动/);
+    assert.equal(await button('采用建议').count(), 0);
+    await frame.waitFor();
+    assert.equal(await frame.getAttribute('aria-valuenow'), '0');
+    await startFraming(page, button, '重试');
+    await page.evaluate(() => window.finishFraming('weak'));
+    await button('重试').waitFor();
+    assert.match(await page.locator('.smart-framing').innerText(), /手动/);
+    await frame.waitFor();
+    assert.equal(await frame.getAttribute('aria-valuenow'), '0');
+  }));
+
+test('智能取景 · 出错后能重试，窄屏上下裁切提示遮盖风险，居中与手动调整结束建议', (t) =>
+  exercise(t, async ({ page, button }) => {
+    await page.setViewportSize({ width: 760, height: 720 });
+    await prepareSegmentExport(page, button);
+    await selectDeliveryOption(page, '导出画幅', '横屏 16:9');
+    const job = await startFraming(page, button);
+    assert.equal(job.axis, 'y');
+    assert.equal(job.visible, 0.421875);
+    await page.evaluate(() => window.finishFraming('error'));
+    await page.locator('.smart-framing [role=alert]').waitFor();
+    await startFraming(page, button, '重试');
+    await page.evaluate(() => window.finishFraming('clipped'));
+    await button('采用建议').waitFor();
+    const panel = page.locator('.smart-framing');
+    assert.match(await panel.innerText(), /可能.*裁/);
+    assert.match(await panel.innerText(), /遮挡|遮盖/);
+    assert.equal(await panel.evaluate((el) => el.scrollWidth <= el.clientWidth + 1), true);
+    await button('放弃建议').click();
+    const slider = page.getByLabel('从上向下调整取景');
+    await slider.press('Home');
+    await startFraming(page, button);
+    await page.evaluate(() => window.finishFraming('detail'));
+    await button('采用建议').waitFor();
+    assert.match(await panel.innerText(), /细节/);
+    await button('居中').click();
+    assert.equal(await slider.inputValue(), '50');
+    assert.equal(await button('采用建议').count(), 0);
+    await slider.press('ArrowDown');
+    assert.equal(await slider.inputValue(), '49');
+    assert.ok(await button('智能取景').isEnabled());
+  }));
+
+test('智能取景 · 修改参数和选区、收起导出、切换时间线均不沿用未采用的建议', (t) =>
+  exercise(
+    t,
+    async ({ page, button }) => {
+      await prepareSegmentExport(page, button);
+      await selectDeliveryOption(page, '导出画幅', '竖屏 9:16');
+      const frame = page.locator('.delivery-window');
+      await frame.press('Home');
+      for (const change of ['输出帧率', '导出范围', '收起', '切换']) {
+        await startFraming(page, button);
+        await page.evaluate(() => window.finishFraming());
+        await button('采用建议').waitFor();
+        assert.ok(Number(await frame.getAttribute('aria-valuenow')) > 50);
+        if (change === '切换') {
+          await button('+ 新时间线').click();
+          await page.getByRole('tab', { name: '时间线 2' }).waitFor();
+          await button('导出').click();
+          assert.equal(await button('智能取景').count(), 0);
+        } else {
+          if (change === '收起') {
+            await page.keyboard.press('Escape');
+            await page.locator('.delivery-layout').waitFor({ state: 'hidden' });
+            await button('导出').click();
+          } else {
+            await page.getByLabel(change, { exact: true }).first().scrollIntoViewIfNeeded();
+            await selectDeliveryOption(page, change, change === '输出帧率' ? '25 fps' : '入点到出点');
+          }
+          assert.equal(await frame.getAttribute('aria-valuenow'), '0');
+        }
+        assert.equal(await button('采用建议').count(), 0);
+      }
+    },
+    false,
+    false,
+    { range: { inFrame: 30, outFrame: 270 } }
+  ));
+test('格式导出 · 快捷平台、编码和目标体积只作用于本次导出，选择可取消', (t) =>
+  exercise(t, async ({ page, button }) => {
+    await prepareSegmentExport(page, button);
+    await page.evaluate(() => {
+      window.exportChoices = [null, '/fixture/phone.mp4'];
+    });
+    await selectDeliveryOption(page, '导出预设', '抖音 / 快手');
+    await page.locator('.delivery-window').waitFor();
+    await selectDeliveryOption(page, '视频编码', 'H.265');
+    await selectDeliveryOption(page, '输出帧率', '25 fps');
+    await selectDeliveryOption(page, '画质与体积', '目标大小');
+    const size = page.getByLabel('目标大小（MB）');
+    await size.fill('0');
+    assert.ok(await button('导出所选版本').isDisabled());
+    await size.fill('8');
+    await button('导出所选版本').click();
+    await page.waitForFunction(() => window.exportChoices.length === 1);
+    assert.equal(await page.evaluate(() => window.exportCalls.length), 0);
+    await button('导出所选版本').click();
+    await page.waitForFunction(() => window.exportCalls.length === 1);
+    const result = await page.evaluate(() => ({
+      payload: window.exportCalls[0],
+      outputs: window.exportExtensions,
+      source: window.savedDraft().timeline.width,
+    }));
+    assert.equal(result.source, 1080);
+    const d = result.payload.job.delivery;
+    assert.equal(d.width, 1080);
+    assert.equal(d.height, 1920);
+    assert.equal(d.profile.codec, 'hevc');
+    assert.equal(d.profile.fps, 25);
+    assert.ok(d.profile.bitrateKbps > 5800 && d.profile.bitrateKbps < 6300);
+    assert.deepEqual(result.outputs, ['mp4', 'mp4']);
+    assert.ok(!result.payload.savedExport);
+  }));
+test('格式导出 · 母版和独立音频字幕切换，窄屏能直接使用导出按钮', (t) =>
+  exercise(t, async ({ page, button }) => {
+    await prepareSegmentExport(page, button);
+    await selectDeliveryOption(page, '视频编码', 'ProRes 422 HQ');
+    await page.locator('.delivery-footer').getByText(/MOV/).first().waitFor();
+    await page.evaluate(() => {
+      window.exportChoices = ['/fixture/mix.wav', '/fixture/edited.ass'];
+    });
+    await button('仅音频').click();
+    assert.equal(await page.getByLabel('导出画幅', { exact: true }).count(), 0);
+    await selectDeliveryOption(page, '音频格式', 'WAV');
+    await button('导出音频').click();
+    await page.waitForFunction(() => window.exportCalls.length === 1);
+    await page.evaluate(() => window.emitExport({ type: 'result', output: '/fixture/mix.wav' }));
+    await page
+      .getByText(/音频已保存/)
+      .first()
+      .waitFor();
+    await page.setViewportSize({ width: 760, height: 720 });
+    if (!(await button('仅字幕').isVisible())) await button('导出').click();
+    await button('仅字幕').click();
+    await selectDeliveryOption(page, '字幕格式', 'ASS');
+    const action = button('导出字幕');
+    const box = await action.boundingBox();
+    assert.ok(box && box.y >= 0 && box.y + box.height <= 720);
+    await action.click();
+    await page.waitForFunction(() => window.exportCalls.length === 2);
+    const details = await page.evaluate(() => ({
+      formats: window.exportCalls.map((v) => v.job.delivery.profile),
+      extensions: window.exportExtensions,
+    }));
+    assert.deepEqual(details.extensions, ['wav', 'ass']);
+    assert.deepEqual(details.formats, [
+      { kind: 'audio', codec: 'wav' },
+      { kind: 'subtitles', format: 'ass' },
+    ]);
+  }));
+
+test('格式导出 · 自定义尺寸需要偶数，重置不改工程，关闭下拉框不关闭右栏', (t) =>
+  exercise(t, async ({ page, button }) => {
+    await prepareSegmentExport(page, button);
+    await selectDeliveryOption(page, '导出画幅', '自定义尺寸');
+    await page.getByLabel('导出宽度', { exact: true }).fill('1919');
+    assert.ok(await page.locator('.delivery-footer .primary').isDisabled());
+    await page.getByLabel('导出宽度', { exact: true }).fill('1920');
+    await page.getByLabel('导出高度', { exact: true }).fill('1080');
+    await page
+      .locator('.delivery-footer')
+      .getByText(/1920 × 1080/)
+      .waitFor();
+    await page.getByLabel('视频编码', { exact: true }).first().click();
+    await page.keyboard.press('Escape');
+    await page.getByRole('group', { name: '本次导出' }).getByRole('button', { name: '重置' }).click();
+    assert.ok(await button('导出视频').isEnabled());
+    assert.equal(await page.evaluate(() => window.exportCalls.length), 0);
+    assert.equal(await page.evaluate(() => window.savedDraft().timeline.height), 1440);
+    await page.setViewportSize({ width: 1180, height: 640 });
+    await page.locator('.delivery-layout').waitFor();
+    const footer = await page.locator('.delivery-footer').boundingBox();
+    const timeline = await page.locator('.studio-timeline').boundingBox();
+    assert.ok(
+      footer && timeline && footer.y + footer.height <= 641 && timeline.x + timeline.width <= footer.x + 1
+    );
+  }));
+
+test('后台队列 · 文件夹取消不执行，后台提交不打断预览和切换时间线，历史清空只发一次', (t) =>
+  exercise(t, async ({ page, button }) => {
+    await prepareSegmentExport(page, button);
+    await page.evaluate(() => {
+      window.cancelQueueFolder = true;
+    });
+    await button('后台导出').click();
+    await page.waitForFunction(() => window.queueCalls?.length === 1);
+    assert.equal(await page.getByRole('dialog', { name: '导出任务' }).count(), 0);
+    await page.evaluate(() => {
+      window.cancelQueueFolder = false;
+    });
+    await button('后台导出').click();
+    const dialog = page.getByRole('dialog', { name: '导出任务' });
+    await dialog.waitFor();
+    const task = dialog.getByRole('listitem').first();
+    await task.getByRole('button', { name: '暂停', exact: true }).click();
+    await task.getByRole('button', { name: '恢复', exact: true }).click();
+    await dialog.getByRole('button', { name: '暂停队列' }).click();
+    await dialog.getByRole('button', { name: '恢复队列' }).click();
+    await dialog.getByRole('radio', { name: '串行（1）' }).check({ force: true });
+    await page.waitForFunction(() => window.queueData.parallelism === 1);
+    await page.keyboard.press('Escape');
+    await dialog.waitFor({ state: 'hidden' });
+    const before = await page.evaluate(() => ({
+      calls: window.queueCalls,
+      foreground: window.exportCalls,
+      actions: window.queueActions.map((a) => a.action),
+      choosers: window.handled.filter((c) => c === 'choose_output').length,
+    }));
+    assert.equal(before.calls.length, 2);
+    assert.notEqual(before.calls[0].request.requestId, before.calls[1].request.requestId);
+    assert.equal(before.foreground.length, 0);
+    assert.equal(before.choosers, 0);
+    assert.equal(before.calls[1].request.items[0].job.output.path, '');
+    assert.deepEqual(before.actions, ['pause', 'resume', 'pauseAll', 'resumeAll', 'serial']);
+    await button('+ 新时间线').click();
+    await page.getByRole('tab', { name: '时间线 2' }).waitFor();
+    await button('导出任务').click();
+    await dialog.waitFor();
+    await dialog.getByRole('button', { name: '取消', exact: true }).first().click();
+    await dialog.getByRole('tab', { name: '历史' }).click();
+    await dialog.getByRole('button', { name: '清空记录' }).click();
+    await page.keyboard.press('Escape');
+    assert.equal(await dialog.isVisible(), true);
+    await dialog.getByRole('button', { name: '清空记录' }).click();
+    await button('确认清空').click();
+    await page.waitForFunction(() => !window.queueData.items.length);
+    assert.equal(
+      await page.evaluate(() => window.queueActions.filter((a) => a.action === 'clear').length),
+      1
+    );
+  }));
+test('后台队列 · 两条时间线与两个平台一次提交，不复用前台确认或偷偷修改画幅', (t) =>
+  exercise(t, async ({ page, button }) => {
+    await button('+ 新时间线').click();
+    await page.getByRole('tab', { name: '时间线 2' }).waitFor();
+    await prepareSegmentExport(page, button);
+    await button('批量导出').click();
+    const batch = page.getByRole('dialog', { name: /批量导出/ });
+    await batch.waitFor();
+    const choose = async (name) => batch.getByRole('checkbox', { name, exact: true }).click();
+    await choose('主剪辑');
+    await choose('当前导出设置');
+    await choose('抖音 / 快手');
+    await choose('小红书');
+    await batch.getByRole('button', { name: '选择文件夹并加入队列' }).click();
+    const dialog = page.getByRole('dialog', { name: '导出任务' });
+    await dialog.waitFor();
+    await dialog.getByRole('listitem').nth(3).waitFor();
+    const data = await page.evaluate(() => ({
+      calls: window.queueCalls,
+      foreground: window.exportCalls,
+      master: window.savedDraft().timeline,
+    }));
+    assert.equal(data.calls.length, 1);
+    const { items } = data.calls[0].request;
+    assert.equal(items.length, 4);
+    assert.equal(data.foreground.length, 0);
+    assert.equal(data.master.height, 1440);
+    assert.ok(
+      items.every(
+        (item) => item.job.kind === 'timeline' && item.job.output.path === '' && !item.job.verifyMovie
+      )
+    );
+    assert.deepEqual(
+      items.map((item) => item.job.delivery?.height ?? item.job.timeline.height).sort(),
+      [1440, 1440, 1920, 1920]
+    );
+    await page.setViewportSize({ width: 800, height: 680 });
+    const rect = await dialog.boundingBox();
+    assert.ok(
+      rect && rect.x >= 0 && rect.width + rect.x <= 801 && rect.y >= 0 && rect.y + rect.height <= 681
+    );
+    await dialog.getByRole('button', { name: '置顶' }).last().click();
+    await page.waitForFunction(() => window.queueActions?.at(-1)?.action === 'first');
+    await button('关闭导出任务').click();
+    await dialog.waitFor({ state: 'hidden' });
+  }));
+
+test('后台队列 · 保留失败任务与成片记录，定位和重试都只针对所选项', (t) =>
+  exercise(t, async ({ page, button }) => {
+    await prepareSegmentExport(page, button);
+    await page.evaluate(() => {
+      const now = Date.now();
+      const common = {
+        batchId: 'batch',
+        projectName: '测试工程',
+        label: '小红书',
+        createdAt: now - 15000,
+        finishedAt: now,
+        retryable: false,
+      };
+      window.queueData = {
+        paused: false,
+        parallelism: 2,
+        items: [
+          { ...common, id: 'done', fileName: '横版-已完成.mp4', status: 'completed', bytes: 9876543 },
+          {
+            ...common,
+            id: 'bad',
+            fileName: '竖版-重试.mp4',
+            status: 'failed',
+            retryable: true,
+            message: '请检查保存目录。',
+          },
+        ],
+      };
+    });
+    await button('导出历史').click();
+    const dialog = page.getByRole('dialog', { name: '导出任务' });
+    await dialog.waitFor();
+    await dialog.getByText('横版-已完成.mp4').waitFor();
+    await dialog.getByRole('button', { name: '定位', exact: true }).click();
+    await dialog.getByRole('button', { name: '重试', exact: true }).click();
+    await dialog.getByRole('tab', { name: '队列', exact: true }).click();
+    await dialog.getByText('竖版-重试.mp4').waitFor();
+    await button('关闭导出任务').click();
+    assert.deepEqual(await page.evaluate(() => window.queueActions.map((a) => [a.action, a.id])), [
+      ['reveal', 'done'],
+      ['retry', 'bad'],
+    ]);
+    await page.evaluate(() => {
+      const item = window.queueData.items[1];
+      item.status = 'completed';
+      item.finishedAt = Date.now();
+      item.bytes = 299042;
+    });
+    await page
+      .getByText(/后台导出已完成/)
+      .first()
+      .waitFor();
+    await page.getByRole('button', { name: '导出任务', exact: true }).waitFor();
+    assert.equal(await page.evaluate(() => window.exportCalls.length), 0);
+  }));
+
+test('工程归档 · 验证已保存修订、取消导入、无效结果与新副本切换', (t) =>
+  exercise(t, async ({ page, button }) => {
+    const invokeArchive = async () => {
+      await button('工程菜单').click();
+      await button('工程归档与迁移').click();
+    };
+    await invokeArchive();
+    await button('导出归档文件夹').click();
+    await page
+      .getByText(/已归档 1 个素材/)
+      .first()
+      .waitFor();
+    assert.equal(await page.evaluate(() => window.lastArchive.projectId), 'sample-project');
+    assert.match(await page.evaluate(() => window.lastArchive.expectedRevision), /^r\d+$/);
+    await page.evaluate(() => {
+      window.cancelArchive = true;
+    });
+    await button('导入为新工程').click();
+    await button('导入为新工程').waitFor();
+    await page.evaluate(() => {
+      window.cancelArchive = false;
+      window.damagedArchive = true;
+    });
+    await button('导入为新工程').click();
+    await page
+      .getByText(/归档结果无法核对/)
+      .first()
+      .waitFor();
+    assert.equal(
+      await page.evaluate(() => window.handled.filter((name) => name === 'open_editor_project').length),
+      1
+    );
+    await page.evaluate(() => {
+      window.damagedArchive = false;
+    });
+    await button('导入为新工程').click();
+    await page.waitForFunction(
+      () => document.querySelector('.editor-project-bar input')?.value === '归档样片'
+    );
+    assert.equal(
+      await page.evaluate(() => window.handled.filter((name) => name === 'open_editor_project').length),
+      2
+    );
+    assert.equal(await page.evaluate(() => window.handled.includes('save_editor_project')), false);
+  }));
+
+test('双监视器 · 源选段独立打开，窄窗口切换，换工程释放选段', (t) =>
+  exercise(
+    t,
+    async ({ page, button, open }) => {
+      await page.setViewportSize({ width: 1760, height: 900 });
+      await button('素材').click();
+      const library = page.getByRole('region', { name: '工程素材库' });
+      await library.getByRole('button', { name: '片头.mp4', exact: true }).click();
+      await button('在源监视器打开').click();
+      const deck = page.locator('.monitor-deck');
+      await deck.locator('.workbench-source-monitor').waitFor({ state: 'visible' });
+      assert.ok(await deck.locator('.studio-monitor').isVisible());
+      const source = page.getByRole('region', { name: '源监视器', exact: true });
+      if (process.env.CC_SOURCE_SAMPLE) {
+        const slider = source.getByRole('slider', { name: '源素材位置' });
+        await slider.fill('75');
+        assert.equal(await source.getByLabel('源素材时码').innerText(), '00:00:02:15');
+        await source.getByRole('button', { name: '设置入点 I' }).click();
+        await source.getByRole('button', { name: '播放源素材' }).click();
+        await source.getByRole('button', { name: '暂停源素材' }).waitFor();
+      }
+      await page.setViewportSize({ width: 800, height: 740 });
+      try {
+        await deck.locator('.studio-monitor').waitFor({ state: 'hidden' });
+      } catch (reason) {
+        t.diagnostic(
+          await page.evaluate(() =>
+            JSON.stringify({
+              viewport: innerWidth,
+              preview: document.querySelector('.workbench-preview')?.getBoundingClientRect().width,
+              mode: document.querySelector('.workbench-preview')?.getAttribute('data-monitor-view'),
+              display: getComputedStyle(document.querySelector('.studio-monitor')).display,
+            })
+          )
+        );
+        throw reason;
+      }
+      await button('节目画面').click();
+      assert.ok(await deck.locator('.studio-monitor').isVisible());
+      assert.equal(await deck.locator('.workbench-source-monitor').isVisible(), false);
+      await button('源素材画面').click();
+      assert.ok(await deck.locator('.workbench-source-monitor').isVisible());
+      await open();
+      await deck.waitFor({ state: 'detached' });
+    },
+    false,
+    false,
+    { sourceMonitor: true }
+  ));
+
+test('工作区可打开键盘快捷键设置，关闭后保留当前工程', (t) =>
+  exercise(t, async ({ page, button }) => {
+    await button('工作区').click();
+    await button('键盘快捷键').click();
+    const dialog = page.getByRole('dialog', { name: /快捷键/ });
+    await dialog.waitFor();
+    await page.keyboard.press('Escape');
+    await dialog.waitFor({ state: 'hidden' });
+    assert.ok(await page.locator('.editor-track-clip').first().isVisible());
+  }));
+
+test('素材组织 · 素材箱、标签、收藏与智能集合保存后重开', (t) =>
+  exercise(t, async ({ page, button, open }) => {
+    await button('素材').click();
+    const library = page.getByRole('region', { name: '工程素材库' });
+    await button('管理素材箱').click();
+    const bin = page.getByRole('dialog', { name: /素材箱/ });
+    await bin.getByText('素材箱名称').locator('input').fill('拍摄');
+    await button('保存素材箱').click();
+    await page.keyboard.press('Escape');
+    await bin.waitFor({ state: 'hidden' });
+    await library.getByRole('button', { name: '片头.mp4', exact: true }).click();
+    await page.getByLabel('移动到素材箱').selectOption({ label: '拍摄' });
+    await button('收藏素材').click();
+    await page.getByLabel('添加素材标签').fill('采访');
+    await button('添加标签').click();
+    await page.getByLabel('素材箱筛选').selectOption({ label: '拍摄' });
+    await button('只看收藏').click();
+    await button('管理智能集合').click();
+    const collection = page.getByRole('dialog', { name: /智能集合/ });
+    await collection.getByText('智能集合名称').locator('input').fill('精选原片');
+    await button('保存集合').click();
+    await page.keyboard.press('Escape');
+    await collection.waitFor({ state: 'hidden' });
+    await page.waitForFunction(() => window.savedDraft().media_catalog?.collections?.length === 1);
+    const catalog = await page.evaluate(() => window.savedDraft().media_catalog);
+    assert.equal(catalog.bins[0].name, '拍摄');
+    assert.deepEqual(
+      Object.values(catalog.entries).map(({ tags, favorite }) => ({ tags, favorite })),
+      [{ tags: ['采访'], favorite: true }]
+    );
+    await open();
+    if (!(await library.isVisible())) await button('素材').click();
+    await page.getByLabel('智能集合', { exact: true }).selectOption({ label: '精选原片' });
+    await library.getByText('已收藏', { exact: true }).first().waitFor();
+    assert.equal(await page.getByLabel('素材箱筛选').inputValue(), catalog.bins[0].id);
+  }));
+
+test('预渲染 · 仅预热当前入出点，标出缓存并在切换工程时清除旧回执', (t) =>
+  exercise(t, async ({ page, button, open }) => {
+    await button('设为入点（I）').click();
+    await button('设为出点，包含当前帧（O）').click();
+    await button('预览设置').click();
+    await button('预渲染选区').click();
+    await page.getByText('所选区间已预渲染。', { exact: true }).waitFor();
+    assert.equal(
+      await page.locator('.timeline-cache-track').getAttribute('aria-label'),
+      '已缓存 1 个预览区间'
+    );
+    const iframe = page.frames().find((frame) => frame.url().startsWith('https://local-preview.invalid/'));
+    assert.ok(iframe);
+    await iframe.evaluate(() => {
+      window.partialCache = true;
+    });
+    await button('预渲染选区').click();
+    await page.getByText('未保留完整选区缓存，请查看时间标尺。', { exact: true }).waitFor();
+    await page.keyboard.press('Escape');
+    await open();
+    await page.locator('.timeline-cache-track').waitFor({ state: 'detached' });
+  }));
+
+test('三点覆盖 · 取消无写入，确认后一步撤销片段和字幕', (t) =>
+  exercise(t, async ({ page, button }) => {
+    await page.setViewportSize({ width: 1600, height: 900 });
+    await button('素材').click();
+    const library = page.getByRole('region', { name: '工程素材库' });
+    await library.getByRole('button', { name: '片头.mp4', exact: true }).click();
+    const before = await page.evaluate(() => window.savedDraft());
+    const overwrite = page.getByRole('alertdialog', { name: '确认覆盖' });
+    await button('覆盖').click();
+    await overwrite.waitFor();
+    assert.match(await overwrite.innerText(), /移除 2 条字幕/);
+    await overwrite.getByRole('button', { name: '取消', exact: true }).click();
+    assert.deepEqual(await page.evaluate(() => window.savedDraft()), before);
+    await button('覆盖').click();
+    await overwrite.getByRole('button', { name: '确认覆盖', exact: true }).click();
+    await page.waitForFunction(
+      () =>
+        window.savedDraft().editing.captions.length === 0 &&
+        window.savedDraft().timeline.clips[0].id !== 'clip01'
+    );
+    await button('撤销').click();
+    await page.waitForFunction(
+      () =>
+        window.savedDraft().editing.captions.length === 2 &&
+        window.savedDraft().timeline.clips[0].id === 'clip01'
+    );
+  }));
+
+test('图文轨 · 拖动与裁剪只提交一次，撤销重做且重开仍能独立修改', (t) =>
+  exercise(t, async ({ page, button, open }) => {
+    await button('图文').click();
+    await page.getByRole('tab', { name: '图文', exact: true }).waitFor();
+    await page.getByRole('button', { name: '添加标题', exact: true }).first().click();
+    await page.waitForFunction(() => window.savedDraft().timeline.graphics?.length === 1);
+    const layer = page.locator('.graphic-lane-item').first();
+    const bounds = await layer.boundingBox();
+    assert.ok(bounds && bounds.width > 28);
+    const before = await page.evaluate(() => window.savedDraft().timeline.graphics[0]);
+    await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(bounds.x + bounds.width / 2 + 68, bounds.y + bounds.height / 2, { steps: 5 });
+    await page.mouse.up();
+    await page.waitForFunction(
+      (start) => window.savedDraft().timeline.graphics[0].start > start,
+      before.start
+    );
+    const moved = await page.evaluate(() => window.savedDraft().timeline.graphics[0]);
+    assert.equal(before.duration, moved.duration);
+    await button('撤销').click();
+    await page.waitForFunction(
+      (start) => window.savedDraft().timeline.graphics[0].start === start,
+      before.start
+    );
+    await button('重做').click();
+    await page.waitForFunction(
+      (start) => window.savedDraft().timeline.graphics[0].start === start,
+      moved.start
+    );
+    const changed = await layer.boundingBox();
+    await page.mouse.move(changed.x + changed.width - 4, changed.y + changed.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(changed.x + changed.width - 26, changed.y + changed.height / 2, { steps: 4 });
+    await page.mouse.up();
+    await page.waitForFunction(
+      (duration) => window.savedDraft().timeline.graphics[0].duration < duration,
+      moved.duration
+    );
+    await open();
+    await layer.waitFor();
+    await layer.click();
+    assert.equal(
+      await page.getByRole('tab', { name: '图文', exact: true }).getAttribute('aria-selected'),
+      'true'
+    );
+  }));
+
+test('多语言 · SRT 导入和隐藏轨独立导出使用同一编号，主字幕与词级时码保持原样', (t) =>
+  exercise(t, async ({ page, button, open }) => {
+    const trackPanel = page.getByRole('tab', { name: '字幕', exact: true });
+    const before = await page.evaluate(() => window.savedDraft().editing.captions);
+    await button('导出').click();
+    await trackPanel.click();
+    await button('导入 SRT').click();
+    const dialog = page.getByRole('dialog', { name: '导入 SRT 字幕' });
+    const contents =
+      '1\n00:00:01,000 --> 00:00:02,800\nFirst light\n\n2\n00:00:03,000 --> 00:00:04,500\nSecond shot\n';
+    await dialog
+      .locator('input[type=file]')
+      .setInputFiles({ name: 'en.srt', mimeType: 'text/plain', buffer: Buffer.from(contents) });
+    await dialog.getByLabel('语言代码').fill('en');
+    await dialog.getByLabel('轨道标签').fill('英字幕');
+    await button('添加字幕轨').click();
+    const languageLane = page.getByRole('group', { name: '字幕轨 · 英字幕' });
+    await languageLane.getByRole('button', { name: 'Second shot', exact: true }).click();
+    await page.waitForFunction(() =>
+      Array.from(document.querySelectorAll('.workbench-properties textarea')).some(
+        (el) => el.value === 'Second shot'
+      )
+    );
+    await languageLane.getByRole('button', { name: '隐藏英字幕' }).click();
+    assert.equal(await page.getByRole('checkbox', { name: '显示本轨' }).isChecked(), false);
+    await page.waitForFunction(() => window.savedDraft().editing.caption_tracks?.[0]?.enabled === false);
+    const saved = await page.evaluate(() => window.savedDraft());
+    assert.deepEqual(saved.editing.captions, before);
+    assert.equal(saved.editing.caption_tracks[0].captions[1].text, 'Second shot');
+    await open();
+    await page.evaluate(() => {
+      window.exportCalls = [];
+      window.exportChoices = ['/fixture/english.srt'];
+    });
+    await button('导出').click();
+    await button('仅字幕').click();
+    const id = saved.editing.caption_tracks[0].id;
+    await page.getByLabel('导出字幕轨').selectOption(id);
+    await button('导出字幕').click();
+    await page.waitForFunction(() => window.exportCalls.length === 1);
+    assert.deepEqual(await page.evaluate(() => window.exportCalls[0].job.delivery.profile), {
+      kind: 'subtitles',
+      format: 'srt',
+      trackId: id,
+    });
   }));

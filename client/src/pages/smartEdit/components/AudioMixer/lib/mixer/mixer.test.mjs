@@ -61,6 +61,18 @@ test('峰值只保持过去一秒，回退不引用未来，超过满刻度的�
   assert.equal(decibels(0), -Infinity);
 });
 
+test('五种帧率的播放头均按实际秒数切换窗口，峰值保持一秒', () => {
+  const peaks = new Array(44).fill(0);
+  peaks[0] = 1;
+  peaks[40] = 0.5;
+  const data = signal('v', peaks);
+  for (const fps of [24, 25, 30, 50, 60]) {
+    assert.equal(meterAt(data, fps - 1, fps).holdLeft, 1);
+    assert.equal(meterAt(data, fps, fps).left, 0.5);
+    assert.equal(meterAt(data, fps, fps).holdLeft, 0.5);
+  }
+});
+
 test('实测全零与数据缺失不同，不能将缺轨、空包络、缺少右声道或片尾误作实测静音', () => {
   const levels = indexMeters({ rate: 20, channels: [{ id: null, peaks: [0, 0] }] });
   assert.equal(meterAt(levels.get('a'), 0), undefined);

@@ -17,10 +17,13 @@ export type Permission =
   | 'preview'
   | 'stopPreview'
   | 'output'
+  | 'issueAgent'
+  | 'stopAgent'
   | 'stopOutput';
 
 export interface AccessStatus {
   access?: ReturnType<typeof parseAccess>;
+  agentToken?: string;
   pending?: 'reading' | 'writing';
   error?: string;
   message?: string;
@@ -32,6 +35,13 @@ function record(value: unknown): value is Record<string, unknown> {
 
 function absolute(value: unknown): value is string {
   return typeof value === 'string' && /^\/[^\0\r\n]+$/.test(value);
+}
+
+function uuid(value: unknown): value is string {
+  return (
+    typeof value === 'string' &&
+    /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(value)
+  );
 }
 
 function directory(value: unknown, granted: boolean): Directory {
@@ -47,7 +57,19 @@ function directory(value: unknown, granted: boolean): Directory {
 
 export function parseAccess(value: unknown) {
   if (!record(value)) throw Error('无法核对本机授权。');
-  const { enabled, edit, command, desktop, processing, script, preview, output, directories } = value;
+  const {
+    enabled,
+    edit,
+    command,
+    desktop,
+    processing,
+    script,
+    preview,
+    output,
+    directories,
+    generation,
+    agentEnabled = false,
+  } = value;
   const source = value.import;
   if (
     !absolute(command) ||
@@ -59,6 +81,9 @@ export function parseAccess(value: unknown) {
     typeof preview !== 'boolean' ||
     typeof output !== 'boolean' ||
     typeof source !== 'boolean' ||
+    typeof agentEnabled !== 'boolean' ||
+    (generation != null && (!enabled || !uuid(generation))) ||
+    (agentEnabled && (!enabled || !generation)) ||
     (!enabled && (edit || directories !== null)) ||
     (!edit && (source || desktop || processing)) ||
     (!processing && (script || preview || output)) ||
@@ -74,6 +99,8 @@ export function parseAccess(value: unknown) {
     script,
     preview,
     output,
+    agentEnabled,
+    generation: generation ?? undefined,
     import: source,
     directories: record(directories)
       ? { source: directory(directories.source, source), output: directory(directories.output, output) }
@@ -81,10 +108,17 @@ export function parseAccess(value: unknown) {
   };
 }
 
-export function configuration(command: string) {
+export function configuration(command: string, agentToken?: string) {
+  if (agentToken !== undefined && !uuid(agentToken)) throw Error('连接凭据无效，请重新生成配置。');
   return JSON.stringify(
     {
-      mcpServers: { 'lycheecut-headless': { command, args: ['--stdio', '--headless'] } },
+      mcpServers: {
+        'lycheecut-headless': {
+          command,
+          args: ['--stdio', '--headless'],
+          ...(agentToken ? { env: { LYCHEECUT_MCP_TOKEN: agentToken } } : {}),
+        },
+      },
     },
     null,
     2
@@ -97,6 +131,10 @@ function parameters(action: Permission, state: AccessStatus) {
   if (!grant) return;
   if (action === 'list' && (!grant.enabled || grant.edit)) return { enabled: true, edit: false };
   if (!grant.enabled) return;
+  if (action === 'issueAgent' || action === 'stopAgent') {
+    if (!grant.generation || (action === 'stopAgent' && !grant.agentEnabled)) return;
+    return { enabled: true, agentEnabled: action === 'issueAgent', expectedGeneration: grant.generation };
+  }
   if (action === 'edit' && !grant.edit) return { enabled: true, edit: true };
   if (!grant.edit) return;
   if (action === 'source') return { enabled: true, edit: true, chooseSource: true };
@@ -150,6 +188,21 @@ export function accessSession(
       if (result === null && (action === 'source' || action === 'output'))
         return update({ access: previous, message: '已取消选择，授权未更改。' });
       const access = parseAccess(result);
+      const agentToken = action === 'issueAgent' && record(result) ? result.agentToken : undefined;
+      if (action === 'issueAgent' && !uuid(agentToken)) throw Error('未收到新的连接凭据。');
+      if (action === 'issueAgent' || action === 'stopAgent') {
+        const expected = {
+          ...previous,
+          generation: access.generation,
+          agentEnabled: action === 'issueAgent',
+        };
+        if (
+          !access.generation ||
+          access.generation === previous?.generation ||
+          JSON.stringify(access) !== JSON.stringify(expected)
+        )
+          throw Error('通用 Agent 授权范围未获确认。');
+      }
       const matched: Record<Permission, boolean> = {
         list: access.enabled && !access.edit,
         edit: access.edit,
@@ -165,13 +218,20 @@ export function accessSession(
         stopPreview: access.processing && !access.preview,
         output: access.output,
         stopOutput: access.processing && !access.output,
+        issueAgent: access.agentEnabled,
+        stopAgent: !access.agentEnabled,
         revoke: !access.enabled,
       };
       if (!matched[action]) throw Error('授权变更未获确认。');
       update({
         access,
+        agentToken: typeof agentToken === 'string' ? agentToken : undefined,
         message: access.enabled
-          ? '已更新授权。请在无界面连接中重新检查状态并加载工程。'
+          ? action === 'issueAgent'
+            ? '已生成通用 Agent 配置。请复制并在客户端重新连接。'
+            : previous?.agentEnabled
+              ? '旧的通用 Agent 配置已失效。其他连接请重新检查状态。'
+              : '已更新授权。请在无界面连接中重新检查状态并加载工程。'
           : '无界面授权已撤销。',
       });
     } catch {

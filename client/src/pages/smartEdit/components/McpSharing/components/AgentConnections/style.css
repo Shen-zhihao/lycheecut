@@ -1,0 +1,86 @@
+.agent-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+  color: var(--ink);
+  line-height: 1.55;
+  font-size: var(--font-body);
+}
+.agent-body p,
+.agent-heading span,
+.agent-confirm p {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--font-small);
+  overflow-wrap: anywhere;
+}
+.agent-confirm p {
+  margin-top: var(--space-2);
+}
+.agent-heading,
+.agent-modes,
+.agent-options,
+.agent-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+.agent-heading {
+  justify-content: space-between;
+}
+.agent-options {
+  column-gap: var(--space-4);
+}
+.agent-options label {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+.agent-options label:has(:disabled) {
+  color: var(--muted);
+}
+.agent-list {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--sunk);
+}
+.agent-item {
+  padding: var(--space-2) var(--space-3);
+}
+.agent-item + .agent-item {
+  border-top: 1px solid var(--line);
+}
+.agent-item > div {
+  flex: 1 1 156px;
+  min-width: 0;
+}
+.agent-item .agent-path {
+  user-select: text;
+  font-family: var(--mono);
+}
+.agent-body [role='status'] {
+  color: var(--ink);
+  padding: var(--space-2);
+  background: var(--soft);
+  border-radius: var(--radius-control);
+}
+.agent-manual {
+  border-top: 1px solid var(--line);
+  padding-block: var(--space-2);
+}
+.agent-manual summary {
+  cursor: pointer;
+  color: var(--hint);
+}
+.agent-manual[open] > * + * {
+  margin-top: var(--space-2);
+}
+.agent-dialog .ui-dialog-actions {
+  flex-wrap: wrap;
+}
+.agent-dialog .ui-dialog-actions .ui-button {
+  height: auto;
+  max-width: 100%;
+  white-space: normal;
+}

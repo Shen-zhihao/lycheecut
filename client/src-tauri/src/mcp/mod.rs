@@ -189,17 +189,12 @@ fn caller_key(pid: u32) -> Option<String> {
     ))
 }
 
-fn config(argument: &str) -> Result<Value, String> {
-    let command = std::env::current_exe().map_err(|_| INVALID)?;
-    Ok(json!({"command":command,"args":["--stdio",argument],"serverName":branding::server_name()}))
-}
-
 #[tauri::command]
 pub fn mcp_config(window: tauri::WebviewWindow) -> Result<Value, String> {
     if window.label() != "main" {
         return Err(DENIED.into());
     }
-    config("--pair")
+    branding::desktop_config("--pair")
 }
 
 #[tauri::command]
@@ -242,9 +237,9 @@ pub fn open_mcp(
     )?;
     let fixed = fixed.unwrap_or(false);
     let mut config = if fixed {
-        config("--pair")?
+        branding::desktop_config("--pair")?
     } else {
-        config(&session_id.to_string())?
+        branding::desktop_config(&session_id.to_string())?
     };
     let endpoint = if fixed {
         pairing::publish(&app.config().identifier).map_err(|_| INVALID)?

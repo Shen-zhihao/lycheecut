@@ -13,6 +13,14 @@ export interface Caption {
   text: string;
   word_timing?: { start: number; end: number; words: CaptionWord[] };
 }
+// 附加语言轨与主轨共用源时钟。独立字幕导出的 profile.trackId 缺省或 primary 均选主轨。
+export interface LanguageCaptionTrack {
+  id: string;
+  language: string;
+  label: string;
+  enabled: boolean;
+  captions: Caption[];
+}
 // MCP 的可写字段仍由 CaptionStyle 限定，逐词选项只随工程样式传递。
 export interface CaptionStyle {
   font_size: number;
@@ -30,10 +38,15 @@ export interface CaptionDisplayStyle extends CaptionStyle {
 export interface Editing {
   automation: Automation;
   captions: Caption[];
+  // 主轨默认显示，附加轨按数组顺序从下向上叠放。总开关仍为工程的 subtitles。
+  caption_primary_enabled?: boolean;
+  caption_tracks?: LanguageCaptionTrack[];
   caption_style: CaptionDisplayStyle;
 }
 export const captionDefaults: CaptionStyle;
 export const captionHighlightColor: string;
+export const maxLanguageCaptionTracks: 4;
+export function normalizeCaptionTracks(value: unknown): LanguageCaptionTrack[];
 export function projectSubtitleEnabled(current: unknown, given?: Record<string, unknown>): boolean;
 export function normalizeEditing(value?: unknown): Editing;
 export function normalizeCaptions(value?: unknown, duration?: number): Caption[];

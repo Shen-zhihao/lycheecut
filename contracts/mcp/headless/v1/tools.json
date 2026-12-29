@@ -1,7 +1,7 @@
 [
   {
     "name": "get_connection_status",
-    "description": "检查本机官方签名 Codex 的无界面授权、登录和工作区。与桌面配对授权分开。权限变更后先查此状态。sessionReset 为 true 时旧引用、草稿和预览均失效，请重新列出并加载工程，勿重发旧操作。",
+    "description": "检查通用 Agent 凭据或官方签名 Codex 及当前工作区授权。账号模式要求已保存登录。本机模式只允许终端单独授权的工作区。权限变更后先查状态，sessionReset 为 true 时旧快照失效，重新加载工程，勿重发旧写操作。",
     "inputSchema": {
       "type": "object",
       "properties": {},
@@ -13,10 +13,7 @@
       "properties": {
         "status": {
           "type": "string",
-          "enum": [
-            "approved",
-            "unavailable"
-          ]
+          "enum": ["approved", "unavailable"]
         },
         "sessionReset": {
           "const": true
@@ -42,9 +39,7 @@
           ]
         }
       },
-      "required": [
-        "status"
-      ],
+      "required": ["status"],
       "additionalProperties": false,
       "if": {
         "properties": {
@@ -73,7 +68,7 @@
   },
   {
     "name": "get_capabilities",
-    "description": "列出本机已授权的官方签名 Codex 在当前工程状态下可用的操作。只有 includeDirectories 为 true 时才返回授权目录信息。素材目录含子目录，导出目录仅限当前层。legacy 表示需重选，unavailable 表示暂不可用，not_granted 表示未获授权。",
+    "description": "列出已授权的本机 Agent 在当前工程状态下可用的操作。只有 includeDirectories 为 true 时才返回授权目录信息。素材目录含子目录，导出目录仅限当前层。legacy 表示需重选，unavailable 表示暂不可用，not_granted 表示未获授权。",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -100,26 +95,17 @@
                   "pattern": "^/."
                 }
               },
-              "required": [
-                "status",
-                "path"
-              ],
+              "required": ["status", "path"],
               "additionalProperties": false
             },
             {
               "type": "object",
               "properties": {
                 "status": {
-                  "enum": [
-                    "not_granted",
-                    "legacy",
-                    "unavailable"
-                  ]
+                  "enum": ["not_granted", "legacy", "unavailable"]
                 }
               },
-              "required": [
-                "status"
-              ],
+              "required": ["status"],
               "additionalProperties": false
             }
           ]
@@ -139,10 +125,7 @@
               "$ref": "#/definitions/directory"
             }
           },
-          "required": [
-            "source",
-            "output"
-          ],
+          "required": ["source", "output"],
           "additionalProperties": false
         },
         "actions": {
@@ -205,12 +188,17 @@
           },
           "maxItems": 100,
           "uniqueItems": true
+        },
+        "transcriptionModels": {
+          "type": "array",
+          "items": {
+            "enum": ["small", "medium"]
+          },
+          "uniqueItems": true,
+          "maxItems": 2
         }
       },
-      "required": [
-        "contractVersion",
-        "actions"
-      ],
+      "required": ["contractVersion", "actions"],
       "additionalProperties": false
     },
     "annotations": {
@@ -267,12 +255,7 @@
                 "minimum": 0
               }
             },
-            "required": [
-              "projectId",
-              "name",
-              "revision",
-              "updatedAt"
-            ],
+            "required": ["projectId", "name", "revision", "updatedAt"],
             "additionalProperties": false
           }
         },
@@ -291,11 +274,7 @@
           ]
         }
       },
-      "required": [
-        "items",
-        "partial",
-        "nextCursor"
-      ],
+      "required": ["items", "partial", "nextCursor"],
       "additionalProperties": false
     },
     "annotations": {
@@ -307,7 +286,7 @@
   },
   {
     "name": "create_project",
-    "description": "新建并立即保存空白多轨工程，切到该工程。需要工程读写授权，使用唯一 operationId，回包丢失查 get_project_operation。",
+    "description": "新建并立即保存空白多轨工程，切到该工程。需要工程读写授权，使用唯一 operationId，回包丢失查 get_project_operation。 新工程第一次上轨视频时按其显示方向与宽高比设置画布。",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -322,10 +301,7 @@
           "format": "uuid"
         }
       },
-      "required": [
-        "name",
-        "operationId"
-      ],
+      "required": ["name", "operationId"],
       "additionalProperties": false
     },
     "outputSchema": {
@@ -354,14 +330,7 @@
           "const": "succeeded"
         }
       },
-      "required": [
-        "name",
-        "projectId",
-        "revision",
-        "snapshotId",
-        "operationId",
-        "status"
-      ],
+      "required": ["name", "projectId", "revision", "snapshotId", "operationId", "status"],
       "additionalProperties": false
     },
     "annotations": {
@@ -396,12 +365,7 @@
           "format": "uuid"
         }
       },
-      "required": [
-        "projectId",
-        "expectedRevision",
-        "name",
-        "operationId"
-      ],
+      "required": ["projectId", "expectedRevision", "name", "operationId"],
       "additionalProperties": false
     },
     "outputSchema": {
@@ -430,14 +394,7 @@
           "const": "succeeded"
         }
       },
-      "required": [
-        "name",
-        "projectId",
-        "revision",
-        "snapshotId",
-        "operationId",
-        "status"
-      ],
+      "required": ["name", "projectId", "revision", "snapshotId", "operationId", "status"],
       "additionalProperties": false
     },
     "annotations": {
@@ -468,11 +425,7 @@
           "format": "uuid"
         }
       },
-      "required": [
-        "draftRef",
-        "name",
-        "operationId"
-      ],
+      "required": ["draftRef", "name", "operationId"],
       "additionalProperties": false
     },
     "outputSchema": {
@@ -501,14 +454,7 @@
           "const": "succeeded"
         }
       },
-      "required": [
-        "name",
-        "projectId",
-        "revision",
-        "snapshotId",
-        "operationId",
-        "status"
-      ],
+      "required": ["name", "projectId", "revision", "snapshotId", "operationId", "status"],
       "additionalProperties": false
     },
     "annotations": {
@@ -533,10 +479,7 @@
           "format": "uuid"
         }
       },
-      "required": [
-        "projectId",
-        "expectedRevision"
-      ],
+      "required": ["projectId", "expectedRevision"],
       "additionalProperties": false
     },
     "outputSchema": {
@@ -555,11 +498,7 @@
           "format": "uuid"
         }
       },
-      "required": [
-        "projectId",
-        "revision",
-        "snapshotId"
-      ],
+      "required": ["projectId", "revision", "snapshotId"],
       "additionalProperties": false
     },
     "annotations": {
@@ -588,11 +527,7 @@
           "format": "uuid"
         }
       },
-      "required": [
-        "projectId",
-        "expectedRevision",
-        "operationId"
-      ],
+      "required": ["projectId", "expectedRevision", "operationId"],
       "additionalProperties": false
     },
     "outputSchema": {
@@ -617,13 +552,7 @@
           "const": "succeeded"
         }
       },
-      "required": [
-        "name",
-        "projectId",
-        "revision",
-        "operationId",
-        "status"
-      ],
+      "required": ["name", "projectId", "revision", "operationId", "status"],
       "additionalProperties": false
     },
     "annotations": {
@@ -644,9 +573,7 @@
           "format": "uuid"
         }
       },
-      "required": [
-        "operationId"
-      ],
+      "required": ["operationId"],
       "additionalProperties": false
     },
     "outputSchema": {
@@ -681,13 +608,7 @@
           "const": "succeeded"
         }
       },
-      "required": [
-        "name",
-        "projectId",
-        "revision",
-        "operationId",
-        "status"
-      ],
+      "required": ["name", "projectId", "revision", "operationId", "status"],
       "if": {
         "properties": {
           "name": {
@@ -707,9 +628,7 @@
             "format": "uuid"
           }
         },
-        "required": [
-          "snapshotId"
-        ]
+        "required": ["snapshotId"]
       },
       "additionalProperties": false
     },
@@ -755,10 +674,7 @@
           "type": "boolean"
         },
         "saveState": {
-          "enum": [
-            "saved",
-            "modified"
-          ]
+          "enum": ["saved", "modified"]
         },
         "activeJobId": {
           "anyOf": [
@@ -781,6 +697,16 @@
               "type": "null"
             }
           ]
+        },
+        "width": {
+          "type": "integer",
+          "minimum": 16,
+          "maximum": 4096
+        },
+        "height": {
+          "type": "integer",
+          "minimum": 16,
+          "maximum": 4096
         }
       },
       "required": [
@@ -814,9 +740,7 @@
           "format": "uuid"
         }
       },
-      "required": [
-        "snapshotId"
-      ],
+      "required": ["snapshotId"],
       "additionalProperties": false
     },
     "outputSchema": {
@@ -845,10 +769,7 @@
           "type": "boolean"
         },
         "saveState": {
-          "enum": [
-            "saved",
-            "modified"
-          ]
+          "enum": ["saved", "modified"]
         },
         "activeJobId": {
           "anyOf": [
@@ -871,6 +792,16 @@
               "type": "null"
             }
           ]
+        },
+        "width": {
+          "type": "integer",
+          "minimum": 16,
+          "maximum": 4096
+        },
+        "height": {
+          "type": "integer",
+          "minimum": 16,
+          "maximum": 4096
         }
       },
       "required": [
@@ -908,10 +839,7 @@
           "format": "uuid"
         }
       },
-      "required": [
-        "snapshotId",
-        "operationId"
-      ],
+      "required": ["snapshotId", "operationId"],
       "additionalProperties": false
     },
     "outputSchema": {
@@ -944,15 +872,7 @@
           "const": "succeeded"
         }
       },
-      "required": [
-        "projectId",
-        "revision",
-        "snapshotId",
-        "operationId",
-        "jobId",
-        "name",
-        "status"
-      ],
+      "required": ["projectId", "revision", "snapshotId", "operationId", "jobId", "name", "status"],
       "additionalProperties": false
     },
     "annotations": {
@@ -964,7 +884,7 @@
   },
   {
     "name": "request_import_media",
-    "description": "需签名 Codex 的工程读写和素材目录授权。每批最多 100 个明确文件，默认按顺序上轨。placement=sources 仅用于在新建空白工程暂存混剪视频。仅加入素材库请用 request_local_media_import。先用 get_edit_context 取新快照，再核对原任务，完成后显式保存。",
+    "description": "需当前 Agent 的工程读写和素材目录授权。每批最多 100 个明确文件，默认按顺序上轨。placement=sources 仅用于在新建空白工程暂存混剪视频。仅加入素材库请用 request_local_media_import。先用 get_edit_context 取新快照，再核对原任务，完成后显式保存。",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -989,14 +909,11 @@
           "minItems": 1
         }
       },
-      "required": [
-        "snapshotId",
-        "operationId",
-        "filePaths"
-      ],
+      "required": ["snapshotId", "operationId", "filePaths"],
       "additionalProperties": false
     },
     "outputSchema": {
+      "type": "object",
       "oneOf": [
         {
           "type": "object",
@@ -1016,12 +933,7 @@
               "const": "running"
             }
           },
-          "required": [
-            "operationId",
-            "jobId",
-            "name",
-            "status"
-          ],
+          "required": ["operationId", "jobId", "name", "status"],
           "additionalProperties": false
         },
         {
@@ -1042,12 +954,7 @@
               "const": "cancelled"
             }
           },
-          "required": [
-            "operationId",
-            "jobId",
-            "name",
-            "status"
-          ],
+          "required": ["operationId", "jobId", "name", "status"],
           "additionalProperties": false
         },
         {
@@ -1071,13 +978,7 @@
               "type": "string"
             }
           },
-          "required": [
-            "operationId",
-            "jobId",
-            "name",
-            "status",
-            "reason"
-          ],
+          "required": ["operationId", "jobId", "name", "status", "reason"],
           "additionalProperties": false
         },
         {
@@ -1102,13 +1003,7 @@
               "format": "uuid"
             }
           },
-          "required": [
-            "operationId",
-            "jobId",
-            "name",
-            "status",
-            "snapshotId"
-          ],
+          "required": ["operationId", "jobId", "name", "status", "snapshotId"],
           "additionalProperties": false
         }
       ]
@@ -1135,13 +1030,11 @@
           "format": "uuid"
         }
       },
-      "required": [
-        "snapshotId",
-        "jobId"
-      ],
+      "required": ["snapshotId", "jobId"],
       "additionalProperties": false
     },
     "outputSchema": {
+      "type": "object",
       "oneOf": [
         {
           "type": "object",
@@ -1173,15 +1066,7 @@
               "const": "succeeded"
             }
           },
-          "required": [
-            "projectId",
-            "revision",
-            "snapshotId",
-            "operationId",
-            "jobId",
-            "name",
-            "status"
-          ],
+          "required": ["projectId", "revision", "snapshotId", "operationId", "jobId", "name", "status"],
           "additionalProperties": false
         },
         {
@@ -1196,21 +1081,13 @@
               "format": "uuid"
             },
             "name": {
-              "enum": [
-                "request_import_media",
-                "request_local_media_import"
-              ]
+              "enum": ["request_import_media", "request_local_media_import"]
             },
             "status": {
               "const": "running"
             }
           },
-          "required": [
-            "operationId",
-            "jobId",
-            "name",
-            "status"
-          ],
+          "required": ["operationId", "jobId", "name", "status"],
           "additionalProperties": false
         },
         {
@@ -1225,21 +1102,13 @@
               "format": "uuid"
             },
             "name": {
-              "enum": [
-                "request_import_media",
-                "request_local_media_import"
-              ]
+              "enum": ["request_import_media", "request_local_media_import"]
             },
             "status": {
               "const": "cancelled"
             }
           },
-          "required": [
-            "operationId",
-            "jobId",
-            "name",
-            "status"
-          ],
+          "required": ["operationId", "jobId", "name", "status"],
           "additionalProperties": false
         },
         {
@@ -1254,10 +1123,7 @@
               "format": "uuid"
             },
             "name": {
-              "enum": [
-                "request_import_media",
-                "request_local_media_import"
-              ]
+              "enum": ["request_import_media", "request_local_media_import"]
             },
             "status": {
               "const": "failed"
@@ -1266,13 +1132,7 @@
               "type": "string"
             }
           },
-          "required": [
-            "operationId",
-            "jobId",
-            "name",
-            "status",
-            "reason"
-          ],
+          "required": ["operationId", "jobId", "name", "status", "reason"],
           "additionalProperties": false
         },
         {
@@ -1287,10 +1147,7 @@
               "format": "uuid"
             },
             "name": {
-              "enum": [
-                "request_import_media",
-                "request_local_media_import"
-              ]
+              "enum": ["request_import_media", "request_local_media_import"]
             },
             "status": {
               "const": "succeeded"
@@ -1300,13 +1157,7 @@
               "format": "uuid"
             }
           },
-          "required": [
-            "operationId",
-            "jobId",
-            "name",
-            "status",
-            "snapshotId"
-          ],
+          "required": ["operationId", "jobId", "name", "status", "snapshotId"],
           "additionalProperties": false
         },
         {
@@ -1337,18 +1188,10 @@
               ]
             },
             "status": {
-              "enum": [
-                "running",
-                "cancelled"
-              ]
+              "enum": ["running", "cancelled"]
             }
           },
-          "required": [
-            "jobId",
-            "operationId",
-            "name",
-            "status"
-          ],
+          "required": ["jobId", "operationId", "name", "status"],
           "additionalProperties": false
         },
         {
@@ -1385,13 +1228,7 @@
               "type": "string"
             }
           },
-          "required": [
-            "jobId",
-            "operationId",
-            "name",
-            "status",
-            "reason"
-          ],
+          "required": ["jobId", "operationId", "name", "status", "reason"],
           "additionalProperties": false
         },
         {
@@ -1406,10 +1243,7 @@
               "format": "uuid"
             },
             "name": {
-              "enum": [
-                "inspect_source",
-                "review_montage"
-              ]
+              "enum": ["inspect_source", "review_montage"]
             },
             "status": {
               "const": "succeeded"
@@ -1423,14 +1257,7 @@
               "format": "uuid"
             }
           },
-          "required": [
-            "operationId",
-            "jobId",
-            "name",
-            "status",
-            "reportId",
-            "targetId"
-          ],
+          "required": ["operationId", "jobId", "name", "status", "reportId", "targetId"],
           "additionalProperties": false
         },
         {
@@ -1459,14 +1286,7 @@
               "minimum": 1
             }
           },
-          "required": [
-            "operationId",
-            "jobId",
-            "name",
-            "status",
-            "candidateId",
-            "frames"
-          ],
+          "required": ["operationId", "jobId", "name", "status", "candidateId", "frames"],
           "additionalProperties": false
         },
         {
@@ -1495,14 +1315,7 @@
               "minimum": 1
             }
           },
-          "required": [
-            "jobId",
-            "operationId",
-            "name",
-            "status",
-            "transcriptId",
-            "captionCount"
-          ],
+          "required": ["jobId", "operationId", "name", "status", "transcriptId", "captionCount"],
           "additionalProperties": false
         },
         {
@@ -1563,10 +1376,7 @@
                     "minimum": 1
                   }
                 },
-                "required": [
-                  "startFrame",
-                  "endFrame"
-                ],
+                "required": ["startFrame", "endFrame"],
                 "additionalProperties": false
               },
               "maxItems": 100
@@ -1643,12 +1453,7 @@
                   "const": 7200
                 }
               },
-              "required": [
-                "path",
-                "mimeType",
-                "bytes",
-                "expiresInSeconds"
-              ],
+              "required": ["path", "mimeType", "bytes", "expiresInSeconds"],
               "additionalProperties": false
             }
           },
@@ -1678,10 +1483,7 @@
               "format": "uuid"
             },
             "name": {
-              "enum": [
-                "request_export",
-                "verify_export"
-              ]
+              "const": "request_export"
             },
             "status": {
               "const": "succeeded"
@@ -1703,6 +1505,140 @@
             },
             "fullDecode": {
               "const": true
+            },
+            "reusedPreview": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "jobId",
+            "operationId",
+            "name",
+            "status",
+            "outputId",
+            "frames",
+            "audioSamples",
+            "subtitles",
+            "fullDecode"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "jobId": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "operationId": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "name": {
+              "const": "verify_export"
+            },
+            "status": {
+              "const": "succeeded"
+            },
+            "outputId": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "frames": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "audioSamples": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "subtitles": {
+              "type": "boolean"
+            },
+            "fullDecode": {
+              "const": true
+            },
+            "reusedPreview": {
+              "type": "boolean"
+            },
+            "quality": {
+              "type": "object",
+              "properties": {
+                "version": {
+                  "const": 1
+                },
+                "score": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 100
+                },
+                "frames": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 864000
+                },
+                "fps": {
+                  "const": 30
+                },
+                "offset": {
+                  "const": 0
+                },
+                "checks": {
+                  "type": "array",
+                  "maxItems": 8,
+                  "uniqueItems": true,
+                  "items": {
+                    "enum": ["picture", "audio", "sync", "captions", "cuts", "mix", "crop", "repeat"]
+                  }
+                },
+                "issues": {
+                  "type": "array",
+                  "maxItems": 8,
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "enum": [
+                          "black_frames",
+                          "static_picture",
+                          "repeat_picture",
+                          "short_frame",
+                          "audio_peak",
+                          "audio_drop",
+                          "long_silence",
+                          "av_offset",
+                          "caption_bounds",
+                          "caption_overlap",
+                          "caption_silence",
+                          "cut_speech",
+                          "music_mask",
+                          "crop_risk"
+                        ]
+                      },
+                      "startFrame": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 863999
+                      },
+                      "endFrame": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 864000
+                      },
+                      "severity": {
+                        "enum": ["warning", "review"]
+                      }
+                    },
+                    "required": ["kind", "startFrame", "endFrame", "severity"],
+                    "additionalProperties": false
+                  }
+                },
+                "truncated": {
+                  "type": "boolean"
+                }
+              },
+              "required": ["version", "score", "frames", "fps", "offset", "checks", "issues", "truncated"],
+              "additionalProperties": false
             }
           },
           "required": [
@@ -1740,13 +1676,7 @@
               "format": "uuid"
             }
           },
-          "required": [
-            "jobId",
-            "operationId",
-            "name",
-            "status",
-            "snapshotId"
-          ],
+          "required": ["jobId", "operationId", "name", "status", "snapshotId"],
           "additionalProperties": false
         }
       ]
@@ -1773,13 +1703,11 @@
           "format": "uuid"
         }
       },
-      "required": [
-        "snapshotId",
-        "operationId"
-      ],
+      "required": ["snapshotId", "operationId"],
       "additionalProperties": false
     },
     "outputSchema": {
+      "type": "object",
       "oneOf": [
         {
           "type": "object",
@@ -1811,15 +1739,7 @@
               "const": "succeeded"
             }
           },
-          "required": [
-            "projectId",
-            "revision",
-            "snapshotId",
-            "operationId",
-            "jobId",
-            "name",
-            "status"
-          ],
+          "required": ["projectId", "revision", "snapshotId", "operationId", "jobId", "name", "status"],
           "additionalProperties": false
         },
         {
@@ -1834,21 +1754,13 @@
               "format": "uuid"
             },
             "name": {
-              "enum": [
-                "request_import_media",
-                "request_local_media_import"
-              ]
+              "enum": ["request_import_media", "request_local_media_import"]
             },
             "status": {
               "const": "running"
             }
           },
-          "required": [
-            "operationId",
-            "jobId",
-            "name",
-            "status"
-          ],
+          "required": ["operationId", "jobId", "name", "status"],
           "additionalProperties": false
         },
         {
@@ -1863,21 +1775,13 @@
               "format": "uuid"
             },
             "name": {
-              "enum": [
-                "request_import_media",
-                "request_local_media_import"
-              ]
+              "enum": ["request_import_media", "request_local_media_import"]
             },
             "status": {
               "const": "cancelled"
             }
           },
-          "required": [
-            "operationId",
-            "jobId",
-            "name",
-            "status"
-          ],
+          "required": ["operationId", "jobId", "name", "status"],
           "additionalProperties": false
         },
         {
@@ -1892,10 +1796,7 @@
               "format": "uuid"
             },
             "name": {
-              "enum": [
-                "request_import_media",
-                "request_local_media_import"
-              ]
+              "enum": ["request_import_media", "request_local_media_import"]
             },
             "status": {
               "const": "failed"
@@ -1904,13 +1805,7 @@
               "type": "string"
             }
           },
-          "required": [
-            "operationId",
-            "jobId",
-            "name",
-            "status",
-            "reason"
-          ],
+          "required": ["operationId", "jobId", "name", "status", "reason"],
           "additionalProperties": false
         },
         {
@@ -1925,10 +1820,7 @@
               "format": "uuid"
             },
             "name": {
-              "enum": [
-                "request_import_media",
-                "request_local_media_import"
-              ]
+              "enum": ["request_import_media", "request_local_media_import"]
             },
             "status": {
               "const": "succeeded"
@@ -1938,13 +1830,7 @@
               "format": "uuid"
             }
           },
-          "required": [
-            "operationId",
-            "jobId",
-            "name",
-            "status",
-            "snapshotId"
-          ],
+          "required": ["operationId", "jobId", "name", "status", "snapshotId"],
           "additionalProperties": false
         },
         {
@@ -1975,18 +1861,10 @@
               ]
             },
             "status": {
-              "enum": [
-                "running",
-                "cancelled"
-              ]
+              "enum": ["running", "cancelled"]
             }
           },
-          "required": [
-            "jobId",
-            "operationId",
-            "name",
-            "status"
-          ],
+          "required": ["jobId", "operationId", "name", "status"],
           "additionalProperties": false
         },
         {
@@ -2023,13 +1901,7 @@
               "type": "string"
             }
           },
-          "required": [
-            "jobId",
-            "operationId",
-            "name",
-            "status",
-            "reason"
-          ],
+          "required": ["jobId", "operationId", "name", "status", "reason"],
           "additionalProperties": false
         },
         {
@@ -2044,10 +1916,7 @@
               "format": "uuid"
             },
             "name": {
-              "enum": [
-                "inspect_source",
-                "review_montage"
-              ]
+              "enum": ["inspect_source", "review_montage"]
             },
             "status": {
               "const": "succeeded"
@@ -2061,14 +1930,7 @@
               "format": "uuid"
             }
           },
-          "required": [
-            "operationId",
-            "jobId",
-            "name",
-            "status",
-            "reportId",
-            "targetId"
-          ],
+          "required": ["operationId", "jobId", "name", "status", "reportId", "targetId"],
           "additionalProperties": false
         },
         {
@@ -2097,14 +1959,7 @@
               "minimum": 1
             }
           },
-          "required": [
-            "operationId",
-            "jobId",
-            "name",
-            "status",
-            "candidateId",
-            "frames"
-          ],
+          "required": ["operationId", "jobId", "name", "status", "candidateId", "frames"],
           "additionalProperties": false
         },
         {
@@ -2133,14 +1988,7 @@
               "minimum": 1
             }
           },
-          "required": [
-            "jobId",
-            "operationId",
-            "name",
-            "status",
-            "transcriptId",
-            "captionCount"
-          ],
+          "required": ["jobId", "operationId", "name", "status", "transcriptId", "captionCount"],
           "additionalProperties": false
         },
         {
@@ -2201,10 +2049,7 @@
                     "minimum": 1
                   }
                 },
-                "required": [
-                  "startFrame",
-                  "endFrame"
-                ],
+                "required": ["startFrame", "endFrame"],
                 "additionalProperties": false
               },
               "maxItems": 100
@@ -2281,12 +2126,7 @@
                   "const": 7200
                 }
               },
-              "required": [
-                "path",
-                "mimeType",
-                "bytes",
-                "expiresInSeconds"
-              ],
+              "required": ["path", "mimeType", "bytes", "expiresInSeconds"],
               "additionalProperties": false
             }
           },
@@ -2316,10 +2156,7 @@
               "format": "uuid"
             },
             "name": {
-              "enum": [
-                "request_export",
-                "verify_export"
-              ]
+              "const": "request_export"
             },
             "status": {
               "const": "succeeded"
@@ -2341,6 +2178,140 @@
             },
             "fullDecode": {
               "const": true
+            },
+            "reusedPreview": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "jobId",
+            "operationId",
+            "name",
+            "status",
+            "outputId",
+            "frames",
+            "audioSamples",
+            "subtitles",
+            "fullDecode"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "jobId": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "operationId": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "name": {
+              "const": "verify_export"
+            },
+            "status": {
+              "const": "succeeded"
+            },
+            "outputId": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "frames": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "audioSamples": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "subtitles": {
+              "type": "boolean"
+            },
+            "fullDecode": {
+              "const": true
+            },
+            "reusedPreview": {
+              "type": "boolean"
+            },
+            "quality": {
+              "type": "object",
+              "properties": {
+                "version": {
+                  "const": 1
+                },
+                "score": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 100
+                },
+                "frames": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 864000
+                },
+                "fps": {
+                  "const": 30
+                },
+                "offset": {
+                  "const": 0
+                },
+                "checks": {
+                  "type": "array",
+                  "maxItems": 8,
+                  "uniqueItems": true,
+                  "items": {
+                    "enum": ["picture", "audio", "sync", "captions", "cuts", "mix", "crop", "repeat"]
+                  }
+                },
+                "issues": {
+                  "type": "array",
+                  "maxItems": 8,
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "enum": [
+                          "black_frames",
+                          "static_picture",
+                          "repeat_picture",
+                          "short_frame",
+                          "audio_peak",
+                          "audio_drop",
+                          "long_silence",
+                          "av_offset",
+                          "caption_bounds",
+                          "caption_overlap",
+                          "caption_silence",
+                          "cut_speech",
+                          "music_mask",
+                          "crop_risk"
+                        ]
+                      },
+                      "startFrame": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 863999
+                      },
+                      "endFrame": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 864000
+                      },
+                      "severity": {
+                        "enum": ["warning", "review"]
+                      }
+                    },
+                    "required": ["kind", "startFrame", "endFrame", "severity"],
+                    "additionalProperties": false
+                  }
+                },
+                "truncated": {
+                  "type": "boolean"
+                }
+              },
+              "required": ["version", "score", "frames", "fps", "offset", "checks", "issues", "truncated"],
+              "additionalProperties": false
             }
           },
           "required": [
@@ -2378,13 +2349,7 @@
               "format": "uuid"
             }
           },
-          "required": [
-            "jobId",
-            "operationId",
-            "name",
-            "status",
-            "snapshotId"
-          ],
+          "required": ["jobId", "operationId", "name", "status", "snapshotId"],
           "additionalProperties": false
         }
       ]
@@ -2411,10 +2376,7 @@
           "format": "uuid"
         }
       },
-      "required": [
-        "snapshotId",
-        "jobId"
-      ],
+      "required": ["snapshotId", "jobId"],
       "additionalProperties": false
     },
     "outputSchema": {
@@ -2450,12 +2412,7 @@
           "const": "cancelled"
         }
       },
-      "required": [
-        "operationId",
-        "jobId",
-        "name",
-        "status"
-      ],
+      "required": ["operationId", "jobId", "name", "status"],
       "additionalProperties": false
     },
     "annotations": {
@@ -2486,9 +2443,7 @@
           "maximum": 20
         }
       },
-      "required": [
-        "snapshotId"
-      ],
+      "required": ["snapshotId"],
       "additionalProperties": false
     },
     "outputSchema": {
@@ -2528,15 +2483,7 @@
                     "const": "succeeded"
                   }
                 },
-                "required": [
-                  "projectId",
-                  "revision",
-                  "snapshotId",
-                  "operationId",
-                  "jobId",
-                  "name",
-                  "status"
-                ],
+                "required": ["projectId", "revision", "snapshotId", "operationId", "jobId", "name", "status"],
                 "additionalProperties": false
               },
               {
@@ -2551,21 +2498,13 @@
                     "format": "uuid"
                   },
                   "name": {
-                    "enum": [
-                      "request_import_media",
-                      "request_local_media_import"
-                    ]
+                    "enum": ["request_import_media", "request_local_media_import"]
                   },
                   "status": {
                     "const": "running"
                   }
                 },
-                "required": [
-                  "operationId",
-                  "jobId",
-                  "name",
-                  "status"
-                ],
+                "required": ["operationId", "jobId", "name", "status"],
                 "additionalProperties": false
               },
               {
@@ -2580,21 +2519,13 @@
                     "format": "uuid"
                   },
                   "name": {
-                    "enum": [
-                      "request_import_media",
-                      "request_local_media_import"
-                    ]
+                    "enum": ["request_import_media", "request_local_media_import"]
                   },
                   "status": {
                     "const": "cancelled"
                   }
                 },
-                "required": [
-                  "operationId",
-                  "jobId",
-                  "name",
-                  "status"
-                ],
+                "required": ["operationId", "jobId", "name", "status"],
                 "additionalProperties": false
               },
               {
@@ -2609,10 +2540,7 @@
                     "format": "uuid"
                   },
                   "name": {
-                    "enum": [
-                      "request_import_media",
-                      "request_local_media_import"
-                    ]
+                    "enum": ["request_import_media", "request_local_media_import"]
                   },
                   "status": {
                     "const": "failed"
@@ -2621,13 +2549,7 @@
                     "type": "string"
                   }
                 },
-                "required": [
-                  "operationId",
-                  "jobId",
-                  "name",
-                  "status",
-                  "reason"
-                ],
+                "required": ["operationId", "jobId", "name", "status", "reason"],
                 "additionalProperties": false
               },
               {
@@ -2642,10 +2564,7 @@
                     "format": "uuid"
                   },
                   "name": {
-                    "enum": [
-                      "request_import_media",
-                      "request_local_media_import"
-                    ]
+                    "enum": ["request_import_media", "request_local_media_import"]
                   },
                   "status": {
                     "const": "succeeded"
@@ -2655,13 +2574,7 @@
                     "format": "uuid"
                   }
                 },
-                "required": [
-                  "operationId",
-                  "jobId",
-                  "name",
-                  "status",
-                  "snapshotId"
-                ],
+                "required": ["operationId", "jobId", "name", "status", "snapshotId"],
                 "additionalProperties": false
               },
               {
@@ -2692,18 +2605,10 @@
                     ]
                   },
                   "status": {
-                    "enum": [
-                      "running",
-                      "cancelled"
-                    ]
+                    "enum": ["running", "cancelled"]
                   }
                 },
-                "required": [
-                  "jobId",
-                  "operationId",
-                  "name",
-                  "status"
-                ],
+                "required": ["jobId", "operationId", "name", "status"],
                 "additionalProperties": false
               },
               {
@@ -2740,13 +2645,7 @@
                     "type": "string"
                   }
                 },
-                "required": [
-                  "jobId",
-                  "operationId",
-                  "name",
-                  "status",
-                  "reason"
-                ],
+                "required": ["jobId", "operationId", "name", "status", "reason"],
                 "additionalProperties": false
               },
               {
@@ -2761,10 +2660,7 @@
                     "format": "uuid"
                   },
                   "name": {
-                    "enum": [
-                      "inspect_source",
-                      "review_montage"
-                    ]
+                    "enum": ["inspect_source", "review_montage"]
                   },
                   "status": {
                     "const": "succeeded"
@@ -2778,14 +2674,7 @@
                     "format": "uuid"
                   }
                 },
-                "required": [
-                  "operationId",
-                  "jobId",
-                  "name",
-                  "status",
-                  "reportId",
-                  "targetId"
-                ],
+                "required": ["operationId", "jobId", "name", "status", "reportId", "targetId"],
                 "additionalProperties": false
               },
               {
@@ -2814,14 +2703,7 @@
                     "minimum": 1
                   }
                 },
-                "required": [
-                  "operationId",
-                  "jobId",
-                  "name",
-                  "status",
-                  "candidateId",
-                  "frames"
-                ],
+                "required": ["operationId", "jobId", "name", "status", "candidateId", "frames"],
                 "additionalProperties": false
               },
               {
@@ -2850,14 +2732,7 @@
                     "minimum": 1
                   }
                 },
-                "required": [
-                  "jobId",
-                  "operationId",
-                  "name",
-                  "status",
-                  "transcriptId",
-                  "captionCount"
-                ],
+                "required": ["jobId", "operationId", "name", "status", "transcriptId", "captionCount"],
                 "additionalProperties": false
               },
               {
@@ -2918,10 +2793,7 @@
                           "minimum": 1
                         }
                       },
-                      "required": [
-                        "startFrame",
-                        "endFrame"
-                      ],
+                      "required": ["startFrame", "endFrame"],
                       "additionalProperties": false
                     },
                     "maxItems": 100
@@ -2998,12 +2870,7 @@
                         "const": 7200
                       }
                     },
-                    "required": [
-                      "path",
-                      "mimeType",
-                      "bytes",
-                      "expiresInSeconds"
-                    ],
+                    "required": ["path", "mimeType", "bytes", "expiresInSeconds"],
                     "additionalProperties": false
                   }
                 },
@@ -3033,10 +2900,7 @@
                     "format": "uuid"
                   },
                   "name": {
-                    "enum": [
-                      "request_export",
-                      "verify_export"
-                    ]
+                    "const": "request_export"
                   },
                   "status": {
                     "const": "succeeded"
@@ -3058,6 +2922,149 @@
                   },
                   "fullDecode": {
                     "const": true
+                  },
+                  "reusedPreview": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "jobId",
+                  "operationId",
+                  "name",
+                  "status",
+                  "outputId",
+                  "frames",
+                  "audioSamples",
+                  "subtitles",
+                  "fullDecode"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "jobId": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "operationId": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "name": {
+                    "const": "verify_export"
+                  },
+                  "status": {
+                    "const": "succeeded"
+                  },
+                  "outputId": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "frames": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "audioSamples": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "subtitles": {
+                    "type": "boolean"
+                  },
+                  "fullDecode": {
+                    "const": true
+                  },
+                  "reusedPreview": {
+                    "type": "boolean"
+                  },
+                  "quality": {
+                    "type": "object",
+                    "properties": {
+                      "version": {
+                        "const": 1
+                      },
+                      "score": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 100
+                      },
+                      "frames": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 864000
+                      },
+                      "fps": {
+                        "const": 30
+                      },
+                      "offset": {
+                        "const": 0
+                      },
+                      "checks": {
+                        "type": "array",
+                        "maxItems": 8,
+                        "uniqueItems": true,
+                        "items": {
+                          "enum": ["picture", "audio", "sync", "captions", "cuts", "mix", "crop", "repeat"]
+                        }
+                      },
+                      "issues": {
+                        "type": "array",
+                        "maxItems": 8,
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "enum": [
+                                "black_frames",
+                                "static_picture",
+                                "repeat_picture",
+                                "short_frame",
+                                "audio_peak",
+                                "audio_drop",
+                                "long_silence",
+                                "av_offset",
+                                "caption_bounds",
+                                "caption_overlap",
+                                "caption_silence",
+                                "cut_speech",
+                                "music_mask",
+                                "crop_risk"
+                              ]
+                            },
+                            "startFrame": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 863999
+                            },
+                            "endFrame": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 864000
+                            },
+                            "severity": {
+                              "enum": ["warning", "review"]
+                            }
+                          },
+                          "required": ["kind", "startFrame", "endFrame", "severity"],
+                          "additionalProperties": false
+                        }
+                      },
+                      "truncated": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "version",
+                      "score",
+                      "frames",
+                      "fps",
+                      "offset",
+                      "checks",
+                      "issues",
+                      "truncated"
+                    ],
+                    "additionalProperties": false
                   }
                 },
                 "required": [
@@ -3095,13 +3102,7 @@
                     "format": "uuid"
                   }
                 },
-                "required": [
-                  "jobId",
-                  "operationId",
-                  "name",
-                  "status",
-                  "snapshotId"
-                ],
+                "required": ["jobId", "operationId", "name", "status", "snapshotId"],
                 "additionalProperties": false
               }
             ]
@@ -3121,10 +3122,7 @@
           ]
         }
       },
-      "required": [
-        "items",
-        "nextOffset"
-      ],
+      "required": ["items", "nextOffset"],
       "additionalProperties": false
     },
     "annotations": {
@@ -3145,9 +3143,7 @@
           "format": "uuid"
         }
       },
-      "required": [
-        "snapshotId"
-      ],
+      "required": ["snapshotId"],
       "additionalProperties": false
     },
     "outputSchema": {
@@ -3163,11 +3159,7 @@
                 "pattern": "^[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}-(?:0|[1-9][0-9]*)$"
               },
               "kind": {
-                "enum": [
-                  "image",
-                  "audio",
-                  "video"
-                ]
+                "enum": ["image", "audio", "video"]
               },
               "duration": {
                 "anyOf": [
@@ -3193,21 +3185,13 @@
                 "type": "boolean"
               }
             },
-            "required": [
-              "assetId",
-              "kind",
-              "duration",
-              "hasAudio",
-              "missing"
-            ],
+            "required": ["assetId", "kind", "duration", "hasAudio", "missing"],
             "additionalProperties": false
           },
           "maxItems": 100
         }
       },
-      "required": [
-        "items"
-      ],
+      "required": ["items"],
       "additionalProperties": false
     },
     "annotations": {
@@ -3232,10 +3216,7 @@
           "pattern": "^[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}-(?:0|[1-9][0-9]*)$"
         }
       },
-      "required": [
-        "snapshotId",
-        "assetId"
-      ],
+      "required": ["snapshotId", "assetId"],
       "additionalProperties": false
     },
     "outputSchema": {
@@ -3246,11 +3227,7 @@
           "pattern": "^[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}-(?:0|[1-9][0-9]*)$"
         },
         "kind": {
-          "enum": [
-            "image",
-            "audio",
-            "video"
-          ]
+          "enum": ["image", "audio", "video"]
         },
         "duration": {
           "anyOf": [
@@ -3276,13 +3253,7 @@
           "type": "boolean"
         }
       },
-      "required": [
-        "assetId",
-        "kind",
-        "duration",
-        "hasAudio",
-        "missing"
-      ],
+      "required": ["assetId", "kind", "duration", "hasAudio", "missing"],
       "additionalProperties": false
     },
     "annotations": {
@@ -3303,9 +3274,7 @@
           "format": "uuid"
         }
       },
-      "required": [
-        "snapshotId"
-      ],
+      "required": ["snapshotId"],
       "additionalProperties": false
     },
     "outputSchema": {
@@ -3342,10 +3311,7 @@
                 "maximum": 108000
               },
               "trackKind": {
-                "enum": [
-                  "video",
-                  "audio"
-                ]
+                "enum": ["video", "audio"]
               },
               "muted": {
                 "type": "boolean"
@@ -3359,22 +3325,13 @@
                 "type": "boolean"
               }
             },
-            "required": [
-              "clipId",
-              "assetId",
-              "track",
-              "startFrame",
-              "endFrame",
-              "sourceStartFrame"
-            ],
+            "required": ["clipId", "assetId", "track", "startFrame", "endFrame", "sourceStartFrame"],
             "additionalProperties": false
           },
           "maxItems": 100
         }
       },
-      "required": [
-        "items"
-      ],
+      "required": ["items"],
       "additionalProperties": false
     },
     "annotations": {
@@ -3397,12 +3354,36 @@
         "operationId": {
           "type": "string",
           "format": "uuid"
+        },
+        "model": {
+          "enum": ["small", "medium"],
+          "description": "只用本机已安装的多语种模型，默认 small，先查 transcriptionModels。"
+        },
+        "language": {
+          "enum": ["auto", "zh", "en"]
+        },
+        "terms": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 24,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 24,
+            "pattern": "^\\S(?:[^\\u0000-\\u001F\\u007F]*\\S)?$"
+          },
+          "description": "可选人名、地名及术语提示，仅供本机转写。需要正文授权，不直接写入字幕。"
+        },
+        "dialect": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 24,
+          "pattern": "^\\S(?:[^\\u0000-\\u001F\\u007F]*\\S)?$",
+          "description": "可选口音或方言提示，例如河南、四川；作为本机转写提示，不切换或下载模型。"
         }
       },
-      "required": [
-        "snapshotId",
-        "operationId"
-      ],
+      "required": ["snapshotId", "operationId"],
       "additionalProperties": false
     },
     "outputSchema": {
@@ -3423,18 +3404,10 @@
               "const": "transcribe_media"
             },
             "status": {
-              "enum": [
-                "running",
-                "cancelled"
-              ]
+              "enum": ["running", "cancelled"]
             }
           },
-          "required": [
-            "jobId",
-            "operationId",
-            "name",
-            "status"
-          ],
+          "required": ["jobId", "operationId", "name", "status"],
           "additionalProperties": false
         },
         {
@@ -3458,13 +3431,7 @@
               "type": "string"
             }
           },
-          "required": [
-            "jobId",
-            "operationId",
-            "name",
-            "status",
-            "reason"
-          ],
+          "required": ["jobId", "operationId", "name", "status", "reason"],
           "additionalProperties": false
         },
         {
@@ -3493,14 +3460,7 @@
               "minimum": 1
             }
           },
-          "required": [
-            "jobId",
-            "operationId",
-            "name",
-            "status",
-            "transcriptId",
-            "captionCount"
-          ],
+          "required": ["jobId", "operationId", "name", "status", "transcriptId", "captionCount"],
           "additionalProperties": false
         }
       ]
@@ -3514,7 +3474,7 @@
   },
   {
     "name": "auto_edit",
-    "description": "基于当前字幕或本轮实录选择整片停顿，核对原声后生成候选，不自动应用。 按 jobId 查询 get_job，失败不要自动重放。",
+    "description": "试剪停顿、校字与语义候选。先用 read_script 核对本轮原句。semantic=true 时可传 semanticPlan 引用当前实录，模型只提议原文，保留说法用 keepCaptionId。未传计划时用规则。检查 review_edit.semanticReview，再展示同版预览并取得确认。",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -3530,13 +3490,149 @@
           "type": "integer",
           "minimum": 34,
           "maximum": 3000
+        },
+        "preset": {
+          "enum": ["light", "standard", "aggressive"],
+          "description": "轻度保留 400 毫秒，标准 200 毫秒，激进 100 毫秒。与 keepMs 互斥。"
+        },
+        "subtitles": {
+          "type": "boolean",
+          "description": "是否烧录字幕。省略则沿用工程设置，开启需正文授权和有效字幕。"
+        },
+        "corrections": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 20,
+          "items": {
+            "type": "object",
+            "properties": {
+              "captionId": {
+                "type": "string",
+                "pattern": "^s[1-9][0-9]{0,3}$"
+              },
+              "from": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64,
+                "pattern": "^\\S(?:[^\\u0000-\\u001F\\u007F]*\\S)?$"
+              },
+              "to": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64,
+                "pattern": "^\\S(?:[^\\u0000-\\u001F\\u007F]*\\S)?$"
+              }
+            },
+            "required": ["captionId", "from", "to"],
+            "additionalProperties": false
+          },
+          "description": "需正文权限。逐句校对，原词在该句中必须只出现一次。每句只改一处，保护数字、金额和否定词。"
+        },
+        "semantic": {
+          "type": "boolean",
+          "description": "同时按本机可靠词时码识别口癖、重复表达和重录片段，生成可试听候选；默认关闭，需正文授权。"
+        },
+        "semanticPlan": {
+          "type": "object",
+          "properties": {
+            "transcriptId": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "decisions": {
+              "type": "array",
+              "maxItems": 20,
+              "items": {
+                "type": "object",
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "captionId": {
+                        "type": "string",
+                        "pattern": "^s[1-9][0-9]{0,3}$"
+                      },
+                      "quote": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 160,
+                        "pattern": "^(?!.*[\\u0000-\\u001F\\u007F-\\u009F])\\S(?:.*\\S)?$"
+                      },
+                      "occurrence": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 500
+                      },
+                      "reason": {
+                        "enum": ["filler", "tangent"]
+                      }
+                    },
+                    "required": ["captionId", "quote", "occurrence", "reason"],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "captionId": {
+                        "type": "string",
+                        "pattern": "^s[1-9][0-9]{0,3}$"
+                      },
+                      "quote": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 160,
+                        "pattern": "^(?!.*[\\u0000-\\u001F\\u007F-\\u009F])\\S(?:.*\\S)?$"
+                      },
+                      "occurrence": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 500
+                      },
+                      "reason": {
+                        "enum": ["retake", "repetition"]
+                      },
+                      "keepCaptionId": {
+                        "type": "string",
+                        "pattern": "^s[1-9][0-9]{0,3}$"
+                      }
+                    },
+                    "required": ["captionId", "quote", "occurrence", "reason", "keepCaptionId"],
+                    "additionalProperties": false
+                  }
+                ]
+              }
+            }
+          },
+          "required": ["transcriptId", "decisions"],
+          "additionalProperties": false
         }
       },
-      "required": [
-        "snapshotId",
-        "operationId"
-      ],
-      "additionalProperties": false
+      "required": ["snapshotId", "operationId"],
+      "additionalProperties": false,
+      "not": {
+        "type": "object",
+        "properties": {
+          "keepMs": {},
+          "preset": {}
+        },
+        "required": ["keepMs", "preset"]
+      },
+      "if": {
+        "type": "object",
+        "properties": {
+          "semanticPlan": {}
+        },
+        "required": ["semanticPlan"]
+      },
+      "then": {
+        "type": "object",
+        "properties": {
+          "semantic": {
+            "const": true
+          }
+        },
+        "required": ["semantic"]
+      }
     },
     "outputSchema": {
       "type": "object",
@@ -3556,18 +3652,10 @@
               "const": "auto_edit"
             },
             "status": {
-              "enum": [
-                "running",
-                "cancelled"
-              ]
+              "enum": ["running", "cancelled"]
             }
           },
-          "required": [
-            "jobId",
-            "operationId",
-            "name",
-            "status"
-          ],
+          "required": ["jobId", "operationId", "name", "status"],
           "additionalProperties": false
         },
         {
@@ -3591,13 +3679,7 @@
               "type": "string"
             }
           },
-          "required": [
-            "jobId",
-            "operationId",
-            "name",
-            "status",
-            "reason"
-          ],
+          "required": ["jobId", "operationId", "name", "status", "reason"],
           "additionalProperties": false
         },
         {
@@ -3651,10 +3733,7 @@
                     "minimum": 1
                   }
                 },
-                "required": [
-                  "startFrame",
-                  "endFrame"
-                ],
+                "required": ["startFrame", "endFrame"],
                 "additionalProperties": false
               },
               "maxItems": 100
@@ -3685,7 +3764,7 @@
   },
   {
     "name": "preview_edits",
-    "description": "只处理本次 detect_pauses 返回的指定停顿，keepMs 必须一致。 按 jobId 查询 get_job，失败不要自动重放。",
+    "description": "只处理本次 detect_pauses 返回的指定停顿，与检测时使用相同档位或 keepMs。 按 jobId 查询 get_job，失败不要自动重放。",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -3713,10 +3792,7 @@
                 "format": "uuid"
               }
             },
-            "required": [
-              "type",
-              "pauseId"
-            ]
+            "required": ["type", "pauseId"]
           },
           "uniqueItems": true
         },
@@ -3724,14 +3800,55 @@
           "type": "integer",
           "minimum": 34,
           "maximum": 3000
+        },
+        "preset": {
+          "enum": ["light", "standard", "aggressive"],
+          "description": "轻度保留 400 毫秒，标准 200 毫秒，激进 100 毫秒。与 keepMs 互斥。"
+        },
+        "subtitles": {
+          "type": "boolean",
+          "description": "是否烧录字幕。省略则沿用工程设置，开启需正文授权和有效字幕。"
+        },
+        "corrections": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 20,
+          "items": {
+            "type": "object",
+            "properties": {
+              "captionId": {
+                "type": "string",
+                "pattern": "^s[1-9][0-9]{0,3}$"
+              },
+              "from": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64,
+                "pattern": "^\\S(?:[^\\u0000-\\u001F\\u007F]*\\S)?$"
+              },
+              "to": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64,
+                "pattern": "^\\S(?:[^\\u0000-\\u001F\\u007F]*\\S)?$"
+              }
+            },
+            "required": ["captionId", "from", "to"],
+            "additionalProperties": false
+          },
+          "description": "需正文权限。逐句校对，原词在该句中必须只出现一次。每句只改一处，保护数字、金额和否定词。"
         }
       },
-      "required": [
-        "snapshotId",
-        "operationId",
-        "operations"
-      ],
-      "additionalProperties": false
+      "required": ["snapshotId", "operationId", "operations"],
+      "additionalProperties": false,
+      "not": {
+        "type": "object",
+        "properties": {
+          "keepMs": {},
+          "preset": {}
+        },
+        "required": ["keepMs", "preset"]
+      }
     },
     "outputSchema": {
       "type": "object",
@@ -3751,18 +3868,10 @@
               "const": "preview_edits"
             },
             "status": {
-              "enum": [
-                "running",
-                "cancelled"
-              ]
+              "enum": ["running", "cancelled"]
             }
           },
-          "required": [
-            "jobId",
-            "operationId",
-            "name",
-            "status"
-          ],
+          "required": ["jobId", "operationId", "name", "status"],
           "additionalProperties": false
         },
         {
@@ -3786,13 +3895,7 @@
               "type": "string"
             }
           },
-          "required": [
-            "jobId",
-            "operationId",
-            "name",
-            "status",
-            "reason"
-          ],
+          "required": ["jobId", "operationId", "name", "status", "reason"],
           "additionalProperties": false
         },
         {
@@ -3846,10 +3949,7 @@
                     "minimum": 1
                   }
                 },
-                "required": [
-                  "startFrame",
-                  "endFrame"
-                ],
+                "required": ["startFrame", "endFrame"],
                 "additionalProperties": false
               },
               "maxItems": 100
@@ -3976,9 +4076,7 @@
               "additionalProperties": false
             }
           },
-          "required": [
-            "style"
-          ]
+          "required": ["style"]
         },
         {
           "properties": {
@@ -3986,15 +4084,10 @@
               "type": "boolean"
             }
           },
-          "required": [
-            "visible"
-          ]
+          "required": ["visible"]
         }
       ],
-      "required": [
-        "snapshotId",
-        "operationId"
-      ],
+      "required": ["snapshotId", "operationId"],
       "additionalProperties": false
     },
     "outputSchema": {
@@ -4015,18 +4108,10 @@
               "const": "preview_caption_style"
             },
             "status": {
-              "enum": [
-                "running",
-                "cancelled"
-              ]
+              "enum": ["running", "cancelled"]
             }
           },
-          "required": [
-            "jobId",
-            "operationId",
-            "name",
-            "status"
-          ],
+          "required": ["jobId", "operationId", "name", "status"],
           "additionalProperties": false
         },
         {
@@ -4050,13 +4135,7 @@
               "type": "string"
             }
           },
-          "required": [
-            "jobId",
-            "operationId",
-            "name",
-            "status",
-            "reason"
-          ],
+          "required": ["jobId", "operationId", "name", "status", "reason"],
           "additionalProperties": false
         },
         {
@@ -4110,10 +4189,7 @@
                     "minimum": 1
                   }
                 },
-                "required": [
-                  "startFrame",
-                  "endFrame"
-                ],
+                "required": ["startFrame", "endFrame"],
                 "additionalProperties": false
               },
               "maxItems": 100
@@ -4197,13 +4273,38 @@
             }
           },
           "additionalProperties": false
+        },
+        "corrections": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 20,
+          "items": {
+            "type": "object",
+            "properties": {
+              "captionId": {
+                "type": "string",
+                "pattern": "^s[1-9][0-9]{0,3}$"
+              },
+              "from": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64,
+                "pattern": "^\\S(?:[^\\u0000-\\u001F\\u007F]*\\S)?$"
+              },
+              "to": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64,
+                "pattern": "^\\S(?:[^\\u0000-\\u001F\\u007F]*\\S)?$"
+              }
+            },
+            "required": ["captionId", "from", "to"],
+            "additionalProperties": false
+          },
+          "description": "需正文权限。逐句校对，原词在该句中必须只出现一次。每句只改一处，保护数字、金额和否定词。"
         }
       },
-      "required": [
-        "snapshotId",
-        "operationId",
-        "transcriptId"
-      ],
+      "required": ["snapshotId", "operationId", "transcriptId"],
       "additionalProperties": false
     },
     "outputSchema": {
@@ -4224,18 +4325,10 @@
               "const": "preview_transcript_edits"
             },
             "status": {
-              "enum": [
-                "running",
-                "cancelled"
-              ]
+              "enum": ["running", "cancelled"]
             }
           },
-          "required": [
-            "jobId",
-            "operationId",
-            "name",
-            "status"
-          ],
+          "required": ["jobId", "operationId", "name", "status"],
           "additionalProperties": false
         },
         {
@@ -4259,13 +4352,7 @@
               "type": "string"
             }
           },
-          "required": [
-            "jobId",
-            "operationId",
-            "name",
-            "status",
-            "reason"
-          ],
+          "required": ["jobId", "operationId", "name", "status", "reason"],
           "additionalProperties": false
         },
         {
@@ -4319,10 +4406,7 @@
                     "minimum": 1
                   }
                 },
-                "required": [
-                  "startFrame",
-                  "endFrame"
-                ],
+                "required": ["startFrame", "endFrame"],
                 "additionalProperties": false
               },
               "maxItems": 100
@@ -4391,11 +4475,7 @@
                     }
                   }
                 },
-                "required": [
-                  "type",
-                  "captionId",
-                  "text"
-                ],
+                "required": ["type", "captionId", "text"],
                 "additionalProperties": false
               },
               {
@@ -4409,10 +4489,7 @@
                     "pattern": "^s(?:[1-9][0-9]{0,2}|1[0-9]{3}|2000)$"
                   }
                 },
-                "required": [
-                  "type",
-                  "captionId"
-                ],
+                "required": ["type", "captionId"],
                 "additionalProperties": false
               },
               {
@@ -4430,11 +4507,7 @@
                     "pattern": "^[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}-(?:0|[1-9][0-9]*)$"
                   }
                 },
-                "required": [
-                  "type",
-                  "captionId",
-                  "clipId"
-                ],
+                "required": ["type", "captionId", "clipId"],
                 "additionalProperties": false
               },
               {
@@ -4453,11 +4526,7 @@
                     "maximum": 12
                   }
                 },
-                "required": [
-                  "type",
-                  "clipId",
-                  "volumeDb"
-                ],
+                "required": ["type", "clipId", "volumeDb"],
                 "additionalProperties": false
               },
               {
@@ -4471,12 +4540,7 @@
                     "format": "uuid"
                   },
                   "reason": {
-                    "enum": [
-                      "filler",
-                      "retake",
-                      "repetition",
-                      "tangent"
-                    ]
+                    "enum": ["filler", "retake", "repetition", "tangent"]
                   },
                   "wordIds": {
                     "type": "array",
@@ -4488,12 +4552,7 @@
                     }
                   }
                 },
-                "required": [
-                  "type",
-                  "transcriptId",
-                  "reason",
-                  "wordIds"
-                ],
+                "required": ["type", "transcriptId", "reason", "wordIds"],
                 "additionalProperties": false
               }
             ]
@@ -4510,11 +4569,7 @@
           }
         }
       },
-      "required": [
-        "snapshotId",
-        "operationId",
-        "changes"
-      ],
+      "required": ["snapshotId", "operationId", "changes"],
       "additionalProperties": false
     },
     "outputSchema": {
@@ -4535,18 +4590,10 @@
               "const": "preview_timeline"
             },
             "status": {
-              "enum": [
-                "running",
-                "cancelled"
-              ]
+              "enum": ["running", "cancelled"]
             }
           },
-          "required": [
-            "jobId",
-            "operationId",
-            "name",
-            "status"
-          ],
+          "required": ["jobId", "operationId", "name", "status"],
           "additionalProperties": false
         },
         {
@@ -4570,13 +4617,7 @@
               "type": "string"
             }
           },
-          "required": [
-            "jobId",
-            "operationId",
-            "name",
-            "status",
-            "reason"
-          ],
+          "required": ["jobId", "operationId", "name", "status", "reason"],
           "additionalProperties": false
         },
         {
@@ -4630,10 +4671,7 @@
                     "minimum": 1
                   }
                 },
-                "required": [
-                  "startFrame",
-                  "endFrame"
-                ],
+                "required": ["startFrame", "endFrame"],
                 "additionalProperties": false
               },
               "maxItems": 100
@@ -4681,11 +4719,7 @@
           "format": "uuid"
         }
       },
-      "required": [
-        "snapshotId",
-        "operationId",
-        "candidateId"
-      ],
+      "required": ["snapshotId", "operationId", "candidateId"],
       "additionalProperties": false
     },
     "outputSchema": {
@@ -4706,18 +4740,10 @@
               "const": "render_preview"
             },
             "status": {
-              "enum": [
-                "running",
-                "cancelled"
-              ]
+              "enum": ["running", "cancelled"]
             }
           },
-          "required": [
-            "jobId",
-            "operationId",
-            "name",
-            "status"
-          ],
+          "required": ["jobId", "operationId", "name", "status"],
           "additionalProperties": false
         },
         {
@@ -4741,13 +4767,7 @@
               "type": "string"
             }
           },
-          "required": [
-            "jobId",
-            "operationId",
-            "name",
-            "status",
-            "reason"
-          ],
+          "required": ["jobId", "operationId", "name", "status", "reason"],
           "additionalProperties": false
         },
         {
@@ -4807,12 +4827,7 @@
                   "const": 7200
                 }
               },
-              "required": [
-                "path",
-                "mimeType",
-                "bytes",
-                "expiresInSeconds"
-              ],
+              "required": ["path", "mimeType", "bytes", "expiresInSeconds"],
               "additionalProperties": false
             }
           },
@@ -4841,7 +4856,7 @@
   },
   {
     "name": "request_export",
-    "description": "仅导出已保存的当前修订，outputPath 必须是授权目录下未占用的 MP4 文件。查原任务，完成后用 verify_export 核验。 按 jobId 查询 get_job，失败不要自动重放。",
+    "description": "仅导出已保存的当前修订，outputPath 必须是授权目录下未占用的 MP4 文件。查原任务，完成后用 verify_export 核验。 按 jobId 查询 get_job，失败不要自动重放。 同一连接内，已确认的完整预览与保存版本及字幕选项一致时可复用，见 reusedPreview。",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -4856,13 +4871,13 @@
         "outputPath": {
           "type": "string",
           "pattern": "^/.*[.]mp4$"
+        },
+        "subtitles": {
+          "type": "boolean",
+          "description": "是否烧录字幕。省略则沿用工程设置，开启需正文授权和有效字幕。"
         }
       },
-      "required": [
-        "snapshotId",
-        "operationId",
-        "outputPath"
-      ],
+      "required": ["snapshotId", "operationId", "outputPath"],
       "additionalProperties": false
     },
     "outputSchema": {
@@ -4883,18 +4898,10 @@
               "const": "request_export"
             },
             "status": {
-              "enum": [
-                "running",
-                "cancelled"
-              ]
+              "enum": ["running", "cancelled"]
             }
           },
-          "required": [
-            "jobId",
-            "operationId",
-            "name",
-            "status"
-          ],
+          "required": ["jobId", "operationId", "name", "status"],
           "additionalProperties": false
         },
         {
@@ -4918,13 +4925,7 @@
               "type": "string"
             }
           },
-          "required": [
-            "jobId",
-            "operationId",
-            "name",
-            "status",
-            "reason"
-          ],
+          "required": ["jobId", "operationId", "name", "status", "reason"],
           "additionalProperties": false
         },
         {
@@ -4961,6 +4962,9 @@
             },
             "fullDecode": {
               "const": true
+            },
+            "reusedPreview": {
+              "type": "boolean"
             }
           },
           "required": [
@@ -4987,7 +4991,7 @@
   },
   {
     "name": "verify_export",
-    "description": "按本连接最新 outputId 复读摘要并重新全片解码，返回音视频与字幕状态。 按 jobId 查询 get_job，失败不要自动重放。",
+    "description": "按本连接最新 outputId 复读摘要并重新全片解码，返回音视频与字幕状态。 按 jobId 查询 get_job，失败不要自动重放。 成功回执可含授权范围内的 quality 质检摘要，最多 8 条成片疑点，仅供复核。缺少报告不代表通过质检。",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -5004,11 +5008,7 @@
           "format": "uuid"
         }
       },
-      "required": [
-        "snapshotId",
-        "operationId",
-        "outputId"
-      ],
+      "required": ["snapshotId", "operationId", "outputId"],
       "additionalProperties": false
     },
     "outputSchema": {
@@ -5029,18 +5029,10 @@
               "const": "verify_export"
             },
             "status": {
-              "enum": [
-                "running",
-                "cancelled"
-              ]
+              "enum": ["running", "cancelled"]
             }
           },
-          "required": [
-            "jobId",
-            "operationId",
-            "name",
-            "status"
-          ],
+          "required": ["jobId", "operationId", "name", "status"],
           "additionalProperties": false
         },
         {
@@ -5064,13 +5056,7 @@
               "type": "string"
             }
           },
-          "required": [
-            "jobId",
-            "operationId",
-            "name",
-            "status",
-            "reason"
-          ],
+          "required": ["jobId", "operationId", "name", "status", "reason"],
           "additionalProperties": false
         },
         {
@@ -5107,6 +5093,88 @@
             },
             "fullDecode": {
               "const": true
+            },
+            "reusedPreview": {
+              "type": "boolean"
+            },
+            "quality": {
+              "type": "object",
+              "properties": {
+                "version": {
+                  "const": 1
+                },
+                "score": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 100
+                },
+                "frames": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 864000
+                },
+                "fps": {
+                  "const": 30
+                },
+                "offset": {
+                  "const": 0
+                },
+                "checks": {
+                  "type": "array",
+                  "maxItems": 8,
+                  "uniqueItems": true,
+                  "items": {
+                    "enum": ["picture", "audio", "sync", "captions", "cuts", "mix", "crop", "repeat"]
+                  }
+                },
+                "issues": {
+                  "type": "array",
+                  "maxItems": 8,
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "enum": [
+                          "black_frames",
+                          "static_picture",
+                          "repeat_picture",
+                          "short_frame",
+                          "audio_peak",
+                          "audio_drop",
+                          "long_silence",
+                          "av_offset",
+                          "caption_bounds",
+                          "caption_overlap",
+                          "caption_silence",
+                          "cut_speech",
+                          "music_mask",
+                          "crop_risk"
+                        ]
+                      },
+                      "startFrame": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 863999
+                      },
+                      "endFrame": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 864000
+                      },
+                      "severity": {
+                        "enum": ["warning", "review"]
+                      }
+                    },
+                    "required": ["kind", "startFrame", "endFrame", "severity"],
+                    "additionalProperties": false
+                  }
+                },
+                "truncated": {
+                  "type": "boolean"
+                }
+              },
+              "required": ["version", "score", "frames", "fps", "offset", "checks", "issues", "truncated"],
+              "additionalProperties": false
             }
           },
           "required": [
@@ -5152,9 +5220,7 @@
           "maximum": 5
         }
       },
-      "required": [
-        "snapshotId"
-      ],
+      "required": ["snapshotId"],
       "additionalProperties": false
     },
     "outputSchema": {
@@ -5181,12 +5247,7 @@
                 "minimum": 1
               }
             },
-            "required": [
-              "captionId",
-              "text",
-              "startFrame",
-              "endFrame"
-            ],
+            "required": ["captionId", "text", "startFrame", "endFrame"],
             "additionalProperties": false
           },
           "maxItems": 5
@@ -5207,11 +5268,7 @@
           ]
         }
       },
-      "required": [
-        "items",
-        "total",
-        "nextOffset"
-      ],
+      "required": ["items", "total", "nextOffset"],
       "additionalProperties": false
     },
     "annotations": {
@@ -5245,12 +5302,22 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 50
+        },
+        "preset": {
+          "enum": ["light", "standard", "aggressive"],
+          "description": "轻度保留 400 毫秒，标准 200 毫秒，激进 100 毫秒。与 keepMs 互斥。"
         }
       },
-      "required": [
-        "snapshotId"
-      ],
-      "additionalProperties": false
+      "required": ["snapshotId"],
+      "additionalProperties": false,
+      "not": {
+        "type": "object",
+        "properties": {
+          "keepMs": {},
+          "preset": {}
+        },
+        "required": ["keepMs", "preset"]
+      }
     },
     "outputSchema": {
       "type": "object",
@@ -5273,11 +5340,7 @@
                 "minimum": 1
               }
             },
-            "required": [
-              "pauseId",
-              "startFrame",
-              "endFrame"
-            ],
+            "required": ["pauseId", "startFrame", "endFrame"],
             "additionalProperties": false
           },
           "maxItems": 50
@@ -5298,11 +5361,7 @@
           ]
         }
       },
-      "required": [
-        "items",
-        "total",
-        "nextOffset"
-      ],
+      "required": ["items", "total", "nextOffset"],
       "additionalProperties": false
     },
     "annotations": {
@@ -5327,10 +5386,7 @@
           "format": "uuid"
         }
       },
-      "required": [
-        "snapshotId",
-        "candidateId"
-      ],
+      "required": ["snapshotId", "candidateId"],
       "additionalProperties": false
     },
     "outputSchema": {
@@ -5370,10 +5426,7 @@
                 "minimum": 1
               }
             },
-            "required": [
-              "startFrame",
-              "endFrame"
-            ],
+            "required": ["startFrame", "endFrame"],
             "additionalProperties": false
           },
           "maxItems": 100
@@ -5394,6 +5447,57 @@
               "type": "null"
             }
           ]
+        },
+        "semanticReview": {
+          "type": "array",
+          "maxItems": 20,
+          "items": {
+            "type": "object",
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "captionId": {
+                    "type": "string",
+                    "pattern": "^s[1-9][0-9]{0,3}$"
+                  },
+                  "reason": {
+                    "enum": ["filler", "retake", "repetition", "tangent"]
+                  },
+                  "status": {
+                    "enum": ["protected", "unsafe_boundary", "review_only", "text_mismatch"]
+                  }
+                },
+                "required": ["captionId", "reason", "status"],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "captionId": {
+                    "type": "string",
+                    "pattern": "^s[1-9][0-9]{0,3}$"
+                  },
+                  "reason": {
+                    "enum": ["filler", "retake", "repetition"]
+                  },
+                  "status": {
+                    "const": "selected"
+                  },
+                  "startFrame": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "endFrame": {
+                    "type": "integer",
+                    "minimum": 1
+                  }
+                },
+                "required": ["captionId", "reason", "status", "startFrame", "endFrame"],
+                "additionalProperties": false
+              }
+            ]
+          }
         }
       },
       "required": [
@@ -5454,12 +5558,7 @@
           "minimum": 0
         }
       },
-      "required": [
-        "snapshotId",
-        "candidateId",
-        "previewId",
-        "offset"
-      ],
+      "required": ["snapshotId", "candidateId", "previewId", "offset"],
       "additionalProperties": false
     },
     "outputSchema": {
@@ -5491,13 +5590,7 @@
           ]
         }
       },
-      "required": [
-        "previewId",
-        "mimeType",
-        "bytes",
-        "data",
-        "nextOffset"
-      ],
+      "required": ["previewId", "mimeType", "bytes", "data", "nextOffset"],
       "additionalProperties": false
     },
     "annotations": {
@@ -5533,13 +5626,7 @@
           "const": true
         }
       },
-      "required": [
-        "snapshotId",
-        "operationId",
-        "candidateId",
-        "previewId",
-        "userConfirmed"
-      ],
+      "required": ["snapshotId", "operationId", "candidateId", "previewId", "userConfirmed"],
       "additionalProperties": false
     },
     "outputSchema": {
@@ -5564,13 +5651,7 @@
           "format": "uuid"
         }
       },
-      "required": [
-        "jobId",
-        "operationId",
-        "name",
-        "status",
-        "snapshotId"
-      ],
+      "required": ["jobId", "operationId", "name", "status", "snapshotId"],
       "additionalProperties": false
     },
     "annotations": {
@@ -5596,9 +5677,7 @@
           "maximum": 100
         }
       },
-      "required": [
-        "snapshotId"
-      ],
+      "required": ["snapshotId"],
       "additionalProperties": false
     },
     "outputSchema": {
@@ -5648,25 +5727,13 @@
                     "type": "string"
                   },
                   "audioOffset": {
-                    "type": [
-                      "number",
-                      "null"
-                    ]
+                    "type": ["number", "null"]
                   },
                   "audioDuration": {
-                    "type": [
-                      "number",
-                      "null"
-                    ]
+                    "type": ["number", "null"]
                   }
                 },
-                "required": [
-                  "rate",
-                  "nominalRate",
-                  "timeBase",
-                  "audioOffset",
-                  "audioDuration"
-                ],
+                "required": ["rate", "nominalRate", "timeBase", "audioOffset", "audioDuration"],
                 "additionalProperties": false
               }
             },
@@ -5700,11 +5767,7 @@
           ]
         }
       },
-      "required": [
-        "items",
-        "total",
-        "nextOffset"
-      ],
+      "required": ["items", "total", "nextOffset"],
       "additionalProperties": false
     },
     "annotations": {
@@ -5748,13 +5811,7 @@
           "type": "boolean"
         }
       },
-      "required": [
-        "snapshotId",
-        "operationId",
-        "sourceId",
-        "startFrame",
-        "endFrame"
-      ],
+      "required": ["snapshotId", "operationId", "sourceId", "startFrame", "endFrame"],
       "additionalProperties": false
     },
     "outputSchema": {
@@ -5772,23 +5829,13 @@
               "format": "uuid"
             },
             "name": {
-              "enum": [
-                "inspect_source"
-              ]
+              "enum": ["inspect_source"]
             },
             "status": {
-              "enum": [
-                "running",
-                "cancelled"
-              ]
+              "enum": ["running", "cancelled"]
             }
           },
-          "required": [
-            "operationId",
-            "jobId",
-            "name",
-            "status"
-          ],
+          "required": ["operationId", "jobId", "name", "status"],
           "additionalProperties": false
         },
         {
@@ -5803,9 +5850,7 @@
               "format": "uuid"
             },
             "name": {
-              "enum": [
-                "inspect_source"
-              ]
+              "enum": ["inspect_source"]
             },
             "status": {
               "const": "failed"
@@ -5814,13 +5859,7 @@
               "type": "string"
             }
           },
-          "required": [
-            "operationId",
-            "jobId",
-            "name",
-            "status",
-            "reason"
-          ],
+          "required": ["operationId", "jobId", "name", "status", "reason"],
           "additionalProperties": false
         },
         {
@@ -5835,9 +5874,7 @@
               "format": "uuid"
             },
             "name": {
-              "enum": [
-                "inspect_source"
-              ]
+              "enum": ["inspect_source"]
             },
             "status": {
               "const": "succeeded"
@@ -5851,14 +5888,7 @@
               "format": "uuid"
             }
           },
-          "required": [
-            "operationId",
-            "jobId",
-            "name",
-            "status",
-            "reportId",
-            "targetId"
-          ],
+          "required": ["operationId", "jobId", "name", "status", "reportId", "targetId"],
           "additionalProperties": false
         }
       ]
@@ -5890,10 +5920,7 @@
           "maximum": 10000
         }
       },
-      "required": [
-        "snapshotId",
-        "reportId"
-      ],
+      "required": ["snapshotId", "reportId"],
       "additionalProperties": false
     },
     "outputSchema": {
@@ -5918,11 +5945,7 @@
                     "minimum": 1
                   },
                   "section": {
-                    "enum": [
-                      "opening",
-                      "cut",
-                      "ending"
-                    ]
+                    "enum": ["opening", "cut", "ending"]
                   },
                   "at": {
                     "type": "integer",
@@ -6040,11 +6063,7 @@
                     "minimum": 0
                   }
                 },
-                "required": [
-                  "kind",
-                  "startFrame",
-                  "endFrame"
-                ],
+                "required": ["kind", "startFrame", "endFrame"],
                 "additionalProperties": false
               },
               {
@@ -6066,12 +6085,7 @@
                     "maxLength": 43000
                   }
                 },
-                "required": [
-                  "kind",
-                  "startFrame",
-                  "endFrame",
-                  "jpeg"
-                ],
+                "required": ["kind", "startFrame", "endFrame", "jpeg"],
                 "additionalProperties": false
               },
               {
@@ -6093,12 +6107,7 @@
                     "maxLength": 500
                   }
                 },
-                "required": [
-                  "kind",
-                  "startFrame",
-                  "endFrame",
-                  "text"
-                ],
+                "required": ["kind", "startFrame", "endFrame", "text"],
                 "additionalProperties": false
               },
               {
@@ -6120,19 +6129,10 @@
                     "maxLength": 500
                   },
                   "level": {
-                    "enum": [
-                      "token",
-                      "segment"
-                    ]
+                    "enum": ["token", "segment"]
                   }
                 },
-                "required": [
-                  "kind",
-                  "startFrame",
-                  "endFrame",
-                  "text",
-                  "level"
-                ],
+                "required": ["kind", "startFrame", "endFrame", "text", "level"],
                 "additionalProperties": false
               }
             ]
@@ -6159,12 +6159,7 @@
           "format": "uuid"
         }
       },
-      "required": [
-        "items",
-        "total",
-        "nextOffset",
-        "targetId"
-      ],
+      "required": ["items", "total", "nextOffset", "targetId"],
       "additionalProperties": false
     },
     "annotations": {
@@ -6189,12 +6184,7 @@
           "format": "uuid"
         },
         "canvas": {
-          "enum": [
-            "9:16",
-            "16:9",
-            "3:4",
-            "4:3"
-          ]
+          "enum": ["9:16", "16:9", "3:4", "4:3"]
         },
         "fit": {
           "const": "contain"
@@ -6224,13 +6214,7 @@
                 "maximum": 36000
               },
               "fps": {
-                "enum": [
-                  24,
-                  25,
-                  30,
-                  50,
-                  60
-                ]
+                "enum": [24, 25, 30, 50, 60]
               },
               "overlap": {
                 "type": "integer",
@@ -6267,12 +6251,7 @@
                 "maximum": 12
               }
             },
-            "required": [
-              "sourceId",
-              "start",
-              "end",
-              "fps"
-            ],
+            "required": ["sourceId", "start", "end", "fps"],
             "additionalProperties": false,
             "if": {
               "properties": {
@@ -6281,9 +6260,7 @@
                   "minimum": 2
                 }
               },
-              "required": [
-                "overlap"
-              ]
+              "required": ["overlap"]
             },
             "then": {
               "properties": {
@@ -6308,9 +6285,7 @@
                   }
                 }
               },
-              "required": [
-                "audioShift"
-              ]
+              "required": ["audioShift"]
             }
           },
           "then": {
@@ -6318,14 +6293,7 @@
           }
         }
       },
-      "required": [
-        "snapshotId",
-        "operationId",
-        "canvas",
-        "fit",
-        "maxFrames",
-        "shots"
-      ],
+      "required": ["snapshotId", "operationId", "canvas", "fit", "maxFrames", "shots"],
       "additionalProperties": false
     },
     "outputSchema": {
@@ -6354,14 +6322,7 @@
           "minimum": 1
         }
       },
-      "required": [
-        "operationId",
-        "jobId",
-        "name",
-        "status",
-        "candidateId",
-        "frames"
-      ],
+      "required": ["operationId", "jobId", "name", "status", "candidateId", "frames"],
       "additionalProperties": false
     },
     "annotations": {
@@ -6391,10 +6352,7 @@
           "maximum": 100
         }
       },
-      "required": [
-        "snapshotId",
-        "candidateId"
-      ],
+      "required": ["snapshotId", "candidateId"],
       "additionalProperties": false
     },
     "outputSchema": {
@@ -6511,12 +6469,7 @@
           ]
         },
         "canvas": {
-          "enum": [
-            "9:16",
-            "16:9",
-            "3:4",
-            "4:3"
-          ]
+          "enum": ["9:16", "16:9", "3:4", "4:3"]
         },
         "fit": {
           "const": "contain"
@@ -6526,14 +6479,7 @@
           "format": "uuid"
         }
       },
-      "required": [
-        "items",
-        "total",
-        "nextOffset",
-        "canvas",
-        "fit",
-        "candidateId"
-      ],
+      "required": ["items", "total", "nextOffset", "canvas", "fit", "candidateId"],
       "additionalProperties": false
     },
     "annotations": {
@@ -6570,10 +6516,7 @@
           "format": "uuid"
         }
       },
-      "required": [
-        "snapshotId",
-        "operationId"
-      ],
+      "required": ["snapshotId", "operationId"],
       "additionalProperties": false,
       "oneOf": [
         {
@@ -6583,9 +6526,7 @@
               "format": "uuid"
             }
           },
-          "required": [
-            "outputId"
-          ],
+          "required": ["outputId"],
           "not": {
             "anyOf": [
               {
@@ -6595,9 +6536,7 @@
                     "format": "uuid"
                   }
                 },
-                "required": [
-                  "previewId"
-                ]
+                "required": ["previewId"]
               },
               {
                 "properties": {
@@ -6606,9 +6545,7 @@
                     "format": "uuid"
                   }
                 },
-                "required": [
-                  "candidateId"
-                ]
+                "required": ["candidateId"]
               }
             ]
           }
@@ -6624,10 +6561,7 @@
               "format": "uuid"
             }
           },
-          "required": [
-            "candidateId",
-            "previewId"
-          ],
+          "required": ["candidateId", "previewId"],
           "not": {
             "properties": {
               "outputId": {
@@ -6635,9 +6569,7 @@
                 "format": "uuid"
               }
             },
-            "required": [
-              "outputId"
-            ]
+            "required": ["outputId"]
           }
         }
       ]
@@ -6657,23 +6589,13 @@
               "format": "uuid"
             },
             "name": {
-              "enum": [
-                "review_montage"
-              ]
+              "enum": ["review_montage"]
             },
             "status": {
-              "enum": [
-                "running",
-                "cancelled"
-              ]
+              "enum": ["running", "cancelled"]
             }
           },
-          "required": [
-            "operationId",
-            "jobId",
-            "name",
-            "status"
-          ],
+          "required": ["operationId", "jobId", "name", "status"],
           "additionalProperties": false
         },
         {
@@ -6688,9 +6610,7 @@
               "format": "uuid"
             },
             "name": {
-              "enum": [
-                "review_montage"
-              ]
+              "enum": ["review_montage"]
             },
             "status": {
               "const": "failed"
@@ -6699,13 +6619,7 @@
               "type": "string"
             }
           },
-          "required": [
-            "operationId",
-            "jobId",
-            "name",
-            "status",
-            "reason"
-          ],
+          "required": ["operationId", "jobId", "name", "status", "reason"],
           "additionalProperties": false
         },
         {
@@ -6720,9 +6634,7 @@
               "format": "uuid"
             },
             "name": {
-              "enum": [
-                "review_montage"
-              ]
+              "enum": ["review_montage"]
             },
             "status": {
               "const": "succeeded"
@@ -6736,14 +6648,7 @@
               "format": "uuid"
             }
           },
-          "required": [
-            "operationId",
-            "jobId",
-            "name",
-            "status",
-            "reportId",
-            "targetId"
-          ],
+          "required": ["operationId", "jobId", "name", "status", "reportId", "targetId"],
           "additionalProperties": false
         }
       ]
@@ -6766,9 +6671,7 @@
           "format": "uuid"
         }
       },
-      "required": [
-        "snapshotId"
-      ],
+      "required": ["snapshotId"],
       "additionalProperties": false
     },
     "outputSchema": {
@@ -6803,21 +6706,12 @@
                 }
               }
             },
-            "required": [
-              "id",
-              "label",
-              "description",
-              "requiredContext",
-              "actions"
-            ],
+            "required": ["id", "label", "description", "requiredContext", "actions"],
             "additionalProperties": false
           }
         }
       },
-      "required": [
-        "snapshotId",
-        "items"
-      ],
+      "required": ["snapshotId", "items"],
       "additionalProperties": false
     },
     "annotations": {
@@ -6843,10 +6737,7 @@
           "pattern": "^[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}-(?:0|[1-9][0-9]*)$"
         }
       },
-      "required": [
-        "snapshotId",
-        "clipId"
-      ]
+      "required": ["snapshotId", "clipId"]
     },
     "outputSchema": {
       "type": "object",
@@ -6926,9 +6817,7 @@
           "format": "uuid"
         }
       },
-      "required": [
-        "snapshotId"
-      ],
+      "required": ["snapshotId"],
       "additionalProperties": false
     },
     "outputSchema": {
@@ -6980,24 +6869,11 @@
               "type": "boolean"
             }
           },
-          "required": [
-            "fontSize",
-            "color",
-            "x",
-            "y",
-            "outlineWidth",
-            "outlineColor",
-            "background"
-          ],
+          "required": ["fontSize", "color", "x", "y", "outlineWidth", "outlineColor", "background"],
           "additionalProperties": false
         }
       },
-      "required": [
-        "status",
-        "visible",
-        "captionCount",
-        "style"
-      ],
+      "required": ["status", "visible", "captionCount", "style"],
       "additionalProperties": false
     },
     "annotations": {
@@ -7032,10 +6908,7 @@
           "maximum": 50
         }
       },
-      "required": [
-        "snapshotId",
-        "transcriptId"
-      ],
+      "required": ["snapshotId", "transcriptId"],
       "additionalProperties": false
     },
     "outputSchema": {
@@ -7062,10 +6935,7 @@
                 "minimum": 0
               },
               "level": {
-                "enum": [
-                  "token",
-                  "segment"
-                ]
+                "enum": ["token", "segment"]
               },
               "captionId": {
                 "type": "string",
@@ -7077,18 +6947,10 @@
                 "maxLength": 500
               },
               "protected": {
-                "enum": [
-                  "amount",
-                  "negation"
-                ]
+                "enum": ["amount", "negation"]
               }
             },
-            "required": [
-              "wordId",
-              "startFrame",
-              "endFrame",
-              "level"
-            ],
+            "required": ["wordId", "startFrame", "endFrame", "level"],
             "additionalProperties": false
           },
           "maxItems": 50,
@@ -7099,19 +6961,11 @@
           "minimum": 0
         },
         "nextOffset": {
-          "type": [
-            "integer",
-            "null"
-          ],
+          "type": ["integer", "null"],
           "minimum": 0
         }
       },
-      "required": [
-        "status",
-        "items",
-        "total",
-        "nextOffset"
-      ],
+      "required": ["status", "items", "total", "nextOffset"],
       "additionalProperties": false
     },
     "annotations": {
@@ -7149,10 +7003,7 @@
           "maximum": 50
         }
       },
-      "required": [
-        "snapshotId",
-        "query"
-      ]
+      "required": ["snapshotId", "query"]
     },
     "outputSchema": {
       "type": "object",
@@ -7178,11 +7029,7 @@
                 "minimum": 0
               }
             },
-            "required": [
-              "captionId",
-              "startFrame",
-              "endFrame"
-            ],
+            "required": ["captionId", "startFrame", "endFrame"],
             "additionalProperties": false
           },
           "maxItems": 50,
@@ -7193,19 +7040,11 @@
           "minimum": 0
         },
         "nextOffset": {
-          "type": [
-            "integer",
-            "null"
-          ],
+          "type": ["integer", "null"],
           "minimum": 0
         }
       },
-      "required": [
-        "status",
-        "items",
-        "total",
-        "nextOffset"
-      ],
+      "required": ["status", "items", "total", "nextOffset"],
       "additionalProperties": false
     },
     "annotations": {
@@ -7230,10 +7069,7 @@
           "format": "uuid"
         }
       },
-      "required": [
-        "snapshotId",
-        "candidateId"
-      ],
+      "required": ["snapshotId", "candidateId"],
       "additionalProperties": false
     },
     "outputSchema": {
@@ -7313,9 +7149,7 @@
           "maximum": 50
         }
       },
-      "required": [
-        "snapshotId"
-      ],
+      "required": ["snapshotId"],
       "additionalProperties": false
     },
     "outputSchema": {
@@ -7335,6 +7169,8 @@
                   "missing_asset",
                   "possible_repeat",
                   "possible_filler",
+                  "possible_retake",
+                  "possible_tangent",
                   "overlap",
                   "no_captions",
                   "no_speech",
@@ -7357,10 +7193,7 @@
                 "minimum": 0
               }
             },
-            "required": [
-              "kind",
-              "startFrame"
-            ],
+            "required": ["kind", "startFrame"],
             "additionalProperties": false
           },
           "maxItems": 50,
@@ -7371,10 +7204,7 @@
           "minimum": 0
         },
         "nextOffset": {
-          "type": [
-            "integer",
-            "null"
-          ],
+          "type": ["integer", "null"],
           "minimum": 0
         },
         "checks": {
@@ -7385,6 +7215,8 @@
               "missing_asset",
               "possible_repeat",
               "possible_filler",
+              "possible_retake",
+              "possible_tangent",
               "overlap",
               "no_captions",
               "no_speech",
@@ -7409,6 +7241,8 @@
               "missing_asset",
               "possible_repeat",
               "possible_filler",
+              "possible_retake",
+              "possible_tangent",
               "overlap",
               "no_captions",
               "no_speech",
@@ -7430,15 +7264,7 @@
           "minimum": 0
         }
       },
-      "required": [
-        "status",
-        "items",
-        "total",
-        "nextOffset",
-        "checks",
-        "unchecked",
-        "compared"
-      ],
+      "required": ["status", "items", "total", "nextOffset", "checks", "unchecked", "compared"],
       "additionalProperties": false
     },
     "annotations": {
@@ -7473,10 +7299,7 @@
           "maximum": 50
         }
       },
-      "required": [
-        "snapshotId",
-        "candidateId"
-      ],
+      "required": ["snapshotId", "candidateId"],
       "additionalProperties": false
     },
     "outputSchema": {
@@ -7491,13 +7314,7 @@
             "type": "object",
             "properties": {
               "kind": {
-                "enum": [
-                  "black_frames",
-                  "static_picture",
-                  "scene_change",
-                  "cut_jump",
-                  "short_frame"
-                ]
+                "enum": ["black_frames", "static_picture", "scene_change", "cut_jump", "short_frame"]
               },
               "startFrame": {
                 "type": "integer",
@@ -7508,11 +7325,7 @@
                 "minimum": 0
               }
             },
-            "required": [
-              "kind",
-              "startFrame",
-              "endFrame"
-            ],
+            "required": ["kind", "startFrame", "endFrame"],
             "additionalProperties": false
           },
           "maxItems": 50,
@@ -7523,10 +7336,7 @@
           "minimum": 0
         },
         "nextOffset": {
-          "type": [
-            "integer",
-            "null"
-          ],
+          "type": ["integer", "null"],
           "minimum": 0
         },
         "candidateId": {
@@ -7541,15 +7351,7 @@
           "type": "boolean"
         }
       },
-      "required": [
-        "status",
-        "items",
-        "total",
-        "nextOffset",
-        "candidateId",
-        "frames",
-        "limitReached"
-      ],
+      "required": ["status", "items", "total", "nextOffset", "candidateId", "frames", "limitReached"],
       "additionalProperties": false
     },
     "annotations": {
@@ -7590,12 +7392,7 @@
           }
         }
       },
-      "required": [
-        "snapshotId",
-        "operationId",
-        "clipId",
-        "frames"
-      ]
+      "required": ["snapshotId", "operationId", "clipId", "frames"]
     },
     "outputSchema": {
       "type": "object",
@@ -7615,18 +7412,10 @@
               "const": "preview_splits"
             },
             "status": {
-              "enum": [
-                "running",
-                "cancelled"
-              ]
+              "enum": ["running", "cancelled"]
             }
           },
-          "required": [
-            "jobId",
-            "operationId",
-            "name",
-            "status"
-          ],
+          "required": ["jobId", "operationId", "name", "status"],
           "additionalProperties": false
         },
         {
@@ -7650,13 +7439,7 @@
               "type": "string"
             }
           },
-          "required": [
-            "jobId",
-            "operationId",
-            "name",
-            "status",
-            "reason"
-          ],
+          "required": ["jobId", "operationId", "name", "status", "reason"],
           "additionalProperties": false
         },
         {
@@ -7710,10 +7493,7 @@
                     "minimum": 1
                   }
                 },
-                "required": [
-                  "startFrame",
-                  "endFrame"
-                ],
+                "required": ["startFrame", "endFrame"],
                 "additionalProperties": false
               },
               "maxItems": 100
@@ -7744,7 +7524,7 @@
   },
   {
     "name": "request_local_media_import",
-    "description": "仅把授权素材目录内的明确文件加入当前工程素材库，不上轨。需签名 Codex 的工程读写和素材目录授权，每批最多 100 个文件。用原操作号核对结果，随后重取快照并显式保存。",
+    "description": "仅把授权素材目录内的明确文件加入当前工程素材库，不上轨。需当前 Agent 的工程读写和素材目录授权，每批最多 100 个文件。用原操作号核对结果，随后重取快照并显式保存。",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -7766,14 +7546,11 @@
           "minItems": 1
         }
       },
-      "required": [
-        "snapshotId",
-        "operationId",
-        "filePaths"
-      ],
+      "required": ["snapshotId", "operationId", "filePaths"],
       "additionalProperties": false
     },
     "outputSchema": {
+      "type": "object",
       "oneOf": [
         {
           "type": "object",
@@ -7793,12 +7570,7 @@
               "const": "running"
             }
           },
-          "required": [
-            "operationId",
-            "jobId",
-            "name",
-            "status"
-          ],
+          "required": ["operationId", "jobId", "name", "status"],
           "additionalProperties": false
         },
         {
@@ -7819,12 +7591,7 @@
               "const": "cancelled"
             }
           },
-          "required": [
-            "operationId",
-            "jobId",
-            "name",
-            "status"
-          ],
+          "required": ["operationId", "jobId", "name", "status"],
           "additionalProperties": false
         },
         {
@@ -7848,13 +7615,7 @@
               "type": "string"
             }
           },
-          "required": [
-            "operationId",
-            "jobId",
-            "name",
-            "status",
-            "reason"
-          ],
+          "required": ["operationId", "jobId", "name", "status", "reason"],
           "additionalProperties": false
         },
         {
@@ -7879,13 +7640,7 @@
               "format": "uuid"
             }
           },
-          "required": [
-            "operationId",
-            "jobId",
-            "name",
-            "status",
-            "snapshotId"
-          ],
+          "required": ["operationId", "jobId", "name", "status", "snapshotId"],
           "additionalProperties": false
         }
       ]
@@ -7899,7 +7654,7 @@
   },
   {
     "name": "request_project_action",
-    "description": "需本机官方签名 Codex 的无界面工程读写授权。create 用 name 新建工程，open 用 projectId 和 expectedRevision 打开指定版本，save_copy 用 snapshotId 和 name 保存副本。另存后仍在原工程，snapshotId 属于原工程，projectId 和 revision 属于副本。用原 operationId 查 get_project_operation，勿重发。",
+    "description": "需当前 Agent 的无界面工程读写授权。create 用 name 新建工程，open 用 projectId 和 expectedRevision 打开指定版本，save_copy 用 snapshotId 和 name 保存副本。另存后仍在原工程，snapshotId 属于原工程，projectId 和 revision 属于副本。用原 operationId 查 get_project_operation，勿重发。",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -7908,11 +7663,7 @@
           "format": "uuid"
         },
         "action": {
-          "enum": [
-            "create",
-            "open",
-            "save_copy"
-          ]
+          "enum": ["create", "open", "save_copy"]
         },
         "name": {
           "type": "string",
@@ -7933,10 +7684,7 @@
           "format": "uuid"
         }
       },
-      "required": [
-        "operationId",
-        "action"
-      ],
+      "required": ["operationId", "action"],
       "additionalProperties": false,
       "oneOf": [
         {
@@ -7956,11 +7704,7 @@
               "pattern": "^(?!.*[\\u0000-\\u001f\\u007f-\\u009f])(?=.*\\S).+$"
             }
           },
-          "required": [
-            "operationId",
-            "action",
-            "name"
-          ],
+          "required": ["operationId", "action", "name"],
           "additionalProperties": false
         },
         {
@@ -7982,12 +7726,7 @@
               "format": "uuid"
             }
           },
-          "required": [
-            "operationId",
-            "action",
-            "projectId",
-            "expectedRevision"
-          ],
+          "required": ["operationId", "action", "projectId", "expectedRevision"],
           "additionalProperties": false
         },
         {
@@ -8011,12 +7750,7 @@
               "pattern": "^(?!.*[\\u0000-\\u001f\\u007f-\\u009f])(?=.*\\S).+$"
             }
           },
-          "required": [
-            "operationId",
-            "action",
-            "snapshotId",
-            "name"
-          ],
+          "required": ["operationId", "action", "snapshotId", "name"],
           "additionalProperties": false
         }
       ]
@@ -8047,14 +7781,7 @@
           "const": "succeeded"
         }
       },
-      "required": [
-        "name",
-        "projectId",
-        "revision",
-        "snapshotId",
-        "operationId",
-        "status"
-      ],
+      "required": ["name", "projectId", "revision", "snapshotId", "operationId", "status"],
       "additionalProperties": false
     },
     "annotations": {
@@ -8066,7 +7793,7 @@
   },
   {
     "name": "get_operation_receipt",
-    "description": "用原 operationId 核对同一签名 Codex 连接、同一授权代次内的操作状态。工程内任务只查当前工程。historical 固定为 false，不返回正文、路径、文件或工程引用。不能恢复授权或重放操作。",
+    "description": "用原 operationId 核对同一无界面 MCP 连接、同一授权代次内的操作状态。工程内任务只查当前工程。historical 固定为 false，不返回正文、路径、文件或工程引用。不能恢复授权或重放操作。",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -8075,9 +7802,7 @@
           "format": "uuid"
         }
       },
-      "required": [
-        "operationId"
-      ],
+      "required": ["operationId"],
       "additionalProperties": false
     },
     "outputSchema": {
@@ -8119,21 +7844,10 @@
         },
         "status": {
           "type": "string",
-          "enum": [
-            "running",
-            "succeeded",
-            "failed",
-            "cancelled",
-            "needs_reconciliation"
-          ]
+          "enum": ["running", "succeeded", "failed", "cancelled", "needs_reconciliation"]
         }
       },
-      "required": [
-        "operationId",
-        "name",
-        "historical",
-        "status"
-      ],
+      "required": ["operationId", "name", "historical", "status"],
       "additionalProperties": false
     },
     "annotations": {

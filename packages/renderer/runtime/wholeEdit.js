@@ -1,25 +1,28 @@
 // 所有切点使用原工程帧号。从后往前应用，避免前一刀改变后一刀的来源。
 import { pauseBounds, pauseCut, projectPause } from './pauseCut.js';
 import { hasAutomation } from './automation.js';
+import { cutGraphics, shiftLanguageCaptions } from './overlayTiming.js';
+import { graphicEnd } from './graphics.js';
 
-export function pauseList(captions, keepFrames) {
+export function pauseList(captions, keepFrames, fps = 30) {
   if (!Number.isSafeInteger(keepFrames) || keepFrames < 1 || keepFrames > 90)
     throw Error('保留时长应在 1 至 90 帧之间。');
   return captions.flatMap((item, index) => {
     const next = captions[index + 1];
     if (!next) return [];
     if (item.end > next.start + 1e-9) throw Error('请先消除字幕重叠。');
-    const start = Math.round(item.end * 30),
-      end = Math.round(next.start * 30);
+    const start = Math.round(item.end * fps),
+      end = Math.round(next.start * fps);
     // 与二次修正使用同一最小删减量。字幕两端的半帧留给原片，不能为省一帧拆开主轨。
-    const wholeFrames = Math.floor(next.start * 30 + 1e-9) - Math.ceil(item.end * 30 - 1e-9);
+    const wholeFrames = Math.floor(next.start * fps + 1e-9) - Math.ceil(item.end * fps - 1e-9);
     if (start < 1 || wholeFrames - keepFrames < 2) return [];
-    return [{ index, start, end, ...pauseBounds(captions, { start, end, keepFrames, fps: 30 }) }];
+    return [{ index, start, end, ...pauseBounds(captions, { start, end, keepFrames, fps }) }];
   });
 }
 
 // 只收紧口播生成的粗分段边界，保留原稿文字与句号。语音跨段时维持原时码。
 export function originalSegments(captions, timeline) {
+  const fps = timeline?.fps ?? 30;
   if (!captions.length || !timeline) return false;
   const primary = timeline.tracks.find((row) => row.kind === 'video');
   const clips = timeline.clips.filter((clip) => clip.track === primary?.id).sort((a, b) => a.start - b.start);
@@ -32,8 +35,8 @@ export function originalSegments(captions, timeline) {
         clip.asset === 'asset_' + (index + 1) &&
         !clip.fade_in &&
         !clip.fade_out &&
-        Math.abs(row.start * 30 - clip.start) < 1e-8 &&
-        Math.abs(row.end * 30 - clip.start - clip.duration) < 1e-8
+        Math.abs(row.start * fps - clip.start) < 1e-8 &&
+        Math.abs(row.end * fps - clip.start - clip.duration) < 1e-8
       );
     })
   );
@@ -52,9 +55,9 @@ export function alignedSegments(captions, speech, timeline) {
     : captions;
 }
 
-// 工程最多 100 个片段。每刀至多新增一段，按可节省的时长先取，再恢复原顺序。
-export function chooseGaps(captions, keepFrames, speech, capacity, indices) {
-  const all = pauseList(captions, keepFrames);
+// 工程最多 1000 个片段。每刀至多新增一段，按可节省的时长先取，再恢复原顺序。
+export function chooseGaps(captions, keepFrames, speech, capacity, indices, fps = 30) {
+  const all = pauseList(captions, keepFrames, fps);
   const omitted = [],
     options = [];
   for (const row of all) {
@@ -64,7 +67,7 @@ export function chooseGaps(captions, keepFrames, speech, capacity, indices) {
       omitted.push({ ...row, reason: 'unverified' });
     } else if (
       speech?.words.some(
-        (word) => word.start * 30 < row.rightStart - 1e-9 && word.end * 30 > row.leftEnd + 1e-9
+        (word) => word.start * fps < row.rightStart - 1e-9 && word.end * fps > row.leftEnd + 1e-9
       )
     ) {
       omitted.push({ ...row, reason: 'speech' });
@@ -80,18 +83,18 @@ export function chooseGaps(captions, keepFrames, speech, capacity, indices) {
   return { chosen, skipped: omitted.length, omitted: omitted.sort((a, b) => a.index - b.index) };
 }
 
-export function chooseGapsInScope(captions, keepFrames, speech, capacity, indices) {
+export function chooseGapsInScope(captions, keepFrames, speech, capacity, indices, fps = 30) {
   const included = new Set(indices);
   const omitted = [],
     options = [];
-  for (const row of pauseList(captions, keepFrames)) {
+  for (const row of pauseList(captions, keepFrames, fps)) {
     if (!included.has(row.index)) {
       omitted.push({ ...row, reason: 'excluded' });
     } else if (speech?.unverified?.some((span) => span.start < row.rightStart && span.end > row.leftEnd)) {
       omitted.push({ ...row, reason: 'unverified' });
     } else if (
       speech?.words.some(
-        (word) => word.start * 30 < row.rightStart - 1e-9 && word.end * 30 > row.leftEnd + 1e-9
+        (word) => word.start * fps < row.rightStart - 1e-9 && word.end * fps > row.leftEnd + 1e-9
       )
     ) {
       omitted.push({ ...row, reason: 'speech' });
@@ -159,11 +162,13 @@ export function wholeSource(timeline, editing, assets) {
   ) {
     throw Error('整片模式支持主轨和连续配乐，暂不处理叠加画面、隐藏轨或超出片尾的配乐。');
   }
-  if (editing.captions.some((item) => item.end * 30 > frames + 1e-6)) throw Error('请先校正片尾字幕。');
-  return { voice, music, frames };
+  if (editing.captions.some((item) => item.end * timeline.fps > frames + 1e-6))
+    throw Error('请先校正片尾字幕。');
+  return { voice, music, frames: Math.max(frames, graphicEnd(timeline.graphics)) };
 }
 
 export function mergeCuts(timeline, editing, cuts) {
+  const fps = timeline.fps;
   if (cuts.length) checkLinearEdit(timeline);
   const primary = timeline.tracks.find((row) => row.kind === 'video')?.id;
   let clips = timeline.clips.filter((c) => c.track === primary);
@@ -180,11 +185,11 @@ export function mergeCuts(timeline, editing, cuts) {
       start >= end ||
       start < 1 ||
       end >= frames ||
-      start + 1e-9 < captions[index].end * 30 ||
-      end > captions[index + 1].start * 30 + 1e-9
+      start + 1e-9 < captions[index].end * fps ||
+      end > captions[index + 1].start * fps + 1e-9
     )
       throw Error('切点与原字幕不一致。');
-    ({ clips, captions } = projectPause(clips, captions, cut));
+    ({ clips, captions } = projectPause(clips, captions, cut, fps));
     previous = index;
     frames -= end - start;
   }
@@ -194,8 +199,13 @@ export function mergeCuts(timeline, editing, cuts) {
       throw Error('剪后配乐片尾不足，请保留部分停顿。');
     clips.push({ ...clip, duration });
   }
-  if (clips.length > 100) throw Error('剪后会超过 100 个片段，请减少勾选。');
-  return { timeline: { ...timeline, clips }, editing: { ...editing, captions }, frames };
+  if (clips.length > 1000) throw Error('剪后会超过 1000 个片段，请减少勾选。');
+  const graphics = cutGraphics(timeline.graphics, cuts);
+  return {
+    timeline: { ...timeline, clips, ...(graphics && { graphics }) },
+    editing: { ...editing, ...shiftLanguageCaptions(editing, cuts, fps), captions },
+    frames: Math.max(frames, graphicEnd(graphics)),
+  };
 }
 
 // 桌面与隔离对照共用同一套切点验证，禁止从缺少首刀证据的终版反推初剪。

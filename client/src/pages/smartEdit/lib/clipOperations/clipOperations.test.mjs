@@ -102,9 +102,9 @@ test('保留选区内部叠化，目标已有片段即使刚好满足叠化长�
   assert.equal(timeline.clips.at(-1).effects.transition, 'wipe');
   assert.throws(() => pasteClips(app, copyClips(app, ['right']), 'v2', 25), /占用|重叠/);
   assert.throws(() => pasteClips(app, copy, 'a1', 0), /类型|音频轨/);
-  for (const frame of [-1, 0.5, NaN, 107946])
+  for (const frame of [-1, 0.5, NaN, 215946])
     assert.throws(() => pasteClips(app, copy, 'v2', frame), /帧|时间|分钟/);
-  assert.equal(pasteClips(app, copy, 'v2', 107945).timeline.clips.at(-1).start, 107970);
+  assert.equal(pasteClips(app, copy, 'v2', 215945).timeline.clips.at(-1).start, 215970);
 });
 
 test('粘贴时重新检查锁定、槽位绑定、素材在线状态和剩余时长', () => {
@@ -120,7 +120,7 @@ test('粘贴时重新检查锁定、槽位绑定、素材在线状态和剩余�
   }
 });
 
-test('各轨独立追加，保留本轨所选片段的间距和未选片段，禁止超过 100 段', () => {
+test('各轨独立追加，保留本轨所选片段的间距和未选片段，禁止超过 1000 段', () => {
   const app = project(
     clip('first', 20),
     clip('later', 60),
@@ -137,9 +137,9 @@ test('各轨独立追加，保留本轨所选片段的间距和未选片段，�
       ['v1', 170],
     ]
   );
-  const full = project(...Array.from({ length: 99 }, (_, index) => clip(String(index), index * 30)));
-  assert.equal(duplicateClips(full, ['0']).timeline.clips.length, 100);
-  assert.throws(() => duplicateClips(full, ['0', '1']), /100/);
+  const full = project(...Array.from({ length: 999 }, (_, index) => clip(String(index), index * 30)));
+  assert.equal(duplicateClips(full, ['0']).timeline.clips.length, 1000);
+  assert.throws(() => duplicateClips(full, ['0', '1']), /1000/);
 });
 
 test('分离原声只可放在音轨，成对复制时跟随新画面 ID，移除声音不会打开画面原声', () => {

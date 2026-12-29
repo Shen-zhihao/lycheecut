@@ -9,6 +9,7 @@ import './style.css';
 type OverviewProps = { app: EditorController; playback: EditorPlayback; script: boolean; enabled: boolean };
 export default function TimelineOverview({ app, playback, script, enabled }: OverviewProps) {
   const timeline = app.timeline;
+  const fps = timeline?.fps ?? 30;
   const [scrub, setScrub] = useState<number>();
   const rows = useMemo(
     () => (timeline ? timelineRows(timeline, app.assets, app.timeMap, '') : []),
@@ -28,7 +29,7 @@ export default function TimelineOverview({ app, playback, script, enabled }: Ove
         .filter((row) => row.items.length);
   const voice = audible.find((row) => row.linked && row.track === video?.track) ?? audible[0];
   const duration = app.timeMap.duration;
-  const end = Math.max(0, Math.ceil(duration * 30) - 1);
+  const end = Math.max(0, Math.ceil(duration * fps) - 1);
   const frame = Math.min(end, scrub ?? playback.state.target ?? playback.state.frame);
   const lanes = [...((!script || !voice) && video ? [video] : []), ...(voice ? [voice] : [])];
   if (!timeline || !timeline.clips.length || !duration) return null;
@@ -101,7 +102,7 @@ export default function TimelineOverview({ app, playback, script, enabled }: Ove
           key={marker.id}
           className="overview-marker"
           style={{
-            left: (100 * app.timeMap.toOutput(marker.frame / 30)) / duration + '%',
+            left: (100 * app.timeMap.toOutput(marker.frame / fps)) / duration + '%',
             backgroundColor: marker.color,
           }}
         />
@@ -109,13 +110,13 @@ export default function TimelineOverview({ app, playback, script, enabled }: Ove
       <div className="overview-head" aria-hidden="true" />
       {scrub !== undefined && (
         <span className="overview-time" data-before={frame > end / 2 || undefined} aria-hidden="true">
-          {frameTime(frame, 30)}
+          {frameTime(frame, fps)}
         </span>
       )}
       <input
         type="range"
         aria-label="简览播放头"
-        aria-valuetext={frameTime(frame, 30)}
+        aria-valuetext={frameTime(frame, fps)}
         value={frame}
         min={0}
         max={end}

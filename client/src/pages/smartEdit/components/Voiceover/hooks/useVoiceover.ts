@@ -93,7 +93,7 @@ export function useVoiceover({ app, trackId, frame, onClose }: VoiceoverProps) {
     const url = URL.createObjectURL(file);
     player.onloadedmetadata = () => {
       const duration = player.duration;
-      const frames = Math.floor(duration * 30 + 0.01);
+      const frames = Math.floor(duration * (app.timeline?.fps ?? 30) + 0.01);
       if (!Number.isFinite(duration) || frames < 1 || duration > 600 || frames > space.frames) {
         setMessage('音频时长无效或超出可用空隙，请重录或选择更短的音频。');
         return;
@@ -129,9 +129,14 @@ export function useVoiceover({ app, trackId, frame, onClose }: VoiceoverProps) {
     setStage({ kind: 'requesting' });
     setMessage('');
     try {
-      const take = await recordVoiceover(space.frames, controller.signal, (progress) => {
-        if (!controller.signal.aborted) setStage({ kind: 'recording', ...progress });
-      });
+      const take = await recordVoiceover(
+        space.frames,
+        controller.signal,
+        (progress) => {
+          if (!controller.signal.aborted) setStage({ kind: 'recording', ...progress });
+        },
+        app.timeline?.fps ?? 30
+      );
       if (take && !controller.signal.aborted) setStage({ kind: 'preview', file: take });
     } catch (error) {
       if (controller.signal.aborted) return;

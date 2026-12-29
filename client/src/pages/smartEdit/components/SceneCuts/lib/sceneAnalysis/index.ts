@@ -13,12 +13,16 @@ export function sceneSource(app: EditorController, clip: TimelineClip, locked: b
   if (track?.kind !== 'video' || track.hidden || clip.disabled || clip.detachedFrom)
     return '请选择可见视频轨上已启用的视频片段。';
   if (track.locked) return '请先解锁视频轨。';
-  if (timeline.clips.length >= 100) return '时间线已达到 100 个片段，无法继续分割。';
+  if (timeline.clips.length >= 1000) return '时间线已达到 1000 个片段，无法继续分割。';
   if (clip.sourceDuration !== undefined) return '请先恢复原速。';
   if (clip.audioDetached || timeline.clips.some((item) => item.detachedFrom === clip.id))
     return '请先重新链接分离的原声。';
   const asset = app.assets[clip.asset];
-  if (!availableMedia(asset) || asset.kind !== 'video' || clip.in + clip.duration > sourceFrames(asset))
+  if (
+    !availableMedia(asset) ||
+    asset.kind !== 'video' ||
+    clip.in + clip.duration > sourceFrames(asset, timeline.fps)
+  )
     return '请选择已关联且时长完整的本地视频。';
   const problem = clipProblem(timeline, clip, clip, asset);
   if (problem) return problem;
@@ -69,7 +73,7 @@ export interface SceneReview {
 function safeCut({ timeline, clip }: SceneSource, frame: number) {
   const offset = frame - clip.start;
   return (
-    clip.in + offset <= 108000 &&
+    clip.in + offset <= 3600 * timeline.fps &&
     offset > Math.max(clip.fade_in, clip.effects?.audioIn ?? 0) &&
     clip.duration - offset > Math.max(clip.fade_out, clip.effects?.audioOut ?? 0) &&
     !splitProblem(timeline, clip.id, frame)
@@ -120,22 +124,28 @@ export async function analyzeScenes(
     signal.throwIfAborted();
     const first = Math.max(offset, cursor - 2);
     const last = Math.min(end, cursor + 60 * fps);
+    // 场景分析器沿用 30 fps，结果在选区内映射回序列帧。
+    const firstTick = Math.floor((first * 30) / fps),
+      lastTick = Math.ceil((last * 30) / fps);
+    if (lastTick - firstTick < 2) continue;
     const result = await load(
       {
         asset_id: assetId,
         kind: 'video',
         mode: 'scenes',
         count: 1,
-        start: first / fps,
-        end: last / fps,
+        start: firstTick / 30,
+        end: lastTick / 30,
       },
       signal,
       true
     );
     signal.throwIfAborted();
-    for (const candidate of readFrames(result, first, last)) {
+    for (const tick of readFrames(result, firstTick, lastTick)) {
+      const candidate = Math.round((tick * fps) / 30);
       if (candidate < cursor) continue;
       const frame = start + candidate - offset;
+      if (frames.at(-1) === frame) continue;
       if (safeCut(source, frame)) frames.push(frame);
       else skipped++;
     }
@@ -157,7 +167,7 @@ export function applyScenes(
   if (current.timeline !== source.timeline || clip !== source.clip || current.scope !== source.scope)
     return '工程或素材已变化，请重新分析。';
   if (!selected.size) return '请选择至少一个剪点。';
-  if (current.timeline.clips.length + selected.size > 100) return '切分后将超过 100 个片段，请减少选择。';
+  if (current.timeline.clips.length + selected.size > 1000) return '切分后将超过 1000 个片段，请减少选择。';
   const chosen = frames.filter((frame) => selected.has(frame));
   if (chosen.length !== selected.size || !chosen.every((frame) => safeCut(current, frame)))
     return '所选剪点已不可用，请重新分析。';

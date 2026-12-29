@@ -1,7 +1,7 @@
-.workbench-library > .ui-tabs[data-size="sm"] {
+.workbench-library > .ui-tabs[data-size='sm'] {
   gap: 0;
 }
-.workbench-library > .ui-tabs[data-size="sm"] > button {
+.workbench-library > .ui-tabs[data-size='sm'] > button {
   flex: 1;
   padding-inline: var(--space-1);
 }
@@ -27,6 +27,22 @@
 }
 .whole-review .review-actions button {
   padding-inline: var(--space-2);
+}
+.whole-review .review-semantic {
+  display: grid;
+  gap: var(--space-2);
+  padding-bottom: var(--space-3);
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.whole-review .review-semantic p {
+  margin: 0;
+}
+.whole-review .transcript-line[data-local-cut] > button {
+  grid-template-columns: minmax(0, 1fr);
+}
+.whole-review .transcript-line[data-local-cut] > button small {
+  grid-column: 1;
 }
 .review-text {
   border-block: 1px solid var(--line);

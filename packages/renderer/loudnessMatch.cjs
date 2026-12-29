@@ -9,7 +9,7 @@ function readDb(value) {
   return Number(value);
 }
 
-async function measureClip(ffmpeg, source, signal) {
+async function measureClip(ffmpeg, source, signal, fps = 30) {
   const { path: file, in: start, duration, stem } = source ?? {};
   if (
     typeof file !== 'string' ||
@@ -17,20 +17,20 @@ async function measureClip(ffmpeg, source, signal) {
     file.includes('\0') ||
     !Number.isSafeInteger(start) ||
     start < 0 ||
-    start > 108000 ||
+    ![24, 25, 30, 50, 60].includes(fps) ||
     !Number.isSafeInteger(duration) ||
     duration < 1 ||
-    duration > 108000 ||
+    start + duration > 3600 * fps ||
     (stem !== undefined && stem !== 'voice' && stem !== 'background')
   )
     throw Error('请核对素材文件、选段范围和声部。');
 
-  // 先在原采样率下截取选段，防止重采样把相邻的声音带入边界，再按每源帧 1600 个采样裁齐。
+  // 先按工程帧截取原素材，避免重采样带入相邻声音，再按 48 kHz 样本数裁齐。
   const raw = '[raw0]';
   const graph = [
     '[0:a:0]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,' +
       'atrim=end_sample=' +
-      duration * 1600 +
+      duration * (48000 / fps) +
       ',asetpts=PTS-STARTPTS' +
       raw,
   ];
@@ -52,9 +52,9 @@ async function measureClip(ffmpeg, source, signal) {
       '-threads',
       '1',
       '-ss',
-      String(start / 30),
+      String(start / fps),
       '-t',
-      String(duration / 30),
+      String(duration / fps),
       '-i',
       path.resolve(file),
       '-filter_complex',

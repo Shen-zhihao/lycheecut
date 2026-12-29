@@ -1,5 +1,6 @@
 // 拖动以按下时的片段和时间映射为基准，落点复用预览与导出的叠化校验。
-import type { Timeline, TimelineClip } from '@/domain/timeline';
+import { clipFitsSource } from '@/domain/multitrack';
+import { timelineLimits, type Timeline, type TimelineClip } from '@/domain/timeline';
 import type { LocalAsset } from '@/native';
 import { extendedOutput, extendedSource, validClipOverlaps, type TimeMap } from './runtime.ts';
 
@@ -11,6 +12,7 @@ export function clipProblem(timeline: Timeline, clip: TimelineClip, next: Timeli
   const to = timeline.tracks.find((track) => track.id === next.track);
   if (!from || !to || from.kind !== to.kind || next.id !== clip.id) return '请选择同类型的目标轨道。';
   if (from.locked || to.locked) return '轨道已锁定，请先解锁。';
+  const maxFrames = timelineLimits.projectSeconds * timeline.fps;
   if (
     ![next.start, next.in, next.duration, next.fade_in, next.fade_out].every(
       (value) => Number.isSafeInteger(value) && value >= 0
@@ -18,25 +20,19 @@ export function clipProblem(timeline: Timeline, clip: TimelineClip, next: Timeli
     !next.duration ||
     (next.effects?.keyframeOffset !== undefined &&
       (!Number.isSafeInteger(next.effects.keyframeOffset) ||
-        Math.abs(next.effects.keyframeOffset) > 108000)) ||
+        Math.abs(next.effects.keyframeOffset) > maxFrames)) ||
     (next.sourceDuration !== undefined &&
       (!Number.isSafeInteger(next.sourceDuration) ||
         next.sourceDuration * 10 < next.duration ||
         next.sourceDuration > 100 * next.duration)) ||
-    next.start + next.duration > 108000 ||
-    next.in > 108000 ||
+    next.start + next.duration > maxFrames ||
+    next.in > timelineLimits.assetSeconds * timeline.fps ||
     !Number.isFinite(next.volume_db) ||
     next.volume_db < -60 ||
     next.volume_db > 12
   )
     return '片段时间或音量超出范围。';
-  if (
-    asset &&
-    asset.kind !== 'image' &&
-    asset.duration !== undefined &&
-    next.in + (next.sourceDuration ?? next.duration) > Math.floor(asset.duration * timeline.fps + 0.01)
-  )
-    return '裁剪范围超过素材时长。';
+  if (asset && !clipFitsSource(next, asset, timeline.fps)) return '裁剪范围超过素材时长。';
   if (next.fade_in + next.fade_out > next.duration) return '淡入和淡出不能超过片段时长。';
   if ((next.effects?.audioIn ?? next.fade_in) + (next.effects?.audioOut ?? next.fade_out) > next.duration)
     return '请先缩短声音淡变。';
@@ -78,7 +74,8 @@ export function snapStart(
   if (timeline.inFrame !== undefined) edges.push(timeline.inFrame);
   if (timeline.outFrame !== undefined) edges.push(timeline.outFrame);
   const output = (value: number) => extendedOutput(map, value / timeline.fps) * timeline.fps * px;
-  let nearest = start;
+  const maxStart = timelineLimits.projectSeconds * timeline.fps - clip.duration;
+  let nearest = Math.max(0, Math.min(maxStart, Math.round(start)));
   let distance = Infinity;
   for (const offset of [0, clip.duration]) {
     const at = output(start + offset);
@@ -88,7 +85,8 @@ export function snapStart(
         difference <= 8 &&
         difference < distance &&
         edge >= offset &&
-        edge - offset + clip.duration <= 108000
+        Number.isSafeInteger(edge) &&
+        edge - offset <= maxStart
       ) {
         nearest = edge - offset;
         distance = difference;
@@ -118,6 +116,7 @@ export function adjustClip(
     return { ...clip, volume_db: db === 0 ? 0 : Math.max(-60, Math.min(12, db)) };
   }
   const { fps } = timeline;
+  const maxFrames = timelineLimits.projectSeconds * fps;
   const end = clip.start + clip.duration;
   const audioIn = clip.effects?.audioIn ?? clip.fade_in;
   const audioOut = clip.effects?.audioOut ?? clip.fade_out;
@@ -136,7 +135,7 @@ export function adjustClip(
   const frame = Math.round(extendedSource(map, extendedOutput(map, anchor / fps) + delta / fps) * fps);
   const change = frame - anchor;
   if (!change) return clip;
-  if (mode === 'move') return { ...clip, start: Math.max(0, Math.min(108000 - clip.duration, frame)) };
+  if (mode === 'move') return { ...clip, start: Math.max(0, Math.min(maxFrames - clip.duration, frame)) };
   if (mode === 'audioIn' || mode === 'audioOut') {
     const value =
       mode === 'audioIn'
@@ -151,10 +150,10 @@ export function adjustClip(
   const reverse = clip.effects?.reverse && !clip.effects.disabled;
   const available =
     asset?.kind === 'image'
-      ? 108000
+      ? maxFrames
       : asset?.duration === undefined
-        ? clip.duration
-        : Math.floor(asset.duration * fps + 0.01) - clip.in;
+        ? (clip.sourceDuration ?? clip.duration)
+        : Math.floor(Math.min(timelineLimits.assetSeconds, asset.duration) * fps + 0.01) - clip.in;
   if (clip.sourceDuration !== undefined && (mode === 'left' || mode === 'right')) {
     const rate = clip.sourceDuration / clip.duration;
     const head = mode === 'left';
@@ -162,7 +161,8 @@ export function adjustClip(
     const extra = Math.max(0, Math.floor(room / rate));
     const duration = Math.max(
       1,
-      clip.duration + Math.min(extra, head ? Math.min(clip.start, -change) : change)
+      clip.duration +
+        Math.min(extra, head ? Math.min(clip.start, -change) : Math.min(maxFrames - end, change))
     );
     const used = Math.max(1, Math.round(duration * rate));
     const trim = clip.duration - duration;
@@ -221,7 +221,7 @@ export function adjustClip(
   }
   const duration = Math.max(
     1,
-    Math.min(108000 - clip.start, reverse ? clip.in + clip.duration : available, clip.duration + change)
+    Math.min(maxFrames - clip.start, reverse ? clip.in + clip.duration : available, clip.duration + change)
   );
   if (duration === clip.duration) return clip;
   return {

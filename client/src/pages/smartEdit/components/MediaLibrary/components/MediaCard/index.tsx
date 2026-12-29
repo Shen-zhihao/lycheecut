@@ -1,6 +1,7 @@
 // 单个素材的滑看、转写定位和整段操作，选段面板独立占据一行。
 import type { PointerEvent } from 'react';
-import { Button, Icon } from '@/components/ui';
+import { Button, CheckboxInput, Icon } from '@/components/ui';
+import type { MediaCatalogEntry } from '@/domain/mediaCatalog';
 import type { MediaLibraryItem } from '@/domain/mediaLibrary';
 import { frameTime } from '@/hooks/useEditorPlayback';
 import type { LocalAsset } from '@/native';
@@ -15,9 +16,12 @@ import {
 } from '@/pages/smartEdit/components/MediaLibrary/lib/sourceRange';
 
 type MediaCardProps = {
+  fps: number;
   item: MediaLibraryItem;
   asset: LocalAsset;
   locked: boolean;
+  organization?: MediaCatalogEntry;
+  organize?: { selected: boolean; toggle: (checked: boolean) => void };
   cursor?: SourceCursor;
   selection?: SourceSelection;
   matches: SpeechMatch[];
@@ -31,9 +35,12 @@ type MediaCardProps = {
 const kindLabels = { video: '视频', image: '图片', audio: '音频' };
 
 export default function MediaCard({
+  fps,
   item,
   asset,
   locked,
+  organization,
+  organize,
   cursor,
   selection,
   matches,
@@ -43,11 +50,11 @@ export default function MediaCard({
   onAdd,
   onReference,
 }: MediaCardProps) {
-  const frames = sourceFrames(asset);
+  const frames = sourceFrames(asset, fps);
   const missing = item.status === 'missing';
   const disabled = locked || missing || !frames;
   const frame = cursor?.frame ?? selection?.frame;
-  const duration = frameTime(frames, 30);
+  const duration = frameTime(frames, fps);
   const matchIndex = matches.findIndex((match) => match.frame > (selection?.frame ?? -1));
   const next = Math.max(0, matchIndex);
   const match = matches[next];
@@ -67,7 +74,14 @@ export default function MediaCard({
         onPointerLeave={() => onSkim()}
         onPointerCancel={() => onSkim()}
       >
-        <SourceThumbnail slot={item.id} asset={asset} cursor={cursor} paused={locked} onPreview={onPreview} />
+        <SourceThumbnail
+          fps={fps}
+          slot={item.id}
+          asset={asset}
+          cursor={cursor}
+          paused={locked}
+          onPreview={onPreview}
+        />
         <Button
           variant="bare"
           className="media-library-pick"
@@ -100,13 +114,23 @@ export default function MediaCard({
           )}
           <span className="media-library-time">
             {cursor
-              ? frameTime(cursor.frame, 30).slice(3)
+              ? frameTime(cursor.frame, fps).slice(3)
               : frames
-                ? duration.slice(frames >= 108000 ? 0 : 3, frames % 30 ? undefined : -3)
+                ? duration.slice(frames >= 3600 * fps ? 0 : 3, frames % fps ? undefined : -3)
                 : '时长未知'}
           </span>
         </Button>
       </div>
+      {organize && (
+        <div className="media-card-select">
+          <CheckboxInput
+            label={'整理 · ' + item.name}
+            value={organize.selected}
+            onChange={organize.toggle}
+            disabled={locked}
+          />
+        </div>
+      )}
       <div className="media-library-copy">
         <Button variant="bare" disabled={disabled} title={item.name} onClick={() => onSelect(frame ?? 0)}>
           {item.name}
@@ -122,6 +146,19 @@ export default function MediaCard({
           )}
         </small>
       </div>
+      {organization && (organization.favorite || organization.tags.length > 0) && (
+        <div className="media-card-catalog" title={organization.tags.join('、')}>
+          {organization.favorite && (
+            <span>
+              <Icon name="heart" size={12} />
+              已收藏
+            </span>
+          )}
+          {organization.tags.slice(0, 3).map((tag) => (
+            <span key={tag}>{tag}</span>
+          ))}
+        </div>
+      )}
       <div className="media-library-actions">
         <Button
           size="sm"
@@ -145,13 +182,13 @@ export default function MediaCard({
           variant="bare"
           className="media-library-match"
           disabled={disabled}
-          title={'定位原声 · ' + match.text + ' · ' + frameTime(match.frame, 30)}
+          title={'定位原声 · ' + match.text + ' · ' + frameTime(match.frame, fps)}
           aria-label={'定位转写 · ' + match.text + ' · ' + (next + 1) + '/' + matches.length}
           onClick={() => onSelect(Math.min(frames - 1, match.frame))}
         >
           <Icon name="text" size={12} />
           <span>{match.text}</span>
-          <time>{frameTime(match.frame, 30).slice(3, -3)}</time>
+          <time>{frameTime(match.frame, fps).slice(3, -3)}</time>
           {matches.length > 1 && (
             <span>
               {next + 1}/{matches.length}

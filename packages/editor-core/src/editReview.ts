@@ -13,8 +13,15 @@ export function validOriginalId(value: unknown): value is string {
 }
 
 export type OriginalSegment = {
-  projectId: string; segmentId: string; versionId: string; number: number;
-  slot: string; sha256: string; start: number; end: number; text: string;
+  projectId: string;
+  segmentId: string;
+  versionId: string;
+  number: number;
+  slot: string;
+  sha256: string;
+  start: number;
+  end: number;
+  text: string;
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -29,11 +36,31 @@ export function readOriginals(value: unknown): OriginalSegment[] | undefined {
   return value.map((entry: unknown) => {
     if (!isRecord(entry)) throw invalid;
     const { projectId, segmentId, versionId, number, slot, sha256, start, end, text } = entry;
-    if (!validOriginalId(projectId) || !validOriginalId(segmentId) || !validOriginalId(versionId) ||
-      typeof slot !== 'string' || !/^asset_[a-zA-Z0-9_-]+$/.test(slot) || slots.has(slot) ||
-      typeof number !== 'number' || !Number.isSafeInteger(number) || number < 1 || number > 100 || typeof sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(sha256) ||
-      typeof text !== 'string' || !text.trim() || text.length > originalTextLimit || typeof start !== 'number' || typeof end !== 'number' || !Number.isSafeInteger(start) || !Number.isSafeInteger(end) ||
-      start < 0 || end <= start || end > 108000) throw invalid;
+    if (
+      !validOriginalId(projectId) ||
+      !validOriginalId(segmentId) ||
+      !validOriginalId(versionId) ||
+      typeof slot !== 'string' ||
+      !/^asset_[a-zA-Z0-9_-]+$/.test(slot) ||
+      slots.has(slot) ||
+      typeof number !== 'number' ||
+      !Number.isSafeInteger(number) ||
+      number < 1 ||
+      number > 100 ||
+      typeof sha256 !== 'string' ||
+      !/^[a-f0-9]{64}$/.test(sha256) ||
+      typeof text !== 'string' ||
+      !text.trim() ||
+      text.length > originalTextLimit ||
+      typeof start !== 'number' ||
+      typeof end !== 'number' ||
+      !Number.isSafeInteger(start) ||
+      !Number.isSafeInteger(end) ||
+      start < 0 ||
+      end <= start ||
+      end > 108000
+    )
+      throw invalid;
     slots.add(slot);
     return { projectId, segmentId, versionId, number, slot, sha256, start, end, text };
   });
@@ -42,8 +69,11 @@ export function readOriginals(value: unknown): OriginalSegment[] | undefined {
 // 按亿、万、个分组。无法确定读法时保留数字串，不丢弃单位或用浮点近似。
 function quantity(value: string) {
   const digits = '零一二三四五六七八九';
-  const number = value.replaceAll('两', '二').replaceAll('〇', '零').replaceAll('点', '.')
-    .replace(/[零一二三四五六七八九]/gu, digit => String(digits.indexOf(digit)));
+  const number = value
+    .replaceAll('两', '二')
+    .replaceAll('〇', '零')
+    .replaceAll('点', '.')
+    .replace(/[零一二三四五六七八九]/gu, (digit) => String(digits.indexOf(digit)));
   const [integer, fraction] = number.split('.');
   if (!/[十百千万亿]/u.test(integer)) return number;
   const groups = /^(?:([0-9千百十]+)亿)?(?:([0-9千百十]+)万)?([0-9千百十]*)$/u.exec(integer);
@@ -71,55 +101,104 @@ function quantity(value: string) {
 }
 function representation(text: string) {
   const values: string[] = [];
-  const normalized = text.normalize('NFKC')
-    .replace(/(?:([负−-])\s*)?(百分之)?([0-9零〇一二两三四五六七八九十百千万亿]+(?:[.点][0-9零〇一二两三四五六七八九]+)?)(?:\s*(%))?/gu,
-      (_, sign: string | undefined, percent: string | undefined, amount: string, suffix: string | undefined) => {
+  const normalized = text
+    .normalize('NFKC')
+    .replace(
+      /(?:([负−-])\s*)?(百分之)?([0-9零〇一二两三四五六七八九十百千万亿]+(?:[.点][0-9零〇一二两三四五六七八九]+)?)(?:\s*(%))?/gu,
+      (
+        _,
+        sign: string | undefined,
+        percent: string | undefined,
+        amount: string,
+        suffix: string | undefined
+      ) => {
         values.push((sign ? '-' : '') + quantity(amount) + (percent || suffix ? '%' : ''));
         return '数值';
-      }).replace(/[\s\p{P}]/gu, '');
+      }
+    )
+    .replace(/[\s\p{P}]/gu, '');
   return { numbers: values.join('|'), normalized };
 }
 function difference(left: string, right: string) {
-  const first = representation(left), second = representation(right);
+  const first = representation(left),
+    second = representation(right);
   if (first.numbers !== second.numbers) return 'number_difference';
   if (first.normalized !== second.normalized) return 'wording_difference';
 }
 
-export function reviewLines(timeline: MultitrackTimeline | undefined, assets: Record<string, EditorAsset>, captions: Caption[], speech: TimelineSpeech | undefined, captionProblem: boolean) {
-  let compared = 0, cursor = 0;
+export function reviewLines(
+  timeline: MultitrackTimeline | undefined,
+  assets: Record<string, EditorAsset>,
+  captions: Caption[],
+  speech: TimelineSpeech | undefined,
+  captionProblem: boolean
+) {
+  const fps = timeline?.fps ?? 30;
+  let compared = 0,
+    cursor = 0;
   const phrases = speech?.captions ?? [];
   const lines = phrases.map((phrase, index) => {
     while (cursor < captions.length && captions[cursor].end <= phrase.start) cursor++;
     const current = captions[cursor];
-    const startFrame = Math.floor(phrase.start * 30), endFrame = Math.ceil(phrase.end * 30);
+    const startFrame = Math.floor(phrase.start * fps),
+      endFrame = Math.ceil(phrase.end * fps);
     const overlapping = current && current.start < phrase.end;
-    const ambiguous = captionProblem || overlapping && (Math.abs(current.start - phrase.start) > .25 || Math.abs(current.end - phrase.end) > .25 ||
-      phrases[index - 1]?.end > current.start || phrases[index + 1]?.start < current.end || captions[cursor + 1]?.start < phrase.end);
+    const ambiguous =
+      captionProblem ||
+      (overlapping &&
+        (Math.abs(current.start - phrase.start) > 0.25 ||
+          Math.abs(current.end - phrase.end) > 0.25 ||
+          phrases[index - 1]?.end > current.start ||
+          phrases[index + 1]?.start < current.end ||
+          captions[cursor + 1]?.start < phrase.end));
     if (overlapping && !ambiguous) compared++;
     return {
-      startFrame, endFrame, spoken: phrase.text, caption: overlapping ? current : undefined,
-      kind: ambiguous ? 'alignment_unchecked' : !overlapping ? 'missing_caption' : difference(phrase.text, current.text)
+      startFrame,
+      endFrame,
+      spoken: phrase.text,
+      caption: overlapping ? current : undefined,
+      kind: ambiguous
+        ? 'alignment_unchecked'
+        : !overlapping
+          ? 'missing_caption'
+          : difference(phrase.text, current.text),
     } as const;
   });
-  const track = timeline?.tracks.find(item => item.kind === 'video');
-  const trackClips = timeline?.clips.filter(clip => clip.track === track?.id) ?? [];
+  const track = timeline?.tracks.find((item) => item.kind === 'video');
+  const trackClips = timeline?.clips.filter((clip) => clip.track === track?.id) ?? [];
   const ranges = sourceRanges(trackClips);
   const projected = ranges.map(speechWindow);
   // 合法叠化两侧各让一半仍能核对；其他重叠无法确定台词来源，保持待核对。
   const transitions = validClipOverlaps(trackClips);
-  const segments = (timeline?.originals ?? []).map(original => {
-    const matches = ranges.filter(clip => clip.asset === original.slot);
-    const clip = matches[0], file = assets[original.slot];
+  const segments = (timeline?.originals ?? []).map((original) => {
+    const matches = ranges.filter((clip) => clip.asset === original.slot);
+    const clip = matches[0],
+      file = assets[original.slot];
     const { start: startFrame, end: endFrame } = projected[ranges.indexOf(clip)] ?? { start: 0, end: 0 };
-    const overlaps = (item: Caption) => item.start * 30 < endFrame - 1e-6 && item.end * 30 > startFrame + 1e-6;
-    const contained = (item: Caption) => item.start * 30 >= startFrame - 1e-6 && item.end * 30 <= endFrame + 1e-6;
+    const overlaps = (item: Caption) =>
+      item.start * fps < endFrame - 1e-6 && item.end * fps > startFrame + 1e-6;
+    const contained = (item: Caption) =>
+      item.start * fps >= startFrame - 1e-6 && item.end * fps <= endFrame + 1e-6;
     const actual = phrases.filter(overlaps);
     const subtitles = captionProblem ? [] : captions.filter(contained);
-    const linked = matches.length === 1 && file?.sha256 === original.sha256 && !file.missing && file.kind === 'video' && file.has_audio !== false &&
-      track && !track.muted && !track.hidden && clip.in === original.start && clip.in + clip.duration === original.end && transitions;
-    const complete = linked && actual.length > 0 && actual.every(contained) &&
-      !speech?.unverified.some(span => span.clipId === clip.id);
-    const spoken = linked ? actual.map(item => item.text).join('') : '';
+    const linked =
+      matches.length === 1 &&
+      file?.sha256 === original.sha256 &&
+      !file.missing &&
+      file.kind === 'video' &&
+      file.has_audio !== false &&
+      track &&
+      !track.muted &&
+      !track.hidden &&
+      clip.in === original.start &&
+      clip.in + clip.duration === original.end &&
+      transitions;
+    const complete =
+      linked &&
+      actual.length > 0 &&
+      actual.every(contained) &&
+      !speech?.unverified.some((span) => span.clipId === clip.id);
+    const spoken = linked ? actual.map((item) => item.text).join('') : '';
     const issue = complete && difference(original.text, spoken);
     const kind = !complete ? 'script_unchecked' : issue ? 'script_' + issue : undefined;
     return { original, startFrame, endFrame, spoken, subtitles, kind, linked };
@@ -127,8 +206,13 @@ export function reviewLines(timeline: MultitrackTimeline | undefined, assets: Re
   return { compared, lines, segments };
 }
 
-export function comparisonRange(result: { sourceFrames: number; frames: number; rows: ReviewRow[] }, from: number, to: number) {
-  const start = Math.max(0, from), end = Math.min(result.sourceFrames, to);
+export function comparisonRange(
+  result: { sourceFrames: number; frames: number; rows: ReviewRow[] },
+  from: number,
+  to: number
+) {
+  const start = Math.max(0, from),
+    end = Math.min(result.sourceFrames, to);
   const project = (frame: number) => {
     let removed = 0;
     for (const row of result.rows) {

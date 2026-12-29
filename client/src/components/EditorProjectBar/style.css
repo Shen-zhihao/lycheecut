@@ -9,6 +9,21 @@
 .editor-project-row:last-child {
   border-bottom: 0;
 }
+.editor-backup-row {
+  padding: var(--space-3);
+  flex-wrap: wrap;
+}
+.editor-backup-row .summary-copy {
+  display: grid;
+  min-width: 0;
+  flex: 1 1 14rem;
+  gap: var(--space-1);
+  overflow-wrap: anywhere;
+}
+.editor-backup-row small {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
 
 .editor-project-row .project-summary {
   flex: 1;
@@ -19,6 +34,35 @@
 .editor-project-row .project-summary:focus-visible {
   outline-offset: -3px;
 }
-.editor-version-list { display:grid; gap:6px; max-height:48vh; overflow:auto; padding-right:2px; }
-.editor-version-list .editor-project-row { padding:6px 0; }
-.editor-version-list .summary-copy small + small { color:var(--hint); }
+.editor-version-list {
+  display: grid;
+  gap: 6px;
+  max-height: 48vh;
+  overflow: auto;
+  padding-right: 2px;
+}
+.editor-version-list .editor-project-row {
+  padding: 6px 0;
+}
+.editor-version-list .summary-copy small + small {
+  color: var(--hint);
+}
+
+.editor-archive-options {
+  display: grid;
+  gap: var(--space-3);
+}
+.editor-archive-options section {
+  padding: var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+}
+.editor-archive-options h3 {
+  margin: 0;
+  color: var(--ink);
+  font-size: var(--font-body);
+}
+.editor-archive-options p {
+  color: var(--muted);
+  margin: var(--space-1) 0 var(--space-2);
+}

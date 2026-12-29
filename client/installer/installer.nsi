@@ -682,6 +682,10 @@ Section Uninstall
   !insertmacro CheckIfAppIsRunning "$INSTDIR\${MAINBINARYNAME}.exe" "${PRODUCTNAME}"
 
   ; Delete the app directory and its content from disk
+  ${If} $UpdateMode != 1
+    nsExec::ExecToLog /TIMEOUT=15000 '"$INSTDIR\${MAINBINARYNAME}.exe" --disconnect-agents'
+    Pop $0
+  ${EndIf}
   ; Copy main executable
   Delete "$INSTDIR\${MAINBINARYNAME}.exe"
 

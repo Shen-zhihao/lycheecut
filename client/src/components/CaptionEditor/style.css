@@ -1,0 +1,41 @@
+/* 字幕轨和文件预检随检查器及弹窗宽度折行。 */
+.caption-track-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+  color: var(--muted);
+  font-size: var(--font-small);
+}
+.caption-track-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+  font-size: var(--font-small);
+}
+.caption-track-form > label {
+  display: grid;
+  gap: var(--space-2);
+}
+.caption-track-form .helper,
+.caption-track-message {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.caption-editor .caption-list button {
+  flex: none;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.caption-editor .caption-list button > span {
+  white-space: pre-wrap;
+  max-width: 100%;
+  line-height: 1.5;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}

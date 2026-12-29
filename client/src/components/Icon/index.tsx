@@ -51,6 +51,7 @@ const paths: Record<string, string> = {
   x: '<path d="M6 6l12 12M18 6 6 18"/>',
   alert: '<path d="M12 4 2.5 20h19zM12 10v4M12 17h.01"/>',
   refresh: '<path d="M20 11a8 8 0 0 0-14.3-4.3L3 9M3 4v5h5M4 13a8 8 0 0 0 14.3 4.3L21 15M21 20v-5h-5"/>',
+  chart: '<path d="M5 19V9m7 10V5m7 14v-7"/><path d="M3 19h18"/>',
   spark: '<path d="M12 3l1.9 5.6L19.5 11l-5.6 2.4L12 19l-1.9-5.6L4.5 11l5.6-2.4z"/>',
   upload: '<path d="M12 16V4M7 9l5-5 5 5M4 20h16"/>',
   download: '<path d="M12 4v12M7 11l5 5 5-5M4 20h16"/>',

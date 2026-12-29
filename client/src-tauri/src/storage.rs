@@ -44,6 +44,21 @@ pub struct StorageConfig {
     pub cache_root: Option<String>,
 }
 impl StorageConfig {
+    #[cfg(target_os = "macos")]
+    pub(crate) fn local_workspace(path: &Path, create: bool) -> Result<Self, String> {
+        if create {
+            prepare_root(path)?;
+        } else {
+            check_root(path)?;
+        }
+        Ok(Self {
+            schema_version: 1,
+            active_root: clean_path(path),
+            previous_roots: vec![],
+            cache_root: None,
+        })
+    }
+
     pub fn roots(&self) -> impl Iterator<Item = &str> {
         std::iter::once(self.active_root.as_str())
             .chain(self.previous_roots.iter().map(String::as_str))

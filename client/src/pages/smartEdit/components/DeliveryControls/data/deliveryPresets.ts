@@ -8,7 +8,10 @@ export const deliverySizes = [
   { label: '方形 1:1', width: 1080, height: 1080 },
   { label: '横屏 4:3', width: 1440, height: 1080 },
   { label: '横屏 16:9', width: 1920, height: 1080 },
+  { label: '720p 横屏', width: 1280, height: 720 },
+  { label: '1440p 横屏', width: 2560, height: 1440 },
   { label: '4K 横屏 16:9', width: 3840, height: 2160 },
+  { label: '4K 竖屏 9:16', width: 2160, height: 3840 },
 ];
 
 export const loudnessTargets = [

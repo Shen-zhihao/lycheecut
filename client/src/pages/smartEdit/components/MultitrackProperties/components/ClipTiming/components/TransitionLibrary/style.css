@@ -1,0 +1,28 @@
+.transition-library,
+.transition-options {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+}
+.transition-options {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.transition-options .ui-button[aria-pressed='true'] {
+  color: var(--primary-strong);
+  border-color: var(--primary);
+  background: var(--accent-soft);
+}
+.transition-favorites {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+.transition-library .ui-button[data-size='sm'] {
+  min-width: 0;
+  padding-inline: var(--space-2);
+  gap: var(--space-1);
+  height: auto;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}

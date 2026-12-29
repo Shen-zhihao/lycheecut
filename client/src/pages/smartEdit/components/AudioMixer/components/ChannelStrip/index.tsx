@@ -1,5 +1,6 @@
 // 轨道和主输出共用声像、增益与实测电平表，联动原声只操作所属视频轨的声音。
 import { Button, Icon } from '@/components/ui';
+import type { TimelineFps } from '@/domain/timeline';
 import MixControl from '@/pages/smartEdit/components/AudioMixer/components/MixControl';
 import {
   decibels,
@@ -15,6 +16,7 @@ interface ChannelStripProps {
   selected: boolean;
   disabled: boolean;
   frame: number;
+  fps: TimelineFps;
   data?: MeterData;
   loading: boolean;
   select: () => void;
@@ -35,6 +37,7 @@ export default function ChannelStrip({
   selected,
   disabled,
   frame,
+  fps,
   data,
   loading,
   select,
@@ -42,7 +45,7 @@ export default function ChannelStrip({
   change,
 }: ChannelStripProps) {
   const { id, name, label, badge, mix, track, inactive } = channel;
-  const sample = meterAt(data, frame);
+  const sample = meterAt(data, frame, fps);
   const overload = sample && Math.max(sample.holdLeft, sample.holdRight) > 1;
   const state = track?.locked
     ? '已锁定'

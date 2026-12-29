@@ -25,7 +25,8 @@ export default function ReplaceSource({
           candidate.status === 'ready' &&
           candidate.kind === asset?.kind &&
           candidate.assetId !== asset?.asset_id &&
-          (candidate.kind === 'image' || sourceFrames(replacement) >= (clip.sourceDuration ?? clip.duration))
+          (candidate.kind === 'image' ||
+            sourceFrames(replacement, app.timeline?.fps) >= (clip.sourceDuration ?? clip.duration))
         );
       })
     : [];

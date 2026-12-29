@@ -17,6 +17,15 @@ import {
   serializeConversation,
   type EditConversationTurn,
 } from '@/domain/editConversation';
+import {
+  readProvider,
+  readProviders,
+  readModels,
+  costText,
+  usageRow,
+  type ProviderSummary,
+} from '@/domain/modelConnection';
+import EditorSettings, { type SettingsView } from '@/pages/smartEdit/components/EditorSettings';
 import WorkflowCards from '@/pages/smartEdit/components/WorkflowCards';
 import ToolConnectorPanel from '@/pages/smartEdit/components/ToolConnectorPanel';
 import { useCandidatePreview } from '@/pages/smartEdit/hooks/useCandidatePreview';
@@ -43,17 +52,6 @@ export type { LocalEditIntent };
 
 // 切换时间线会重新挂载助手，父级仍可保留上次的右键事件。
 const consumedIntents = new WeakSet<LocalEditIntent>();
-
-type ProviderSummary = {
-  id: string;
-  name: string;
-  base_url: string;
-  model: string;
-  provider_type: string;
-  preset_id?: string;
-  enabled: boolean;
-  has_api_key: boolean;
-};
 
 type ProviderDraft = {
   id: string;
@@ -108,7 +106,8 @@ function turnStatusLabel(status: EditConversationTurn['status']) {
 
 function providerSummaryToDraft(provider: ProviderSummary): ProviderDraft {
   const preset =
-    findLlmProviderPreset(provider.preset_id) ?? findLlmProviderPreset(provider.id.split('-')[0]);
+    findLlmProviderPreset(provider.preset_id ?? undefined) ??
+    findLlmProviderPreset(provider.id.split('-')[0]);
   return {
     id: provider.id,
     name: provider.name,
@@ -159,6 +158,10 @@ export default function LocalEditAssistant({
   const [providerId, setProviderId] = useState('');
   const [providerDraft, setProviderDraft] = useState<ProviderDraft>(emptyProvider);
   const [toolsOpen, setToolsOpen] = useState(false);
+  const [quickView, setQuickView] = useState<SettingsView>();
+  const [lastUsage, setLastUsage] = useState('');
+  const discovery = useRef(0);
+  const [saving, setSaving] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [composer, setComposer] = useState<AssistantDraft>({ text: '' });
@@ -227,16 +230,38 @@ export default function LocalEditAssistant({
 
   useEffect(() => {
     if (!isDesktop) return;
-    void invoke<ProviderSummary[]>('list_llm_providers')
-      .then((items) => {
-        setProviders(items);
-        const selected = items.find((item) => item.enabled) ?? items[0];
-        if (selected) {
-          setProviderId(selected.id);
-          setProviderDraft(providerSummaryToDraft(selected));
-        }
-      })
-      .catch((reason) => setError(safeMessage(reason)));
+    let revision = 0;
+    const refresh = () => {
+      const current = ++revision;
+      void invoke<unknown>('list_llm_providers')
+        .then(readProviders)
+        .then((items) => {
+          if (current !== revision) return;
+          discovery.current++;
+          setDiscoveredModels([]);
+          setDiscoveringModels(false);
+          setProviders(items);
+          setLastUsage('');
+          const selected = items.find((item) => item.enabled);
+          if (selected) {
+            setProviderId(selected.id);
+            setProviderDraft(providerSummaryToDraft(selected));
+          } else {
+            setProviderId('');
+            setProviderDraft(emptyProvider);
+          }
+        })
+        .catch((reason) => {
+          if (current === revision) setError(safeMessage(reason));
+        });
+    };
+    refresh();
+    window.addEventListener('lycheecut-model-saved', refresh);
+    return () => {
+      revision++;
+      discovery.current++;
+      window.removeEventListener('lycheecut-model-saved', refresh);
+    };
   }, []);
 
   useLayoutEffect(() => {
@@ -312,40 +337,52 @@ export default function LocalEditAssistant({
   }
 
   async function reloadProviders() {
-    const items = await invoke<ProviderSummary[]>('list_llm_providers');
+    const items = readProviders(await invoke<unknown>('list_llm_providers'));
     setProviders(items);
     const selected =
-      items.find((item) => item.id === providerId) ?? items.find((item) => item.enabled) ?? items[0];
+      items.find((item) => item.id === providerId && item.enabled) ?? items.find((item) => item.enabled);
     if (selected) {
       setProviderId(selected.id);
       setProviderDraft(providerSummaryToDraft(selected));
+    } else {
+      setProviderId('');
+      setProviderDraft(emptyProvider);
     }
+    discovery.current++;
+    setDiscoveredModels([]);
+    setDiscoveringModels(false);
   }
 
   async function saveProvider(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (saving || discoveringModels) return;
+    setSaving(true);
     setError('');
     try {
-      const saved = await invoke<ProviderSummary>('save_llm_provider', {
-        input: {
-          id: providerDraft.id,
-          name: providerDraft.name,
-          base_url: providerDraft.baseUrl,
-          model: providerDraft.model,
-          provider_type: providerDraft.providerType,
-          preset_id: providerDraft.presetId,
-          api_key: providerDraft.apiKey || null,
-          enabled: providerDraft.enabled,
-        },
-      });
+      const saved = readProvider(
+        await invoke<unknown>('save_llm_provider', {
+          input: {
+            id: providerDraft.id,
+            name: providerDraft.name,
+            base_url: providerDraft.baseUrl,
+            model: providerDraft.model,
+            provider_type: providerDraft.providerType,
+            preset_id: providerDraft.presetId,
+            api_key: providerDraft.apiKey.trim() || null,
+            enabled: providerDraft.enabled,
+          },
+        })
+      );
       setProviders((old) => [...old.filter((item) => item.id !== saved.id), saved]);
-      setProviderId(saved.id);
+      setProviderId(saved.enabled ? saved.id : '');
       setProviderDraft(providerSummaryToDraft(saved));
       setAdvancedOpen(false);
       setSettingsOpen(false);
       setError('');
     } catch (reason) {
       setError(safeMessage(reason));
+    } finally {
+      setSaving(false);
     }
   }
 
@@ -378,13 +415,13 @@ export default function LocalEditAssistant({
     const question = draft.trim();
     if (!question || !canSend || request.current) return;
     if (!localOnly && !providerId) {
-      setSettingsOpen(true);
-      setError('请先在「模型配置」中保存一个可用的第三方模型。');
+      setQuickView('models');
       return;
     }
     const id = crypto.randomUUID();
     request.current = id;
     setPending(true);
+    setLastUsage('');
     setError('');
     try {
       const result = await requestEdit({
@@ -400,7 +437,27 @@ export default function LocalEditAssistant({
           transcription.current = controller;
           return runScopedMedia(job, controller.signal, () => {});
         },
-        complete: (messages) => invoke('complete_llm_edit', { input: { provider_id: providerId, messages } }),
+        complete: async (messages) => {
+          const selected = providers.find((row) => row.id === providerId && row.enabled);
+          if (!selected) throw Error('请选择已启用的模型。');
+          const reply = await invoke<unknown>('complete_llm_edit', {
+            input: { provider_id: providerId, expected_model: selected.model, messages },
+          }).finally(() => window.dispatchEvent(new Event('lycheecut-usage-updated')));
+          if (request.current === id && reply && typeof reply === 'object') {
+            if ('usageSaved' in reply && !reply.usageSaved) {
+              setLastUsage('调用记录未保存，请检查存储空间。');
+            } else if ('usage' in reply && usageRow(reply.usage)) {
+              const usage = reply.usage;
+              setLastUsage(
+                '本次 · ' +
+                  (usage.total === null ? '用量未知' : usage.total.toLocaleString() + ' Token') +
+                  ' · ' +
+                  costText(usage)
+              );
+            }
+          }
+          return reply;
+        },
       });
       if (!result || request.current !== id) return;
       const { proposal } = result;
@@ -495,13 +552,18 @@ export default function LocalEditAssistant({
   }
 
   function selectProvider(id: string) {
+    discovery.current++;
+    setDiscoveringModels(false);
+    setLastUsage('');
     const selected = providers.find((item) => item.id === id);
     setProviderId(id);
     setDiscoveredModels([]);
-    if (selected) setProviderDraft(providerSummaryToDraft(selected));
+    setProviderDraft(selected ? providerSummaryToDraft(selected) : emptyProvider);
   }
 
   function selectPreset(preset: LlmProviderPreset) {
+    discovery.current++;
+    setDiscoveringModels(false);
     setProviderDraft(providerDraftFromPreset(preset));
     setProviderId('');
     setDiscoveredModels([]);
@@ -510,37 +572,34 @@ export default function LocalEditAssistant({
   }
 
   function selectModel(model: string) {
-    const preset = selectedPreset;
     setProviderDraft((old) => ({
       ...old,
-      id: `${preset.id}-${
-        model
-          .replaceAll(/[^a-zA-Z0-9]+/g, '-')
-          .replace(/^-|-$/g, '')
-          .toLowerCase() || 'model'
-      }`,
-      name: `${preset.label} · ${preset.models.find((item) => item.id === model)?.label ?? model}`,
       model,
-      baseUrl: preset.baseUrl,
-      presetId: preset.id,
-      providerType: preset.kind,
+      ...(old.id.startsWith('quick-') ? { name: (selectedPreset.label + ' · ' + model).slice(0, 100) } : {}),
     }));
   }
 
   async function discoverModels() {
-    if (!providerId || discoveringModels) return;
+    if (discoveringModels || saving) return;
+    const draft = providerDraft;
+    const ticket = ++discovery.current;
     setDiscoveringModels(true);
     setError('');
     try {
-      const models = await invoke<string[]>('list_llm_models', { providerId });
+      const models = readModels(
+        await invoke<unknown>('list_llm_models', {
+          providerId: draft.id,
+          baseUrl: draft.baseUrl,
+          apiKey: draft.apiKey.trim() || undefined,
+        })
+      );
+      if (ticket !== discovery.current) return;
       setDiscoveredModels(models);
-      if (models.length)
-        setProviderDraft((old) => ({ ...old, model: models.includes(old.model) ? old.model : models[0] }));
-      else setError('本机服务没有返回可用模型。');
+      if (!models.includes(draft.model)) selectModel(models[0]);
     } catch (reason) {
-      setError(safeMessage(reason));
+      if (ticket === discovery.current) setError(safeMessage(reason));
     } finally {
-      setDiscoveringModels(false);
+      if (ticket === discovery.current) setDiscoveringModels(false);
     }
   }
 
@@ -560,12 +619,15 @@ export default function LocalEditAssistant({
           <select
             value={providerId}
             onChange={(event) => selectProvider(event.target.value)}
-            disabled={pending}
+            disabled={pending || saving || discoveringModels}
           >
             <option value="">未配置</option>
             {providers.map((provider) => (
               <option key={provider.id} value={provider.id}>
-                {provider.name} · {provider.model}
+                {provider.name.includes(provider.model)
+                  ? provider.name
+                  : provider.name + ' · ' + provider.model}
+                {!provider.enabled ? '（已停用）' : ''}
               </option>
             ))}
           </select>
@@ -589,10 +651,47 @@ export default function LocalEditAssistant({
             size="sm"
             variant="ghost"
             label="模型配置"
-            onClick={() => setSettingsOpen((open) => !open)}
+            disabled={pending || saving}
+            onClick={() => {
+              if (settingsOpen) {
+                discovery.current++;
+                setDiscoveredModels([]);
+                setDiscoveringModels(false);
+                setProviderDraft((old) => ({ ...old, apiKey: '' }));
+              }
+              setSettingsOpen(!settingsOpen);
+            }}
           />
         </div>
       </div>
+      {quickView && <EditorSettings initial={quickView} onClose={() => setQuickView(undefined)} />}
+      <div className="assistant-usage-bar">
+        {providerId && (
+          <Button
+            size="sm"
+            variant="ghost"
+            label="切换模型"
+            disabled={pending || saving}
+            onClick={() => setQuickView('models')}
+          />
+        )}
+        <Button
+          size="sm"
+          variant="ghost"
+          label={lastUsage || '调用统计'}
+          title="查看调用统计"
+          onClick={() => setQuickView('usage')}
+        />
+      </div>
+      {!providerId && !settingsOpen && (
+        <Button
+          label="用 API Key 连接模型"
+          variant="secondary"
+          size="sm"
+          onClick={() => setQuickView('models')}
+          disabled={pending}
+        />
+      )}
       <div className="local-edit-context-chips" aria-label="AI 当前上下文">
         {bound ? (
           <div className="local-edit-intent" aria-live="polite">
@@ -634,7 +733,19 @@ export default function LocalEditAssistant({
               <strong>选择 AI 供应商</strong>
               <span>常规模式只需选择选项</span>
             </div>
-            <Button size="sm" variant="ghost" label="收起" onClick={() => setSettingsOpen(false)} />
+            <Button
+              size="sm"
+              variant="ghost"
+              label="收起"
+              disabled={saving}
+              onClick={() => {
+                discovery.current++;
+                setDiscoveringModels(false);
+                setDiscoveredModels([]);
+                setProviderDraft((old) => ({ ...old, apiKey: '' }));
+                setSettingsOpen(false);
+              }}
+            />
           </div>
           <div className="local-edit-provider-grid" role="list" aria-label="AI 供应商">
             {llmProviderPresets.map((preset) => (
@@ -642,6 +753,7 @@ export default function LocalEditAssistant({
                 key={preset.id}
                 type="button"
                 className={`local-edit-provider-card${selectedPreset.id === preset.id ? ' is-selected' : ''}`}
+                disabled={saving}
                 onClick={() => selectPreset(preset)}
                 role="listitem"
                 aria-pressed={selectedPreset.id === preset.id}
@@ -658,19 +770,25 @@ export default function LocalEditAssistant({
             <label>
               模型
               <div className="local-edit-model-select-row">
-                <select value={providerDraft.model} onChange={(event) => selectModel(event.target.value)}>
+                <select
+                  disabled={discoveringModels || saving}
+                  value={providerDraft.model}
+                  onChange={(event) => selectModel(event.target.value)}
+                >
                   {[
-                    ...selectedPreset.models,
-                    ...discoveredModels
-                      .filter((model) => !selectedPreset.models.some((item) => item.id === model))
-                      .map((model) => ({ id: model, label: model, detail: '本机发现' })),
+                    ...new Set([
+                      providerDraft.model,
+                      ...(discoveredModels.length
+                        ? discoveredModels
+                        : selectedPreset.models.map((item) => item.id)),
+                    ]),
                   ].map((model) => (
-                    <option key={model.id} value={model.id}>
-                      {model.label} · {model.detail}
+                    <option key={model} value={model}>
+                      {model}
                     </option>
                   ))}
                 </select>
-                {selectedPreset.kind === 'local' && providerId && (
+                {(providerId || providerDraft.apiKey.trim()) && (
                   <Button
                     size="sm"
                     variant="ghost"
@@ -692,7 +810,11 @@ export default function LocalEditAssistant({
                       ? '已保存，留空保持不变'
                       : '输入 API 密钥'
                   }
-                  onChange={(event) => setProviderDraft((old) => ({ ...old, apiKey: event.target.value }))}
+                  disabled={saving || discoveringModels}
+                  onChange={(event) => {
+                    setDiscoveredModels([]);
+                    setProviderDraft((old) => ({ ...old, apiKey: event.target.value }));
+                  }}
                 />
               ) : (
                 <span className="local-edit-provider-no-key">本机服务不需要密钥</span>
@@ -720,7 +842,11 @@ export default function LocalEditAssistant({
                   type="url"
                   value={providerDraft.baseUrl}
                   placeholder={selectedPreset.baseUrl || 'https://example.com/v1'}
-                  onChange={(event) => setProviderDraft((old) => ({ ...old, baseUrl: event.target.value }))}
+                  disabled={saving || discoveringModels}
+                  onChange={(event) => {
+                    setDiscoveredModels([]);
+                    setProviderDraft((old) => ({ ...old, baseUrl: event.target.value, apiKey: '' }));
+                  }}
                   required
                 />
               </label>
@@ -747,12 +873,23 @@ export default function LocalEditAssistant({
           </p>
           <ToolConnectorPanel providers={providers} mcpActivity={app.mcpActivity} />
           <div className="local-edit-provider-actions">
-            <Button size="sm" variant="primary" label="保存当前模型" type="submit" />
+            <Button
+              size="sm"
+              variant="primary"
+              label="保存当前模型"
+              type="submit"
+              disabled={discoveringModels || saving}
+              loading={saving}
+            />
             <Button
               size="sm"
               variant="ghost"
               label="新建配置"
+              disabled={saving}
               onClick={() => {
+                discovery.current++;
+                setDiscoveredModels([]);
+                setDiscoveringModels(false);
                 setProviderDraft(emptyProvider);
                 setProviderId('');
                 setAdvancedOpen(false);
@@ -762,7 +899,7 @@ export default function LocalEditAssistant({
               size="sm"
               variant="destructive"
               label="删除当前配置"
-              disabled={!providerId}
+              disabled={!providerId || saving || discoveringModels}
               onClick={() => void removeProvider()}
             />
           </div>

@@ -1,5 +1,5 @@
 // 调音台沿用时间线声音行，按实际输出帧读取交错的左右声道峰值。
-import type { MasterMix, MixChannel, Timeline, TimelineTrack } from '@/domain/timeline';
+import type { MasterMix, MixChannel, Timeline, TimelineFps, TimelineTrack } from '@/domain/timeline';
 import type { MultitrackTimeline } from '@/domain/multitrack';
 import type { MeterEnvelope } from '@/pages/smartEdit/lib/audioWorkbench';
 import type { TrackRow } from '@/pages/smartEdit/lib/timelineRows';
@@ -146,10 +146,10 @@ export function decibels(peak: number) {
   return 20 * Math.log10(peak);
 }
 
-export function meterAt(data: MeterData | undefined, frame: number) {
+export function meterAt(data: MeterData | undefined, frame: number, fps: TimelineFps = 30) {
   if (!data || !Number.isSafeInteger(frame) || frame < 0) return;
   const { peaks, rate } = data;
-  const index = Math.floor((frame * rate) / 30) * 2;
+  const index = Math.floor((frame * rate) / fps) * 2;
   if (index + 1 >= peaks.length) return;
   const left = peaks[index];
   const right = peaks[index + 1];

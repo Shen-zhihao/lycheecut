@@ -30,12 +30,14 @@ function waveFile(chunks: ArrayBuffer[], samples: number, sampleRate: number) {
 export async function recordVoiceover(
   frames: number,
   signal: AbortSignal,
-  progress: (value: VoiceoverProgress) => void
+  progress: (value: VoiceoverProgress) => void,
+  fps = 30
 ) {
   if (signal.aborted) return;
-  if (!Number.isSafeInteger(frames) || frames < 1 || frames > 18000) throw Error('录制时长超出可用范围。');
+  if (!Number.isSafeInteger(frames) || frames < 1 || frames > fps * 600)
+    throw Error('录制时长超出可用范围。');
   const context = new AudioContext();
-  const limit = Math.floor((frames * context.sampleRate) / 30);
+  const limit = Math.floor((frames * context.sampleRate) / fps);
   const chunks: ArrayBuffer[] = [];
   let samples = 0;
   let closed = false;
@@ -91,7 +93,7 @@ export async function recordVoiceover(
     if (signal.aborted) return;
     if (track.readyState !== 'live' || context.state !== 'running')
       throw new DOMException('录音中断。', 'NotReadableError');
-    if (samples < Math.floor(context.sampleRate / 30)) throw new DOMException('录音不足一帧。', 'DataError');
+    if (samples < Math.floor(context.sampleRate / fps)) throw new DOMException('录音不足一帧。', 'DataError');
     return waveFile(chunks, samples, context.sampleRate);
   } finally {
     closed = true;

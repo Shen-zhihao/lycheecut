@@ -12,6 +12,7 @@ const { alignedSegments } = require('./runtime/wholeEdit.js');
 const { measureMovie, cutEdgeFindings, mergeVisual } = require('./wholeReview.cjs');
 
 const { reviewLines, readOriginals } = shared('editReview');
+const { captionCleanupFindings } = shared('semanticCleanup');
 const { mainAudioClips, subtitleReview } = shared('multitrack');
 const speechChecks = ['no_speech', 'unavailable', 'missing_caption'];
 const contentChecks = ['number_difference', 'wording_difference'];
@@ -88,6 +89,7 @@ function clipReview(timeline, assets, captions) {
     if (/^(嗯+|呃+|啊+|那个|就是)[，。！？… ]*$/u.test(text))
       rows.push({ kind: 'possible_filler', startFrame });
   }
+  for (const finding of captionCleanupFindings(captions)) rows.push(finding);
   return rows;
 }
 
@@ -165,6 +167,8 @@ function reviewVideo(source, args = {}) {
     'possible_repeat',
     'overlap',
     'possible_filler',
+    'possible_retake',
+    'possible_tangent',
   ];
   const { compared, lines, segments } = reviewLines(timeline, assets, editing.captions, speech, stale);
   if (speech && !stale) {
@@ -195,17 +199,8 @@ function reviewVideo(source, args = {}) {
 }
 
 // 候选已完成合并，切点直接映射到输出帧。没有变速映射时不能按整片时长比例猜测位置。
-async function sceneCuts(movie, timeline, total, signal, editing) {
-  signal?.throwIfAborted();
+function measuredScenes(timeline, total, editing, measured) {
   const frames = sourceFrames(timeline);
-  if (
-    typeof movie !== 'string' ||
-    !path.isAbsolute(movie) ||
-    !Number.isSafeInteger(total) ||
-    total < 1 ||
-    total > 432000
-  )
-    throw Error('invalid_input');
   const map =
     typeof editing?.toOutput === 'function' ? editing : createTimeMap(editing?.automation, frames / 30);
   const outputFrame = (frame) => Math.round(map.toOutput(frame / 30) * 30);
@@ -222,6 +217,23 @@ async function sceneCuts(movie, timeline, total, signal, editing) {
       if (frame > 0 && frame < total) boundaries.add(frame);
     }
   }
+  // 零长度切口只标记检查位置，避免再次扣除候选已删掉的帧。
+  const edges = [...boundaries].map((frame) => ({ cut: { start: frame, end: frame } }));
+  const extra = cutEdgeFindings(measured.deltas, edges, total);
+  const merged = mergeVisual(measured.visual, extra, measured.visualTruncated);
+  return { items: merged.visual, limitReached: merged.visualTruncated };
+}
+
+async function sceneCuts(movie, timeline, total, signal, editing) {
+  signal?.throwIfAborted();
+  if (
+    typeof movie !== 'string' ||
+    !path.isAbsolute(movie) ||
+    !Number.isSafeInteger(total) ||
+    total < 1 ||
+    total > 432000
+  )
+    throw Error('invalid_input');
   try {
     const before = await fs.promises.lstat(movie, { bigint: true });
     if (!before.isFile()) throw Error('verification_failed');
@@ -256,15 +268,11 @@ async function sceneCuts(movie, timeline, total, signal, editing) {
     if (['dev', 'ino', 'size', 'mtimeNs', 'ctimeNs'].some((key) => before[key] !== after[key]))
       throw Error('verification_failed');
     signal?.throwIfAborted();
-    // 零长度切口只标记检查位置，避免再次扣除候选已删掉的帧。
-    const edges = [...boundaries].map((frame) => ({ cut: { start: frame, end: frame } }));
-    const extra = cutEdgeFindings(measured.deltas, edges, total);
-    const merged = mergeVisual(measured.visual, extra, measured.visualTruncated);
-    return { items: merged.visual, limitReached: merged.visualTruncated };
+    return measuredScenes(timeline, total, editing, measured);
   } catch {
     signal?.throwIfAborted();
     throw Error('verification_failed');
   }
 }
 
-module.exports = { reviewVideo, sceneCuts };
+module.exports = { reviewVideo, sceneCuts, measuredScenes };

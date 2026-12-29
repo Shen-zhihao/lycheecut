@@ -1,6 +1,8 @@
 # LycheeCut 桌面 MCP 契约 v1
 
-桌面 MCP 服务名为 `lycheecut`，使用 LycheeCut 生成的连接配置。
+优先从[Agent 连接](../../../docs/mcp-background-service.md)选择「当前桌面工程」，由应用注册 `lycheecut`。以下手动配置仅用于未列出的客户端。任何能在本机启动 MCP stdio 服务的客户端都可以使用固定配置。Mac 在剪辑工作区点「复制 MCP 配置」，Windows 在启用 MCP 的安装中点「桌面 MCP → 复制 JSON 配置」。服务使用当前安装的可执行文件和 `["--stdio", "--pair"]` 参数，无需 Codex。按客户端要求导入 `mcpServers` 或分别填写命令和参数。
+
+桌面和无界面服务可协商 `2025-11-25` 与 `2025-06-18`。加载工具清单后仍须检查连接状态和当前授权。无界面配置另见[通用 Agent 连接说明](../headless/v1/README.md#连接通用-agent)。
 
 状态查询可等待 0 至 30000 毫秒。桥接按 waitMs 加 5 秒设置单调截止时间。等待期间仍可使用 ping 和工具列表，其他工程请求会立即返回 not_ready。取消等待时，宿主须对原 JSON-RPC 请求发送 notifications/cancelled，并保持 requestId 与原请求编号及其 JSON 类型完全一致。桌面和桥接分别确认取消是否命中原等待。命中时取消通知和已取消的工具请求均不返回响应。若桌面已先完成自然状态回执，则原请求正常返回，迟到的取消不影响后续请求。桌面尚未接入且取消命中时，本轮配对会关闭，用户需重新开启共享。桌面已批准时，取消只结束状态查询，现有授权继续有效。宿主标准输入关闭或桥接进程退出时，本次配对立即关闭。
 
@@ -16,15 +18,15 @@
 
 `get_connection_status` 仅显示当前配对阶段 `awaiting_approval`、`approved` 或 `unavailable`。可传可选 `waitMs`（0 至 30000）进行一次短时等待，状态变化或超时后返回，连接获批后即使传入 `waitMs` 也立即返回。转写、试剪和导出等耗时任务请按原 `jobId` 间隔查询 `get_job`，不要把连接状态查询作为延时工具。`approved` 后仍须读取 `get_capabilities.actions` 确认当前能力。收到 `awaiting_approval` 时继续等待一次状态变化，不要求用户手动批准。收到 `unavailable` 时暂停工程操作，按下列入口恢复。仅历史核对授权跳过 `get_edit_context`。本轮共 35 项工具。有素材的工程默认只读 6 项，完整时间线获准整片操作后共 31 项，额外授权正文后 34 项，全授权含历史核对为 35 项。空时间线只提供可用的工程、导入、保存和任务核对工具，具体以 `actions` 为准。
 
-| 工具 | 读取范围 |
-| --- | --- |
-| `get_capabilities` | 动作名与版本、工程模式、页大小、消息上限和授权截止时间 |
-| `get_connection_status` | 当前短时配对阶段；不表示已授予的能力 |
-| `get_edit_context` | 一次性快照编号、不透明修订引用、选区类型、帧范围和全工程总帧数 |
-| `read_timeline` | 选区片段的临时编号、所用素材、轨道序号、类型、静音标志和切点。台词选区仅含主视频轨，可见单片段只返回该片段。默认整片仅含可见轨 |
-| `list_assets` | 当前选区内去重的素材，以首次使用顺序排列，不读未上轨的素材库 |
-| `inspect_asset` | 快照内指定素材的类型、全素材时长和音轨标志。图片或未知属性可以为空 |
-| `get_operation_receipt` | 用户单独批准完整工程历史核对后，按单个原操作号核对最小应用、导出、素材导入、保存或工程操作状态 |
+| 工具                    | 读取范围                                                                                                                       |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `get_capabilities`      | 动作名与版本、工程模式、页大小、消息上限和授权截止时间                                                                         |
+| `get_connection_status` | 当前短时配对阶段；不表示已授予的能力                                                                                           |
+| `get_edit_context`      | 一次性快照编号、不透明修订引用、选区类型、帧范围和全工程总帧数                                                                 |
+| `read_timeline`         | 选区片段的临时编号、所用素材、轨道序号、类型、静音标志和切点。台词选区仅含主视频轨，可见单片段只返回该片段。默认整片仅含可见轨 |
+| `list_assets`           | 当前选区内去重的素材，以首次使用顺序排列，不读未上轨的素材库                                                                   |
+| `inspect_asset`         | 快照内指定素材的类型、全素材时长和音轨标志。图片或未知属性可以为空                                                             |
+| `get_operation_receipt` | 用户单独批准完整工程历史核对后，按单个原操作号核对最小应用、导出、素材导入、保存或工程操作状态                                 |
 
 空工程的快照返回零帧和空区间，时间线及素材列表为空。获准整片操作的宿主可用 `get_project_status` 查询空时间线、保存状态及当前 MCP 任务编号。该工具不返回工程名、磁盘修订、路径或正文。
 
@@ -34,27 +36,27 @@
 
 两个列表要求 `snapshotId`，可成对传入 `startFrame` 与 `endFrame` 缩小读取窗口。`limit` 默认 20，取 1 至 50。后续页传上次的 `nextCursor` 并沿用原窗口和工具，返回 `null` 表示结束。上限 64 KiB，超长输入关闭该 stdio 会话。成功时返回 `structuredContent` 和等价 JSON 文本。业务失败返回 `isError: true`，文本中含 `code`、`message` 和 `retryable: false`。
 
-| 错误                    | 处理                                                 |
-| ----------------------- | ---------------------------------------------------- |
-| `invalid_input`         | 检查字段、帧区间和页大小，禁止传入额外参数           |
-| `permission_denied`     | 确认桌面已授权且素材在本次共享内。连接关闭后重新配对 |
+| 错误                    | 处理                                                   |
+| ----------------------- | ------------------------------------------------------ |
+| `invalid_input`         | 检查字段、帧区间和页大小，禁止传入额外参数             |
+| `permission_denied`     | 确认桌面已授权且素材在本次共享内。连接关闭后重新配对   |
 | `snapshot_stale`        | 连接仍获批时取新快照，从第一页读取。连接关闭时重新配对 |
-| `media_busy`            | 核实是否已受理，检查当前媒体占用与连接操作上限       |
-| `not_ready`             | 检查桌面响应和前置条件，查询超时不代表原操作失败                         |
-| `operation_unconfirmed` | 只按原操作号核对，不重放写请求                       |
-| `result_too_large`      | 缩小时间窗或页大小                                   |
+| `media_busy`            | 核实是否已受理，检查当前媒体占用与连接操作上限         |
+| `not_ready`             | 检查桌面响应和前置条件，查询超时不代表原操作失败       |
+| `operation_unconfirmed` | 只按原操作号核对，不重放写请求                         |
+| `result_too_large`      | 缩小时间窗或页大小                                     |
 
 桌面批准整片或独立历史授权后，须等相应处理器就绪才报告 `approved`。准备期间仍为 `awaiting_approval`。纯只读授权无需等待。外部共享授权从用户批准时起保持 30 分钟。本机固定 Agent 授权保持 24 小时，桌面重启、工程切换、账号切换、授权撤销或 Agent stdio 退出时立即失效。等待和查询不续期。
 
 桌面分发以 3 秒为受理回执截止时间，长任务仍按原号查进度。未领取的命令到期即失效，不能在窗口恢复后再执行。以下错误均为 `retryable: false`，不自动重放。
 
-| 传输与受理状态 | 宿主处理 |
-| --- | --- |
-| 无连接、请求未发出或权限已撤销 | 工程工具返回 `permission_denied`。有效状态查询在连接中断时返回 `unavailable` |
-| 明确未领取，含核验和取消 | `not_ready`，先检查桌面与前置条件 |
-| 纯查询已领取但缺回执 | `not_ready`，不能推断被查任务失败 |
+| 传输与受理状态                                                              | 宿主处理                                                                               |
+| --------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| 无连接、请求未发出或权限已撤销                                              | 工程工具返回 `permission_denied`。有效状态查询在连接中断时返回 `unavailable`           |
+| 明确未领取，含核验和取消                                                    | `not_ready`，先检查桌面与前置条件                                                      |
+| 纯查询已领取但缺回执                                                        | `not_ready`，不能推断被查任务失败                                                      |
 | 提交、应用、导出、素材导入、保存、工程操作或 `verify_export` 已领取但缺回执 | `operation_unconfirmed`，只按原 `operationId` 查询。核验虽有只读提示，仍会受理异步任务 |
-| `cancel_job` 已领取但缺回执 | `operation_unconfirmed`，按原 `jobId` 查询任务终态 |
+| `cancel_job` 已领取但缺回执                                                 | `operation_unconfirmed`，按原 `jobId` 查询任务终态                                     |
 
 部分发送或已发送后断线，无法证明是否领取时，按已领取但缺回执处理。回执必须早于桥接的 `waitMs + 5000` 毫秒截止时刻，普通请求为 5 秒。外部帧上限含换行共 64 KiB，内部会话封装另计。关闭标准输入立即释放桌面连接，已排队响应最多再等待 5 秒写出。
 
@@ -68,7 +70,7 @@
 
 Mac 用户在完整时间线勾选整片授权后，可使用[口播精剪](../../../skills/talking-fine-cut/SKILL.md)和[审片](../../../skills/video-review/SKILL.md)的调用流程。整片编辑工具都传本轮 `snapshotId`。连接状态和独立历史核对无需快照。整片精剪支持原速连续有声主轨和不超出片尾的配乐，最多 100 个剪后片段。候选有效期 15 分钟，应用前须完成桌面预览。
 
-- `transcribe_media` 生成连接内临时引用。桌面用户保存工程时，实录可随本机缓存保留，旧引用不能跨连接访问。`read_word_timings` 使用 `transcriptId` 分页读取时码、精度和本轮 `wordId`；未授权正文时不返回文字，单独授权正文后额外返回 `captionId`、`text` 和数字/金额/否定词的 `protected` 标记。`review_video` 报告工程与实录疑点，`unchecked` 表示未检查。`compared` 仅统计实录与字幕成功对齐的句数。分段原稿独立核对实录，分别用 `script_number_difference` 和 `script_wording_difference` 报告数字及措辞疑点。`script_unchecked` 表示该段无法可靠关联。没有分段原稿时这两项比对列入 `unchecked`。仅返回类别和帧位置，不返回三份正文、素材摘要或口播项目编号。
+- `transcribe_media` 生成连接内临时引用。桌面用户保存工程时，实录可随本机缓存保留，旧引用不能跨连接访问。`read_word_timings` 使用 `transcriptId` 分页读取时码、精度和本轮 `wordId`；未授权正文时不返回文字，单独授权正文后额外返回 `captionId`、`text` 和数字/金额/否定词的 `protected` 标记。`review_video` 报告工程与实录疑点，包含 `possible_repeat`、`possible_filler`、`possible_retake` 和 `possible_tangent`；`unchecked` 表示未检查。`compared` 仅统计实录与字幕成功对齐的句数。分段原稿独立核对实录，分别用 `script_number_difference` 和 `script_wording_difference` 报告数字及措辞疑点。`script_unchecked` 表示该段无法可靠关联。没有分段原稿时这两项比对列入 `unchecked`。仅返回类别和帧位置，不返回三份正文、素材摘要或口播项目编号。
 - `inspect_caption_settings` 需要整片授权，读取字幕显隐、字幕数量和样式字段，不返回任何字幕正文。`preview_caption_style` 可按 `fontSize`、`color`、`x`、`y`、`outlineWidth`、`outlineColor`、`background` 或 `visible` 生成待确认的字幕样式副本，不读取或修改字幕正文，不要求正文授权。两者都拒绝额外字段和越界值。候选生成后按原流程用 `review_edit` 查看。本机 Agent 调用 `request_apply_edits` 直接应用，外部共享才等待桌面确认，确认前工程保持不变。
 - `preview_transcript_edits` 接受本轮 `transcribe_media` 返回的 `transcriptId`，用本地实录生成待确认字幕。不要求正文授权，也不向宿主返回字幕文字。可传入 `style`，将字幕生成和样式更新放入同一个候选。再次转写后旧 `transcriptId` 返回 `snapshot_stale`。应用后字幕显示开启。请取得新快照，本机 Agent 直接保存，外部共享再请求用户确认保存。
 - `auto_edit` 自动试剪整片。指定停顿先用 `detect_pauses`，无字幕时须先完成本轮 `transcribe_media`。扣除留白与两端字幕占用后，净删减不足 2 帧的间隔不会进入整片试剪。选定后调用 `preview_edits`。传入 `operations` 数组，每项为 `{"type":"compress_pause","pauseId":"本次查询返回的 UUID"}`。批次共用外层 `keepMs`，默认为 400，按 30 fps 向上取整。
@@ -86,6 +88,18 @@ Mac 用户在完整时间线勾选整片授权后，可使用[口播精剪](../.
 - `request_project_action` 接受 `create`、`open`、`save_copy`，分别用于申请新建、打开和另存副本。打开由用户在桌面工程列表选择，宿主收不到列表、工程名称、编号或路径。新建和打开前须保存未保存修改，完成后当前共享关闭，目标工程须由本人重新授权。另存以当前草稿生成独立副本，名称由桌面生成并在确认框展示，原工程和当前连接保持不变。原操作回执留在发起工程。如果在未保存的草稿中发起并切换成功，原草稿可能不再可查，请在桌面核对。
 
 异步操作传独立 UUID 作为 `operationId`。按 `jobId` 调用 `get_job`，按 `operationId` 调用 `get_operation`，或用 `list_jobs` 查看当前连接内的记录。同号同参返回原任务。同号异参拒绝。结果不明时核对原操作，不自动重放。`cancel_job` 可取消转写和停顿试剪；`preview_caption_style` 与 `preview_transcript_edits` 只提交同步候选，不成为可取消的媒体任务。每个连接最多 100 次操作，同时仅一个任务，关闭清空连接内任务和候选引用。客户端断开不会撤销用户已经确认启动的文件导出。
+
+## 成片质检与修复候选
+
+用当前快照、最新一次导出的 `outputId` 和新的 `operationId` 调用 `verify_export`。只在 `status: "succeeded"` 且 `fullDecode: true` 的核验回执中读取可选的 `quality`。当前连接的 `get_job`、`get_operation` 和 `list_jobs.items` 遵守同一规则。普通导出、运行中、失败、取消和历史回执都没有该字段。旧回执仍有效，缺少报告时应说明质检结果未知。`list_jobs` 的 `limit` 默认 20，取 1 至 50。整帧上限为 64 KiB，按 UTF-8 计入 JSON 文本、结构化结果、最长请求 ID 的转义和换行，实际条数可能少于 `limit`。将返回的 `nextOffset` 作为下一页的 `offset`，直到 `nextOffset` 为 `null`。
+
+- `version: 1` 的 `score` 是 0 至 100 的整数规则分。`checks` 只列出实际执行且可见的检查，未列出项不能推断为通过。`issues` 最多 8 条，`truncated: true` 表示仅展示部分疑点，翻页查询任务不会补齐同一份报告。高分或空列表都不能代替试听和看画面。
+- 每条疑点只有 `kind`、`severity`（`warning` 或 `review`）、`startFrame` 和 `endFrame`。范围是成片帧 `[startFrame, endFrame)`，按 `fps: 30`、`offset: 0` 定位。若版本未知、字段不合法、`frames` 与核验回执不一致，或不满足 `0 <= startFrame < endFrame <= frames`，忽略整份报告。变速后成片帧与源帧可能不同，不可直接把疑点帧号当剪切点。
+- 报告不含正文、路径、素材标识或服务信息。未授权正文时不提供字幕和剪点类检查与疑点。只使用当前 `get_capabilities.actions` 已授权的动作，缺少所需权限或无法定位时停在说明疑点这一步。
+
+1. 让用户回看疑点前后。若 `music_mask` 确实是配乐盖住对白，在允许的范围内用 `read_timeline` 核对本轮 `clipId`，按授权用 `preview_timeline` 的 `volume` 动作试调该片段。字幕位置有问题时，可先查 `inspect_caption_settings`，再用 `preview_caption_style` 试调全局字号或位置。报告不会自动改工程，黑场或静止也可能是创作安排。
+2. 用 `get_job` 取得成功的 `candidateId`，调用 `review_edit`，向用户说明影响范围并请其核对桌面同版预览。取得明确确认后才用当前 `snapshotId`、新 `operationId` 和该 `candidateId` 调用 `request_apply_edits`。本机 Agent 可能直接应用，不能依赖第二次弹窗。外部共享仍须用户在桌面确认。
+3. 应用后获取新快照，按授权保存、另行导出，用新 `outputId` 重新核验。原报告只对应原成片。
 
 ## 已保存成片的本机复查
 

@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { OptionSelect, Button, Icon, IconButton, Switch } from '@/components/ui';
 import { BusyButton } from '@/components/Loading';
 import { TimeInput } from '@/components/TemplateItemProperties';
+import { timelineLimits, type TimelineFps } from '@/domain/timeline';
 import type { EditorController } from '@/pages/smartEdit/lib/editorController';
 import type { MultitrackEditing } from '@/pages/smartEdit/hooks/useMultitrack';
 import { invoke, isDesktop, type LocalAsset } from '@/native';
@@ -16,8 +17,13 @@ import { AudioEffects } from '@/pages/smartEdit/components/MultitrackProperties/
 import { VisualEffects } from '@/pages/smartEdit/components/MultitrackProperties/components/VisualEffects';
 import { PlaybackEffects } from '@/pages/smartEdit/components/MultitrackProperties/components/PlaybackEffects';
 import SelectionSummary from '@/pages/smartEdit/components/MultitrackProperties/components/SelectionSummary';
-import KeyframeEditor from '@/pages/smartEdit/components/MultitrackProperties/components/KeyframeEditor';
-import { ClipTiming } from '@/pages/smartEdit/components/MultitrackProperties/components/ClipTiming';
+import KeyframeEditor, {
+  type KeyframePreset,
+} from '@/pages/smartEdit/components/MultitrackProperties/components/KeyframeEditor';
+import {
+  BatchTransitionPresets,
+  ClipTiming,
+} from '@/pages/smartEdit/components/MultitrackProperties/components/ClipTiming';
 import {
   clipTiming,
   type TransitionMode,
@@ -36,6 +42,7 @@ type MultitrackPropertiesProps = {
   locked: boolean;
 };
 
+const frameRates = [24, 25, 30, 50, 60] as const satisfies readonly TimelineFps[];
 const formats = [
   [1920, 1080, '横屏 16:9'],
   [1080, 1920, '竖屏 9:16'],
@@ -48,6 +55,7 @@ const formats = [
 export function MultitrackProperties({ app, editing, onSplit, locked }: MultitrackPropertiesProps) {
   const { clip, t, patch } = editing;
   const [copied, copy] = useState<EffectCopy>();
+  const [keyframePreset, setKeyframePreset] = useState<KeyframePreset>();
   // 同一片段重新选中后按原先选择的方式恢复。该选择只属于本次检查器会话。
   const [modes, setModes] = useState<Record<string, TransitionMode>>({});
   const selection = clip
@@ -55,6 +63,7 @@ export function MultitrackProperties({ app, editing, onSplit, locked }: Multitra
     : '';
   const track = t.tracks.find((item) => item.id === clip?.track);
   const readOnly = locked || (!!clip && (!track || !!track.locked));
+  const hasContent = t.clips.length > 0 || Boolean(t.adjustments?.length || t.graphics?.length);
   const asset = clip && app.assets[clip.asset];
   const audioOnly = track?.kind === 'audio';
   const image = asset?.kind === 'image';
@@ -68,7 +77,7 @@ export function MultitrackProperties({ app, editing, onSplit, locked }: Multitra
         patch(clip.id, { effects: mergeEffects(clip.effects, changes) });
     },
   };
-  const timing = clip && clipTiming(clip, app.timeMap, asset);
+  const timing = clip && clipTiming(clip, app.timeMap, asset, app.timeline?.fps);
 
   return (
     <fieldset className="clip-inspector" disabled={readOnly} aria-label="片段属性">
@@ -90,8 +99,32 @@ export function MultitrackProperties({ app, editing, onSplit, locked }: Multitra
           ))}
         </OptionSelect>
       </div>
+      <div className="clip-choice">
+        <span>工程帧率</span>
+        <OptionSelect
+          aria-label="工程帧率"
+          disabled={readOnly || hasContent}
+          value={String(t.fps)}
+          onChange={(value) => {
+            const fps = frameRates.find((rate) => String(rate) === value);
+            if (!readOnly && !hasContent && fps && fps !== t.fps) app.setTimeline({ ...t, fps });
+          }}
+        >
+          {frameRates.map((rate) => (
+            <option key={rate} value={String(rate)}>
+              {rate} fps
+            </option>
+          ))}
+        </OptionSelect>
+      </div>
+      {hasContent && (
+        <p className="clip-note">为保持片段时码，工程帧率仅可在空时间线中修改。导出时可另选帧率。</p>
+      )}
       {editing.selectedIds.length > 1 ? (
-        <SelectionSummary app={app} editing={editing} locked={readOnly} />
+        <>
+          <SelectionSummary app={app} editing={editing} locked={readOnly} />
+          <BatchTransitionPresets app={app} editing={editing} locked={readOnly} />
+        </>
       ) : clip && editor && timing ? (
         <div key={selection} className="clip-selection">
           <div className="clip-summary">
@@ -199,6 +232,11 @@ export function MultitrackProperties({ app, editing, onSplit, locked }: Multitra
                       invoke<LocalAsset | null>('choose_media', { slot: clip.asset })
                     );
                     if (!replacement) return;
+                    if (
+                      replacement.kind !== 'image' &&
+                      (replacement.duration ?? 0) > timelineLimits.assetSeconds
+                    )
+                      throw Error('单个素材不能超过 60 分钟。');
                     const uses = t.clips.filter((item) => item.asset === clip.asset);
                     const detached = uses.some((item) => item.detachedFrom || item.audioDetached);
                     if (detached && (replacement.kind !== 'video' || !replacement.has_audio))
@@ -253,6 +291,9 @@ export function MultitrackProperties({ app, editing, onSplit, locked }: Multitra
             audioOnly={audioOnly}
           />
           <KeyframeEditor
+            preset={keyframePreset}
+            onCopyPreset={setKeyframePreset}
+            fps={t.fps}
             editor={editor}
             frame={editing.frame}
             audioOnly={audioOnly || editing.linkedSelection}

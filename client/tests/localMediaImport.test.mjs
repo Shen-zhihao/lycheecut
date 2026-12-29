@@ -13,12 +13,10 @@ const hooks = registerHooks({
     return next(name, context);
   },
 });
-const { planLibraryImport, libraryImportResult, readPreparation, readCommit, isCurrentDraft } = await import(
-  '@/pages/smartEdit/lib/localMediaImport'
-);
-const { appendImportedMedia, libraryAssets, retainMedia, relinkLibraryAsset } = await import(
-  '@/lib/editorMedia'
-);
+const { planLibraryImport, libraryImportResult, readPreparation, readCommit, isCurrentDraft } =
+  await import('@/pages/smartEdit/lib/localMediaImport');
+const { appendImportedMedia, libraryAssets, retainMedia, relinkLibraryAsset } =
+  await import('@/lib/editorMedia');
 const { emptyTimeline } = await import('@/domain/timeline');
 const { captureMcpSelection } = await import('@/pages/smartEdit/lib/mcpSelection');
 hooks.deregister();
@@ -56,15 +54,15 @@ function finish(assets, candidates, timeline = emptyTimeline()) {
   }));
   return libraryImportResult(timeline, assets, plan, { files: committed, failures: [] }, []);
 }
-test('99 份素材遇到一份重复、两份新增时，限额只影响第二份新增', () => {
-  const current = library(99);
+test('1023 份素材遇到一份重复、两份新增时，限额只影响第二份新增', () => {
+  const current = library(1023);
   const timeline = emptyTimeline();
-  const result = finish(current, [candidate(1), candidate(101), candidate(102)], timeline);
+  const result = finish(current, [candidate(1), candidate(1025), candidate(1026)], timeline);
   assert.deepEqual(result.summary, { added: 1, duplicates: 1, skipped: 1, failed: 0 });
-  assert.equal(libraryAssets(result.assets).length, 100);
-  assert.equal(result.assets.lib_100.sha256, digest(101));
+  assert.equal(libraryAssets(result.assets).length, 1024);
+  assert.equal(result.assets.lib_1024.sha256, digest(1025));
   assert.equal(result.timeline, timeline);
-  assert.equal(Object.keys(current).length, 99);
+  assert.equal(Object.keys(current).length, 1023);
   assert.match(result.message, /请新建工程/);
 });
 test('缺失项只提示手动重连，摘要相同扩展名不同仍去重，不污染原草稿', () => {
@@ -119,17 +117,17 @@ test('远程导入按扫描顺序加入主轨，普通导入仍只入库', () =>
     [digest(30), digest(31)]
   );
 });
-test('100 段在轨不影响入库，槽位最多 256，库满或全重复保持原引用', () => {
-  const many = Object.fromEntries(Array.from({ length: 255 }, (_, i) => ['asset_' + i, file(1)]));
+test('100 段在轨不影响入库，槽位最多 1024，库满或全重复保持原引用', () => {
+  const many = Object.fromEntries(Array.from({ length: 1023 }, (_, i) => ['asset_' + i, file(1)]));
   const timeline = { ...emptyTimeline(), clips: Array(100).fill({ asset: 'asset_1' }) };
   const result = finish(many, [candidate(2), candidate(3)], timeline);
-  assert.equal(Object.keys(result.assets).length, 256);
+  assert.equal(Object.keys(result.assets).length, 1024);
   assert.equal(result.timeline, timeline);
   assert.equal(result.summary.added, 1);
   assert.equal(finish(result.assets, [candidate(4)]).assets, result.assets);
   assert.equal(finish(many, [candidate(1)]).assets, many);
-  const full = library(100);
-  assert.equal(finish(full, [candidate(101)]).assets, full);
+  const full = library(1024);
+  assert.equal(finish(full, [candidate(1025)]).assets, full);
 });
 test('只接受候选内且身份、属性一致的原生回包，部分失败不冒充成功', () => {
   const a = candidate(20),
@@ -520,11 +518,11 @@ test('从空镜直接重连保留旧库条目和显示名，同一素材所有�
   );
   assert.ok(Object.values(restored).every((item) => !item.missing && item.name === original.name));
 });
-test('满 256 个槽位后手动上轨不会产生无法保存的第 257 个槽位', () => {
-  const assets = Object.fromEntries(Array.from({ length: 255 }, (_, i) => ['asset_' + i, file(1)]));
+test('满 1024 个槽位后手动上轨不会产生无法保存的第 1025 个槽位', () => {
+  const assets = Object.fromEntries(Array.from({ length: 1023 }, (_, i) => ['asset_' + i, file(1)]));
   assets.lib_1 = file(2);
   const next = appendImportedMedia(emptyTimeline(), assets, [file(2)]);
-  assert.ok(Object.keys(next.assets).length <= 256);
+  assert.ok(Object.keys(next.assets).length <= 1024);
 });
 
 test('旧模板关联也避开空片段槽位，满槽重连原 ID 仍可保存', () => {
@@ -533,11 +531,11 @@ test('旧模板关联也避开空片段槽位，满槽重连原 ID 仍可保存'
   assert.equal(retained.lib_1, undefined);
   assert.equal(retained.lib_2.sha256, digest(1));
   const previous = { ...file(1, '本地视频 01'), missing: true, path: '' };
-  const full = Object.fromEntries(Array.from({ length: 254 }, (_, i) => ['asset_' + i, previous]));
+  const full = Object.fromEntries(Array.from({ length: 1022 }, (_, i) => ['asset_' + i, previous]));
   full.main = previous;
   full.lib_2 = previous;
   const next = relinkLibraryAsset(full, 'main', file(1), timeline);
-  assert.equal(Object.keys(next).length, 256);
+  assert.equal(Object.keys(next).length, 1024);
   assert.ok(Object.values(next).every((item) => item.name === previous.name && !item.missing));
   assert.throws(() => relinkLibraryAsset(full, 'main', file(3), timeline));
 });

@@ -1,5 +1,6 @@
 // MCP 只读工具直接由原生端回答。整片工具走授权连接的临时操作表，模型不接触本机路径或确认凭据。
 import { reviewLines } from '@/domain/editReview';
+import { parseQuality, type QualityReport } from '@/domain/exportQuality';
 import type { McpActivity } from '@/domain/editorControl';
 import { pruneEditReceipts, type EditReceipt, type OperationReceipts } from '@/domain/editReceipts';
 import type { EditorController, ProjectActionRequest } from '@/pages/smartEdit/lib/editorController';
@@ -13,6 +14,7 @@ import {
 import type { WholeEditor } from '@/pages/smartEdit/hooks/useWholeEdit';
 import type { TimelineSpeech } from '@/domain/timelineSpeech';
 import { semanticWordItem, semanticWords } from '@/domain/semanticEdit';
+import { captionCleanupFindings } from '@/domain/semanticCleanup';
 import type { WholeResult } from './index';
 import {
   captionSettings,
@@ -41,6 +43,7 @@ type Job = {
     | 'preview_failed';
   summary?: ImportSummary;
   fullDecode?: boolean;
+  quality?: QualityReport;
   audioSamples?: number;
   subtitles?: boolean;
   candidateId?: string;
@@ -224,11 +227,11 @@ export function createEditingSession(
       limit > 50
     )
       return invalid;
-    const page = (rows: unknown[]) => ({
+    const page = (rows: unknown[], count = limit) => ({
       status: 'succeeded',
-      items: rows.slice(offset, offset + limit),
+      items: rows.slice(offset, offset + count),
       total: rows.length,
-      nextOffset: offset + limit < rows.length ? offset + limit : null,
+      nextOffset: offset + count < rows.length ? offset + count : null,
     });
     if (name === 'get_operation') {
       if (!allowed(args, 'operationId') || typeof args.operationId !== 'string') return invalid;
@@ -257,8 +260,31 @@ export function createEditingSession(
         stage: found === running ? editor.progress || app.speechProgress || found.status : found.status,
       };
     }
-    if (name === 'list_jobs')
-      return allowed(args, 'limit', 'offset') ? page([...jobs.values()].map((item) => item.job)) : invalid;
+    if (name === 'list_jobs') {
+      if (!allowed(args, 'limit', 'offset')) return invalid;
+      const rows = [...jobs.values()].map((item) => item.job);
+      const encoder = new TextEncoder();
+      const fits = (count: number) => {
+        const data = page(rows, count);
+        const result = {
+          content: [{ type: 'text', text: JSON.stringify(data) }],
+          structuredContent: data,
+          isError: false,
+        };
+        // 桥接的请求 ID 最多 256 字节，控制字符转义后每字节占 6 字节，帧末还含换行。
+        const frame = { jsonrpc: '2.0', id: '\x01'.repeat(256), result };
+        return encoder.encode(JSON.stringify(frame)).byteLength + 1 <= 64 * 1024;
+      };
+      let upper = Math.min(limit, rows.length - offset);
+      if (upper <= 0 || fits(upper)) return page(rows);
+      let lower = 0;
+      while (lower + 1 < upper) {
+        const count = Math.floor((lower + upper) / 2);
+        if (fits(count)) lower = count;
+        else upper = count;
+      }
+      return lower ? page(rows, lower) : { code: 'result_too_large' };
+    }
     if (name === 'list_edit_workflows') {
       if (!allowed(args)) return invalid;
       return {
@@ -307,7 +333,7 @@ export function createEditingSession(
       if (!allowed(args)) return invalid;
       const { id, dirty } = app.editorProject;
       return {
-        timelineEmpty: !app.timeline?.clips.length,
+        timelineEmpty: !app.timeline?.clips.length && !app.timeline?.graphics?.length,
         saveState: dirty ? 'modified' : id ? 'saved' : 'unsaved',
         activeJobId: running?.jobId ?? null,
       };
@@ -408,6 +434,7 @@ export function createEditingSession(
         if (/^(嗯+|呃+|啊+|那个|就是)[，。！？… ]*$/u.test(caption.text.trim()))
           rows.push({ kind: 'possible_filler', startFrame });
       });
+      if (captions) rows.push(...captionCleanupFindings(captions));
       const checks = [
         'short_clip',
         'missing_asset',
@@ -415,6 +442,8 @@ export function createEditingSession(
         'possible_repeat',
         'overlap',
         'possible_filler',
+        'possible_retake',
+        'possible_tangent',
       ];
       const speechChecks = ['no_speech', 'unavailable', 'missing_caption'];
       const contentChecks = ['number_difference', 'wording_difference'];
@@ -804,7 +833,33 @@ export function createEditingSession(
             job.reason = 'verification_failed';
             return;
           }
-          Object.assign(job, verification);
+          const { quality: raw, ...verified } = verification;
+          Object.assign(job, verified);
+          const full = parseQuality(raw, verified.frames);
+          if (full?.fps === 30 && full.offset === 0 && verified.fullDecode === true) {
+            const issues = full.issues.filter(
+              (issue) => access.script || (!issue.kind.startsWith('caption_') && issue.kind !== 'cut_speech')
+            );
+            const checks = full.checks.filter(
+              (check) => access.script || (check !== 'captions' && check !== 'cuts')
+            );
+            const removed = checks.length !== full.checks.length || issues.length !== full.issues.length;
+            const groups = new Map<string, number>();
+            for (const issue of issues)
+              groups.set(
+                issue.kind,
+                Math.min(25, (groups.get(issue.kind) ?? 0) + (issue.severity === 'warning' ? 8 : 3))
+              );
+            job.quality = {
+              ...full,
+              checks,
+              issues: issues.slice(0, 8),
+              score: removed
+                ? Math.max(0, 100 - [...groups.values()].reduce((sum, n) => sum + n, 0))
+                : full.score,
+              truncated: full.truncated || issues.length > 8,
+            };
+          }
         } else if (name === 'request_export') {
           if (
             (!direct &&

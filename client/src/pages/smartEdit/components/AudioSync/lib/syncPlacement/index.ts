@@ -1,6 +1,6 @@
 // 按时间线源帧筛选参考录音，确认时重新检查工程、素材、关联和目标轨空位。
 import type { MultitrackTimeline } from '@/domain/multitrack';
-import type { TimelineClip } from '@/domain/timeline';
+import { timelineLimits, type TimelineClip } from '@/domain/timeline';
 import type { WaveformMatch } from '@/pages/smartEdit/lib/audioWorkbench';
 import { checkClip } from '@/pages/smartEdit/lib/clipOperations/selection.ts';
 import type { EditorController } from '@/pages/smartEdit/lib/editorController';
@@ -53,7 +53,7 @@ export function syncSources(
       (effects?.ramp && effects.ramp !== 'normal')
     )
       return '请先取消片段变速或倒放。';
-    if (item.duration < 30) return '选段不足 1 秒，请保留更长的共同录音。';
+    if (item.duration < timeline.fps) return '选段不足 1 秒，请保留更长的共同录音。';
     try {
       const asset = checkClip(timeline, assets, item);
       if (asset.kind === 'image' || (asset.kind === 'video' && !asset.has_audio)) return '素材没有可用原声。';
@@ -76,6 +76,7 @@ export function syncSources(
     app.editorProject.generation,
     app.timelineBook.activeId,
     app.editorRevision,
+    timeline.fps,
     ...[clip, reference].map((item) => [
       item.id,
       item.track,
@@ -105,10 +106,16 @@ export function planSync(
   const { reference } = current;
   const { offsetFrames, matchedFrames, confidence } = match;
   const overlap = Math.min(reference.duration, offsetFrames + target.duration) - Math.max(0, offsetFrames);
-  if (!(confidence >= 0.5 && matchedFrames >= 15 && matchedFrames <= overlap && overlap >= 30))
+  if (!(
+    confidence >= 0.5 &&
+    matchedFrames >= timeline.fps / 2 &&
+    matchedFrames <= overlap &&
+    overlap >= timeline.fps
+  ))
     throw Error('共同录音不足或匹配可信度过低，请换一个参考片段。');
   const start = reference.start + offsetFrames;
-  if (start < 0 || start + target.duration > 108000) throw Error('同步位置超出时间线范围，无法移动。');
+  if (start < 0 || start + target.duration > timeline.fps * timelineLimits.projectSeconds)
+    throw Error('同步位置超出时间线范围，无法移动。');
   if (start === target.start) return timeline;
   const moved = { ...target, start };
   if (occupied(timeline, moved)) throw Error('同步位置已被本轨其他片段占用，请先腾出空间。');

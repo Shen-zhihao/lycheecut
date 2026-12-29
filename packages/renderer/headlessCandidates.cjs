@@ -9,7 +9,7 @@ const { alignedSegments, wholeSource } = require('./runtime/wholeEdit.js');
 const { validateTimeline } = require('./timeline.cjs');
 const { parseTimelineProposal } = shared('timelineEditing');
 const { cutSentences, transcriptSource, subtitleReview } = shared('multitrack');
-const { splitClip } = shared('timeline');
+const { splitClip, timelineFrames } = shared('timeline');
 const { semanticWords, planSemanticEdits, SemanticEditError } = shared('semanticEdit');
 const { protectedText } = shared('speechSelection');
 const { readSpeech } = shared('timelineSpeech');
@@ -161,7 +161,28 @@ function wordCandidate(source, editing, rows) {
   }
   let result;
   try {
-    result = planSemanticEdits(timeline, { ...editing, captions }, words, requests, speech.unverified);
+    // 原生端本轮转写包含静音证据。手动指定的词段无法安全落刀时整批拒绝。
+    const ranges =
+      speech.quietEdges &&
+      new Map(
+        requests.map((request, index) => [
+          index,
+          require('./semanticGuard.cjs').safeRange(
+            words,
+            request.wordIds.map((id) => words[Number(id.slice(1)) - 1]),
+            speech,
+            frames
+          ),
+        ])
+      );
+    result = planSemanticEdits(
+      timeline,
+      { ...editing, captions },
+      words,
+      requests,
+      speech.unverified,
+      ranges
+    );
   } catch (error) {
     throw Error(error instanceof SemanticEditError ? error.code : 'not_ready');
   }
@@ -234,8 +255,7 @@ function scriptCaptions(source) {
       rows = rows.map((row, index) => ({ ...row, id: 'speech_' + index }));
     const ids = rows.map(rowId);
     const captions = normalizeCaptions(rows);
-    const duration =
-      Math.max(...source.timeline.clips.map((clip) => clip.start + clip.duration)) / source.timeline.fps;
+    const duration = timelineFrames(source.timeline) / source.timeline.fps;
     if (captions.some((row) => row.end > duration + 1e-6)) throw Error('not_ready');
     return { captions, ids, fromSpeech };
   } catch {

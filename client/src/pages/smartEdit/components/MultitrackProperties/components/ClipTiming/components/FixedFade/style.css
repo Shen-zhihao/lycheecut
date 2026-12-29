@@ -1,0 +1,9 @@
+.transition-fade > summary {
+  color: var(--hint);
+  cursor: pointer;
+  font-size: var(--font-small);
+  line-height: var(--control-small);
+}
+.transition-fade > :not(summary) {
+  margin-top: var(--space-1);
+}

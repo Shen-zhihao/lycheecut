@@ -103,7 +103,7 @@ test('按整数帧显示实际倍率，拦截非法参数、素材不足、离�
       item.timeline.clips[0].asset = 'still';
     },
     (item) => {
-      item.timeline.clips[0].start = 107900;
+      item.timeline.clips[0].start = 7200 * item.timeline.fps - 100;
     },
   ]) {
     const bad = structuredClone(app);

@@ -1,0 +1,177 @@
+/* 图文检查器沿用工作区令牌，按属性栏可用宽度排列控件。 */
+.graphics-workspace {
+  --control-height: var(--control-small);
+  --radius-control: var(--space-2);
+  container: graphics / inline-size;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  width: 100%;
+  min-width: 0;
+  color: var(--hint);
+  font-size: var(--font-small);
+  font-variant-numeric: tabular-nums;
+}
+.graphics-workspace small,
+.graphics-workspace .graphic-note {
+  font-size: var(--font-caption);
+  line-height: 1.5;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.graphics-workspace [role='alert'] {
+  color: var(--err);
+  grid-column: 1 / -1;
+}
+.graphic-heading,
+.graphic-actions,
+.graphic-text > span,
+.graphics-workspace .graphic-color {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  justify-content: space-between;
+  min-width: 0;
+}
+.graphic-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+  align-items: start;
+}
+.graphic-grid-three {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-1);
+}
+.graphics-workspace .graphic-grid-three .ui-button {
+  padding-inline: var(--space-1);
+}
+.graphic-actions {
+  justify-content: flex-start;
+  flex-wrap: wrap;
+}
+.graphic-actions .ui-button:last-child {
+  margin-inline-start: auto;
+}
+.graphics-workspace .graphic-layer-list {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  max-height: calc(4 * var(--control-small));
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--raise);
+}
+.graphics-workspace .graphic-layer {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: var(--space-2);
+  align-items: center;
+  text-align: start;
+  padding: var(--space-1) var(--space-2);
+  min-height: var(--control-small);
+  color: var(--hint);
+  font-size: var(--font-small);
+}
+.graphic-layer > span,
+.graphic-image-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.graphic-layer:enabled:hover,
+.graphic-color:enabled:hover {
+  background: var(--soft);
+}
+.graphics-workspace .graphic-layer[aria-pressed='true'] {
+  background: var(--accent-soft);
+  color: var(--primary);
+  font-weight: 600;
+  box-shadow: inset 3px 0 currentColor;
+}
+.graphics-workspace .graphic-layer:focus-visible {
+  outline-offset: -2px;
+}
+.graphics-workspace label:not(.check),
+.graphics-workspace .graphic-grid .clip-choice {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  align-items: stretch;
+  min-width: 0;
+}
+.graphics-workspace label.ui-switch:not(.check) {
+  flex-direction: row;
+  align-items: center;
+  gap: var(--space-2);
+}
+.graphics-workspace .ui-input,
+.graphics-workspace .ui-select-trigger {
+  padding: 0 var(--space-2);
+  font-size: var(--font-small);
+  min-height: var(--control-small);
+  height: var(--control-small);
+  background: var(--raise);
+}
+.graphics-workspace .ui-textarea {
+  min-height: calc(2 * var(--control-small));
+  height: auto;
+  padding-block: var(--space-1);
+}
+.graphics-workspace .graphic-color {
+  justify-content: flex-start;
+  padding: var(--space-1) var(--space-2);
+  background: var(--raise);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  color: var(--hint);
+  min-height: var(--control-small);
+}
+.graphic-color code {
+  margin-inline-start: auto;
+  font: var(--font-caption) var(--mono);
+}
+.graphic-swatch {
+  width: var(--space-4);
+  height: var(--space-4);
+  border-radius: var(--space-1);
+  border: 1px solid var(--line-control);
+}
+.graphic-color-form {
+  display: grid;
+  grid-template-columns: var(--control-large) minmax(0, 1fr);
+  align-items: end;
+  gap: var(--space-3);
+}
+.graphic-color-form input[type='color'] {
+  padding: var(--space-1);
+  cursor: pointer;
+}
+.graphic-number {
+  min-width: 0;
+}
+.graphic-number[data-slider] {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(7em, 1fr);
+  align-items: end;
+  gap: var(--space-2);
+}
+.graphics-workspace input[type='range'] {
+  margin: 0;
+  accent-color: var(--primary);
+  height: var(--control-small);
+}
+@container graphics (max-width: 200px) {
+  .graphic-grid-three {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .graphic-grid:not(.graphic-grid-three) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .graphic-text > span {
+    flex-wrap: wrap;
+  }
+}

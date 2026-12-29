@@ -140,11 +140,11 @@ test('Q/W 拒绝越界播放头、跨剪点字幕、淡变及穿过相邻转场�
   assert.throws(() => ripple(app, 'trimTail', 90), /转场|叠化/);
 });
 
-test('满 100 段也能执行不增加片段的修剪，保留原选择和片尾素材对齐', () => {
+test('满 1000 段也能执行不增加片段的修剪，保留原选择和片尾素材对齐', () => {
   const app = project();
-  for (let i = 0; i < 97; i++) app.timeline.clips.push(clip('extra' + i, i * 60, { track: 'v2' }));
+  for (let i = 0; i < 997; i++) app.timeline.clips.push(clip('extra' + i, i * 60, { track: 'v2' }));
   const result = ripple(app, 'trimHead', 80).timeline;
-  assert.equal(result.clips.length, 100);
+  assert.equal(result.clips.length, 1000);
   assert.deepEqual(result.clips[1], clip('middle', 60, { in: 110, duration: 40 }));
 });
 
@@ -542,7 +542,7 @@ test('Q/W 拒绝重新起算的变速曲线与被裁掉的定格，不生成越�
   for (const effects of [
     { ramp: 'fastMiddle' },
     { freeze: 5 },
-    { keyframes: { x: [{ frame: 20, value: 5 }] }, keyframeOffset: 107990 },
+    { keyframes: { x: [{ frame: 20, value: 5 }] }, keyframeOffset: 7200 * app.timeline.fps - 10 },
   ]) {
     app.timeline.clips[1].effects = effects;
     assert.throws(() => ripple(app, 'trimHead', 90), /变速|定格|关键帧/);

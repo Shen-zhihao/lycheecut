@@ -11,7 +11,7 @@ const ffmpeg = process.env.LIKEAI_FFMPEG ?? 'ffmpeg';
 test('峰值请求只接受有音频的单个区间', () => {
   const args = { kind: 'video', hash: 'a'.repeat(64), mode: 'peak', count: 1, start: 1, end: 3 };
   assert.equal(validate(args), args);
-  for (const values of [{ count: 2 }, { kind: 'image' }, { start: 3 }, { end: 603 }]) {
+  for (const values of [{ count: 2 }, { kind: 'image' }, { start: 3 }, { end: 3603 }]) {
     assert.throws(() => validate({ ...args, ...values }));
   }
 });

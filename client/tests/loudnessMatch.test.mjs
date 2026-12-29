@@ -48,6 +48,25 @@ test('非整秒入点的静音区间不混入相邻采样，短片段仍可提�
   assert.ok(Number.isFinite(short.truePeak) && short.truePeak > -7);
 });
 
+test('按工程帧率取非整秒静音段，拒绝越过单素材一小时上限的组合', async (context) => {
+  for (const fps of [24, 25, 30, 50, 60]) {
+    const samples = 48000 / fps;
+    const path = syntheticWave(
+      context,
+      `if(between(n,${samples},${48000 + samples - 1}),0,0.5)*cos(2*PI*500*t)`
+    );
+    const source = { path, in: 1, duration: fps };
+    assert.deepEqual(await measureClip(ffmpeg, source, context.signal, fps), {
+      integrated: null,
+      truePeak: null,
+    });
+    await assert.rejects(
+      measureClip(ffmpeg, { ...source, in: fps * 3599 + 1 }, context.signal, fps),
+      /选段范围/
+    );
+  }
+});
+
 test('四分之一采样率的错相信号能检出高于采样峰值的真峰值', async (context) => {
   const wave = '0.5*sin(2*PI*12000*t+PI/4)';
   const path = syntheticWave(context, wave + '|' + wave);

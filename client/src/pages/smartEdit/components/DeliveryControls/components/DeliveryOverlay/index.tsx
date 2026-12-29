@@ -1,6 +1,6 @@
 // 覆盖在等比预览画面内，使用指针捕获和键盘沿可裁切方向移动取景框。
 import { useLayoutEffect, useRef } from 'react';
-import { dragOffset } from '@/domain/delivery';
+import { dragOffset, followOffset } from '@/domain/delivery';
 import type { DeliveryProps } from '@/pages/smartEdit/components/DeliveryControls';
 
 type Drag = {
@@ -10,7 +10,7 @@ type Drag = {
   travel: number;
 };
 
-export function DeliveryOverlay({ state, disabled }: DeliveryProps) {
+export function DeliveryOverlay({ state, disabled, frame }: DeliveryProps & { frame: number }) {
   const { source, crop, options, update } = state;
   const drag = useRef<Drag | undefined>(undefined);
   useLayoutEffect(() => {
@@ -18,11 +18,12 @@ export function DeliveryOverlay({ state, disabled }: DeliveryProps) {
   }, [disabled, options.size, source.width, source.height]);
 
   const horizontal = crop.width < 1;
-  if ((!horizontal && crop.height === 1) || !source.clips.length) return null;
+  if ((!horizontal && crop.height === 1) || (!source.clips.length && !source.graphics?.length)) return null;
   const coordinate = horizontal ? 'clientX' : 'clientY';
   const dimension = horizontal ? 'width' : 'height';
   const aspect = source.width / source.height;
-  const offset = options.offset;
+  const follow = state.value?.follow;
+  const offset = follow ? followOffset(follow, frame - (state.value?.start ?? 0)) : options.offset;
   const label = horizontal ? '水平取景' : '垂直取景';
 
   return (
@@ -37,8 +38,8 @@ export function DeliveryOverlay({ state, disabled }: DeliveryProps) {
         <div
           className="delivery-window"
           style={{
-            left: crop.left * 100 + '%',
-            top: crop.top * 100 + '%',
+            left: (1 - crop.width) * offset * 100 + '%',
+            top: (1 - crop.height) * offset * 100 + '%',
             width: crop.width * 100 + '%',
             height: crop.height * 100 + '%',
           }}

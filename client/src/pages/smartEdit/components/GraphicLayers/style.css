@@ -1,0 +1,93 @@
+.multitrack-time .editor-track-row.graphic-lane {
+  height: calc(var(--control-small) + var(--space-1));
+  min-height: var(--control-small);
+  color: var(--run);
+}
+.graphic-lane .track-label {
+  gap: var(--space-1);
+}
+.graphic-lane-body {
+  position: relative;
+  min-width: 0;
+  flex: 1;
+  background: var(--raise);
+}
+.graphic-track-title,
+.graphic-lane-item {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  font: 500 var(--font-caption) / 1 var(--font);
+  text-align: left;
+  overflow: hidden;
+  color: var(--ink);
+  cursor: pointer;
+}
+.graphic-track-title {
+  flex: 1;
+  min-width: 0;
+  background: transparent;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.graphic-lane-item {
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  border: 1px solid color-mix(in srgb, currentColor 50%, transparent);
+  border-radius: var(--space-1);
+  background: var(--run-soft);
+  color: var(--run);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+.graphic-lane-item:active {
+  cursor: grabbing;
+}
+.graphic-lane-item[aria-pressed='true'],
+.graphic-lane-item:focus-visible {
+  border-color: var(--primary);
+  box-shadow: inset 0 0 0 1px var(--primary);
+}
+.graphic-lane-item[data-disabled] {
+  border-style: dashed;
+  background: var(--soft);
+  color: var(--muted);
+}
+.graphic-lane-item span {
+  display: block;
+  position: sticky;
+  left: var(--timeline-label-width);
+  width: fit-content;
+  max-width: 100%;
+  padding-inline: var(--space-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+}
+.graphic-lane-item i {
+  position: absolute;
+  inset-block: 0;
+  width: 9px;
+  cursor: ew-resize;
+  opacity: 0.65;
+  z-index: 1;
+}
+.graphic-lane-item i::after {
+  content: '';
+  position: absolute;
+  inset: 23% 4px;
+  background: currentColor;
+}
+.graphic-lane-item [data-edge='left'] {
+  left: 0;
+}
+.graphic-lane-item [data-edge='right'] {
+  right: 0;
+}
+.graphic-lane-item i:hover {
+  opacity: 1;
+  background: var(--accent-soft);
+}

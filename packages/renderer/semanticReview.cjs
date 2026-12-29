@@ -72,6 +72,7 @@ async function runSemanticReview(job, { signal, emit }) {
           assets: job.assets,
           editing: version.editing,
           subtitles: false,
+          preferFfmpeg: true,
           output: { path: file },
         },
         {

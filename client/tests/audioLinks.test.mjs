@@ -150,12 +150,16 @@ test('轨道、素材、时码、变速和数量边界在写入前复核', () =>
       /素材|原声|音频|时长/
     );
   }
-  const full = {
-    ...timeline,
-    tracks: Array.from({ length: 8 }, (_, i) => ({ ...timeline.tracks[1], id: 'v' + (i + 1) })),
-  };
-  assert.throws(() => detachAudio(full, 'take', assets), /轨/);
-  assert.throws(() => detachAudio({ ...timeline, clips: Array(100).fill(clip) }, 'take', assets), /100/);
+  const tracks = Array.from({ length: 24 }, (_, index) => ({ ...timeline.tracks[1], id: 'v' + (index + 1) }));
+  assert.equal(detachAudio({ ...timeline, tracks: tracks.slice(0, -1) }, 'take', assets).tracks.length, 24);
+  assert.throws(() => detachAudio({ ...timeline, tracks }, 'take', assets), /24 轨/);
+  const clips = Array.from({ length: 1000 }, (_, index) => ({
+    ...clip,
+    id: index ? 'take_' + index : clip.id,
+    start: clip.start + index * clip.duration,
+  }));
+  assert.equal(detachAudio({ ...timeline, clips: clips.slice(0, -1) }, 'take', assets).clips.length, 1000);
+  assert.throws(() => detachAudio({ ...timeline, clips }, 'take', assets), /1000 个片段/);
   const locked = structuredClone(timeline);
   locked.tracks[1].locked = true;
   assert.throws(() => detachAudio(locked, 'take', assets), /锁/);

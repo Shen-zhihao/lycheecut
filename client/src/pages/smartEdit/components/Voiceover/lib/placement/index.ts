@@ -2,7 +2,6 @@
 import type { Timeline, TimelineClip } from '@/domain/timeline';
 import { appendImportedMedia, appendTrackAsset } from '@/lib/editorMedia';
 import type { LocalAsset } from '@/native';
-import { sourceFrames } from '@/pages/smartEdit/components/MediaLibrary/lib/sourceRange';
 import type { EditorController } from '@/pages/smartEdit/lib/editorController';
 import { isCurrentDraft } from '@/pages/smartEdit/lib/localMediaImport';
 import { importLibraryMedia } from '@/pages/smartEdit/lib/mediaImport';
@@ -24,8 +23,8 @@ export function voiceoverSpace(timeline: Timeline | undefined, trackId: string, 
   if (track.locked) return { frames: 0, problem: '轨道已锁定，请先解锁。' };
   if (track.hidden || !trackAudible(timeline, track))
     return { frames: 0, problem: '请先启用这条音轨，检查静音和独奏设置。' };
-  if (timeline.clips.length >= 100) return { frames: 0, problem: '片段已达 100 个，请先减少片段。' };
-  const end = 3600 * timeline.fps;
+  if (timeline.clips.length >= 1000) return { frames: 0, problem: '片段已达 1000 个，请先减少片段。' };
+  const end = 7200 * timeline.fps;
   if (!Number.isSafeInteger(frame) || frame < 0 || frame >= end)
     return { frames: 0, problem: '请选择 60 分钟以内的有效起点。' };
 
@@ -117,7 +116,7 @@ export async function addVoiceover(
     )
   )
     throw Error('工程中有同一份离线素材，请先重新关联。');
-  const duration = sourceFrames(selected);
+  const duration = Math.floor((selected.duration ?? 0) * timeline.fps + 0.01);
   if (!duration || duration > frames) throw Error('旁白超出可用空隙，请重录或选择更短的音频。');
   const imported = appendImportedMedia(timeline, assets, [selected], false);
   if (!imported.accepted) throw Error(imported.failures[0].message);

@@ -61,9 +61,15 @@ test('素材检查按消耗的源帧，输出和轨道上限按占时，独立�
       { sourceDuration: '60' },
       { keepPitch: 0 },
       { keepPitch: null },
-      { sourceDuration: 12, duration: 120, start: 107881 },
     ])
       assert.throws(() => validateTimeline(project(changes, kind), assets), /素材|变速|时长|音调|时间/);
+    for (const fps of [24, 25, 30, 50, 60]) {
+      const limit = 7200 * fps;
+      const timeline = { ...project({ sourceDuration: 12, duration: 120, start: limit - 120 }, kind), fps };
+      assert.equal(validateTimeline(timeline, assets), limit);
+      timeline.clips[0].start++;
+      assert.throws(() => validateTimeline(timeline, assets), /时间/);
+    }
     assert.equal(validateTimeline(project({ keepPitch: true }, kind), assets), 60);
   }
   assert.throws(

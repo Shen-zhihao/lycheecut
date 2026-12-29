@@ -37,7 +37,7 @@ function pointProblem(target: EditPointTarget, clip: TimelineClip) {
   if (clip.effects?.disabled && part !== 'gain') return '请先在属性中启用片段效果。';
   const asset = app.assets[clip.asset];
   if (!availableMedia(asset)) return '请先重新关联素材。';
-  if (asset.kind !== 'image' && clip.in + (clip.sourceDuration ?? clip.duration) > sourceFrames(asset))
+  if (asset.kind !== 'image' && clip.in + (clip.sourceDuration ?? clip.duration) > sourceFrames(asset, t.fps))
     return '片段超出素材时长，请先检查素材和裁剪范围。';
   if (linked && (clip.audioDetached || asset.kind !== 'video' || !asset.has_audio))
     return '联动原声已不可用。';

@@ -204,7 +204,9 @@
       "timelineEmpty": true,
       "saveState": "saved",
       "activeJobId": null,
-      "draftRef": null
+      "draftRef": null,
+      "width": 1920,
+      "height": 1080
     },
     "rejected": [
       {
@@ -225,7 +227,9 @@
       "timelineEmpty": true,
       "saveState": "saved",
       "activeJobId": null,
-      "draftRef": null
+      "draftRef": null,
+      "width": 1920,
+      "height": 1080
     },
     "rejected": [
       {
@@ -456,7 +460,13 @@
   "transcribe_media": {
     "arguments": {
       "snapshotId": "12345678-aaaa-4000-8888-000000000001",
-      "operationId": "12345678-aaaa-4000-8888-000000000002"
+      "operationId": "12345678-aaaa-4000-8888-000000000002",
+      "model": "medium",
+      "language": "zh",
+      "terms": [
+        "河南省",
+        "方言"
+      ]
     },
     "result": {
       "name": "transcribe_media",
@@ -477,7 +487,21 @@
     "arguments": {
       "snapshotId": "12345678-aaaa-4000-8888-000000000001",
       "operationId": "12345678-aaaa-4000-8888-000000000002",
-      "keepMs": 400
+      "preset": "standard",
+      "subtitles": true,
+      "semantic": true,
+      "semanticPlan": {
+        "transcriptId": "66666666-1111-4111-8111-111111111111",
+        "decisions": [
+          {
+            "captionId": "s1",
+            "quote": "我先讲一个例子",
+            "reason": "retake",
+            "occurrence": 1,
+            "keepCaptionId": "s2"
+          }
+        ]
+      }
     },
     "result": {
       "name": "auto_edit",
@@ -492,7 +516,26 @@
         "keepMs": 400,
         "owner": "test"
       },
-      {}
+      {},
+      {
+        "snapshotId": "12345678-aaaa-4000-8888-000000000001",
+        "operationId": "12345678-aaaa-4000-8888-000000000002",
+        "preset": "standard",
+        "subtitles": true,
+        "semantic": false,
+        "semanticPlan": {
+          "transcriptId": "66666666-1111-4111-8111-111111111111",
+          "decisions": [
+            {
+              "captionId": "s1",
+              "quote": "我先讲一个例子",
+              "reason": "retake",
+              "occurrence": 1,
+              "keepCaptionId": "s2"
+            }
+          ]
+        }
+      }
     ]
   },
   "preview_edits": {
@@ -679,7 +722,8 @@
     "arguments": {
       "snapshotId": "12345678-aaaa-4000-8888-000000000001",
       "operationId": "12345678-aaaa-4000-8888-000000000002",
-      "outputPath": "/成片/采访.mp4"
+      "outputPath": "/成片/采访.mp4",
+      "subtitles": true
     },
     "result": {
       "name": "request_export",

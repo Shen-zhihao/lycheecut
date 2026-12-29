@@ -1,0 +1,36 @@
+.transition-targets {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.transition-targets > div {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+.transition-targets ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow: auto;
+  max-height: 13rem;
+  overscroll-behavior: contain;
+}
+.transition-targets li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  padding-block: var(--space-1);
+  border-bottom: 1px solid var(--line);
+}
+.transition-targets li > span {
+  color: var(--muted);
+  font-size: var(--font-caption);
+  line-height: 1.5;
+}
+.transition-targets .ui-checkbox {
+  white-space: normal;
+  font-size: var(--font-small);
+}

@@ -115,7 +115,7 @@ test('空库、素材缺失、不可用轨道或超限都不生成半份方案',
     ],
     [
       (app) => {
-        app.assets.lib_2.duration = 3600;
+        app.assets.lib_2.duration = 3601;
       },
       /60 分钟/,
     ],

@@ -9,7 +9,7 @@ use std::{
     fs,
     io::{Read, Seek, SeekFrom, Write},
     os::unix::{
-        fs::{DirBuilderExt, PermissionsExt},
+        fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt},
         process::CommandExt,
     },
     path::{Path, PathBuf},
@@ -26,6 +26,7 @@ use uuid::Uuid;
 const FAILED: &str = "media_failed";
 const VERIFY: &str = "verification_failed";
 const DENIED: &str = "permission_denied";
+const SCRATCH_MARKER: &str = ".headless-owner";
 // Base64 后为 30,000 字节，正文和 structuredContent 各写一份，另给请求 ID、元数据和换行留空间。
 const PREVIEW_CHUNK_BYTES: u64 = 22_500;
 const TOOL_PATH: &str = "/usr/bin:/bin:/usr/sbin:/sbin";
@@ -34,6 +35,78 @@ pub(super) struct Scratch(PathBuf);
 impl Drop for Scratch {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+// 每个目录只由同一实例持有。进程号、随机目录编号和文件身份必须全部匹配。
+// 无标记的旧目录可能仍用于预览，不能单凭名称或修改时间删除。
+fn scratch_marker(id: Uuid, pid: u32, stat: &fs::Metadata) -> String {
+    format!("lycheecut-v1 {id} {pid} {} {}", stat.dev(), stat.ino())
+}
+
+fn abandoned(path: &Path, id: Uuid) -> bool {
+    let Ok(stat) = fs::symlink_metadata(path) else {
+        return false;
+    };
+    if !stat.is_dir() || stat.mode() & 0o077 != 0 || stat.uid() != unsafe { libc::geteuid() } {
+        return false;
+    }
+    let Ok(file) = fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(path.join(SCRATCH_MARKER))
+    else {
+        return false;
+    };
+    if !file
+        .metadata()
+        .is_ok_and(|m| m.is_file() && m.uid() == stat.uid() && m.nlink() == 1 && m.len() <= 128)
+    {
+        return false;
+    }
+    let mut text = String::new();
+    if file.take(129).read_to_string(&mut text).is_err() {
+        return false;
+    }
+    let Some(pid) = text
+        .split_ascii_whitespace()
+        .nth(2)
+        .and_then(|value| value.parse::<i32>().ok())
+        .filter(|pid| *pid > 1)
+    else {
+        return false;
+    };
+    if text != scratch_marker(id, pid as u32, &stat) {
+        return false;
+    }
+    // SAFETY: 信号 0 仅检查正进程号。权限错误、未知错误及已复用的 PID 一律保留。
+    unsafe {
+        libc::kill(pid, 0) != 0
+            && std::io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH)
+    }
+}
+
+fn cleanup_stale_dir(cache: &Path) {
+    let Ok(entries) = fs::read_dir(cache) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let Some(suffix) = name.to_str().and_then(|s| s.strip_prefix("headless-")) else {
+            continue;
+        };
+        let Ok(id) = Uuid::parse_str(suffix) else {
+            continue;
+        };
+        if id.get_version_num() == 4 && id.to_string() == suffix && abandoned(&entry.path(), id) {
+            let _ = fs::remove_dir_all(entry.path());
+        }
+    }
+}
+
+pub(super) fn cleanup_stale(config: &storage::StorageConfig) {
+    if let Ok(cache) = storage::directory(config, "cache") {
+        cleanup_stale_dir(&cache);
     }
 }
 
@@ -180,13 +253,14 @@ pub(super) fn publish(
     path: &Path,
     access: &Grant,
     config: &storage::StorageConfig,
+    check: impl FnOnce() -> Result<(), &'static str>,
 ) -> Result<Evidence, &'static str> {
     publish_to(
         product,
         path,
         access.output.as_ref().ok_or("output_not_granted")?,
         config,
-        || Ok(()),
+        check,
     )
 }
 
@@ -224,6 +298,7 @@ pub(super) struct Runtime {
     worker: PathBuf,
     ffmpeg: PathBuf,
     model: PathBuf,
+    medium: PathBuf,
 }
 
 impl Runtime {
@@ -243,11 +318,25 @@ impl Runtime {
                 ffmpeg = local;
             }
         }
-        let mut model =
-            Path::new(&config.active_root).join("cache/media-prepared/whisper/ggml-small-q5_1.bin");
-        if dev && !model.is_file() {
-            model = repo.join("runtime/toolchain/whisper/v1.9.6/models/ggml-small-q5_1.bin");
-        }
+        let weights = |name: &str| {
+            if let Some(file) = crate::optional_components::installed_model(name) {
+                return file;
+            }
+            let cached = Path::new(&config.active_root)
+                .join("cache/media-prepared/whisper")
+                .join(name);
+            let supplied = root.join("whisper/models").join(name);
+            if cached.is_file() {
+                cached
+            } else if dev && !supplied.is_file() {
+                repo.join("runtime/toolchain/whisper/v1.9.6/models")
+                    .join(name)
+            } else {
+                supplied
+            }
+        };
+        let model = weights("ggml-small-q5_1.bin");
+        let medium = weights("ggml-medium-q5_0.bin");
         let node = root.join("bin/node");
         if !worker.is_file()
             || !node.is_file()
@@ -262,10 +351,26 @@ impl Runtime {
             worker,
             ffmpeg,
             model,
+            medium,
         })
     }
     pub fn transcription(&self) -> bool {
-        self.model.is_file() && self.root.join("whisper/bin/whisper-cli").is_file()
+        self.has_model("small")
+    }
+    pub fn has_model(&self, model: &str) -> bool {
+        let (weights, bytes) = match model {
+            "small" => (&self.model, 190085487),
+            "medium" => (&self.medium, 539212467),
+            _ => return false,
+        };
+        weights
+            .symlink_metadata()
+            .is_ok_and(|m| m.is_file() && m.len() == bytes)
+            && self
+                .root
+                .join("whisper/bin/whisper-cli")
+                .metadata()
+                .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
     }
     pub fn rendering(&self) -> bool {
         self.rendering_for(false)
@@ -353,13 +458,25 @@ impl Runtime {
         if !live() {
             return Err(DENIED);
         }
+        cleanup_stale(config);
         let cache = storage::directory(config, "cache").map_err(|_| FAILED)?;
-        let path = cache.join(format!("headless-{}", Uuid::new_v4()));
+        let id = Uuid::new_v4();
+        let path = cache.join(format!("headless-{id}"));
         fs::DirBuilder::new()
             .mode(0o700)
             .create(&path)
             .map_err(|_| FAILED)?;
-        let work = Scratch(path.canonicalize().map_err(|_| FAILED)?);
+        let work = Scratch(path);
+        let stat = fs::symlink_metadata(&work.0).map_err(|_| FAILED)?;
+        fs::OpenOptions::new()
+            .create_new(true)
+            .write(true)
+            .mode(0o600)
+            .open(work.0.join(SCRATCH_MARKER))
+            .and_then(|mut marker| {
+                marker.write_all(scratch_marker(id, std::process::id(), &stat).as_bytes())
+            })
+            .map_err(|_| FAILED)?;
         let node = bundled_tool("node")?;
         if self.node.canonicalize().ok() != node.canonicalize().ok() {
             return Err("not_ready");
@@ -379,7 +496,14 @@ impl Runtime {
                 "LIKEAI_WHISPER_BIN",
                 self.root.join("whisper/bin/whisper-cli"),
             )
-            .env("LIKEAI_WHISPER_MODEL", self.model)
+            .env(
+                "LIKEAI_WHISPER_MODEL",
+                if input["action"] == "transcribe_media" && input["args"]["model"] == "medium" {
+                    self.medium
+                } else {
+                    self.model
+                },
+            )
             .env("TMPDIR", &work.0)
             .current_dir(&work.0)
             .process_group(0)
@@ -429,6 +553,7 @@ impl Runtime {
                 "no_speech" => "no_speech",
                 "not_ready" => "not_ready",
                 "invalid_input" => "invalid_input",
+                "verification_failed" => VERIFY,
                 "snapshot_stale" => "snapshot_stale",
                 _ => FAILED,
             });
@@ -466,15 +591,23 @@ impl Worker {
                 return Err("not_ready");
             }
         }
+        Self::launch(action, operation, args, move |cancelled| {
+            runtime.run(&config, input, || {
+                !cancelled.load(Ordering::Acquire) && check().is_ok()
+            })
+        })
+    }
+    pub fn launch(
+        action: &str,
+        operation: Uuid,
+        args: &Value,
+        run: impl FnOnce(Arc<AtomicBool>) -> Result<Product, &'static str> + Send + 'static,
+    ) -> Result<Self, &'static str> {
         let stop = Arc::new(AtomicBool::new(false));
         let cancelled = stop.clone();
         let handle = thread::Builder::new()
             .name("headless-edit".into())
-            .spawn(move || {
-                runtime.run(&config, input, || {
-                    !cancelled.load(Ordering::Acquire) && check().is_ok()
-                })
-            })
+            .spawn(move || run(cancelled))
             .map_err(|_| FAILED)?;
         Ok(Self {
             operation,
@@ -510,6 +643,51 @@ impl Drop for Worker {
 mod tests {
     use super::*;
     use crate::mcp::protocol::{self, Bridge};
+
+    #[test]
+    fn stale_headless_scratch_is_reclaimed_without_touching_live_or_foreign_entries() {
+        let root = std::env::temp_dir()
+            .canonicalize()
+            .unwrap()
+            .join(format!("headless-cache-{}", Uuid::new_v4()));
+        fs::create_dir_all(&root).unwrap();
+        let _cleanup = Scratch(root.clone());
+        let mut child = Command::new("/usr/bin/true").spawn().unwrap();
+        let dead_pid = child.id();
+        assert!(child.wait().unwrap().success());
+        let create = |pid| {
+            let id = Uuid::new_v4();
+            let dir = root.join(format!("headless-{id}"));
+            fs::DirBuilder::new().mode(0o700).create(&dir).unwrap();
+            let stat = fs::metadata(&dir).unwrap();
+            fs::write(dir.join(SCRATCH_MARKER), scratch_marker(id, pid, &stat)).unwrap();
+            dir
+        };
+        let live = create(std::process::id());
+        let dead = create(dead_pid);
+        fs::write(dead.join("movie.mp4"), b"temporary").unwrap();
+        let foreign = create(dead_pid);
+        fs::remove_file(foreign.join(SCRATCH_MARKER)).unwrap();
+        fs::File::open(&foreign)
+            .unwrap()
+            .set_modified(std::time::SystemTime::UNIX_EPOCH + Duration::from_secs(86400))
+            .unwrap();
+        let swapped = create(dead_pid);
+        fs::copy(dead.join(SCRATCH_MARKER), swapped.join(SCRATCH_MARKER)).unwrap();
+        let symlink = root.join(format!("headless-{}", Uuid::new_v4()));
+        std::os::unix::fs::symlink(&foreign, &symlink).unwrap();
+        let bad = create(dead_pid);
+        fs::write(bad.join(SCRATCH_MARKER), "4000000000").unwrap();
+        let unrelated = root.join("media-prepared");
+        fs::create_dir(&unrelated).unwrap();
+        for _ in 0..2 {
+            cleanup_stale_dir(&root);
+            assert!(!dead.exists());
+            for dir in [&live, &foreign, &swapped, &bad, &symlink, &unrelated] {
+                assert!(dir.is_dir());
+            }
+        }
+    }
 
     #[test]
     fn preview_chunk_fits_wire_limit_and_round_trips() {

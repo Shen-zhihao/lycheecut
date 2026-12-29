@@ -209,6 +209,7 @@ async function renderPauseTrial(source, scope, cut, { workDir, signal }) {
           editing: draft.editing,
           subtitles: false,
           assets,
+          preferFfmpeg: true,
           output: { path: file },
         },
         { preview: false, cacheBase: false, workDir: path.join(scratch, name), signal, emit: () => {} }

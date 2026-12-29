@@ -21,6 +21,13 @@ const jobId = examples.get_job.arguments.jobId;
 const candidateId = examples.review_edit.arguments.candidateId;
 const queries = ['get_job', 'get_operation', 'list_jobs'];
 
+test('通用 MCP SDK 发现工具时要求输入和输出显式声明为对象，包括 oneOf 联合结果', () => {
+  for (const tool of [...desktop, ...catalog]) {
+    assert.equal(tool.inputSchema.type, 'object', tool.name + ' inputSchema');
+    assert.equal(tool.outputSchema.type, 'object', tool.name + ' outputSchema');
+  }
+});
+
 function checkJob(row, expected) {
   for (const name of [row.name, ...queries]) {
     const payload = name === 'list_jobs' ? { items: [row], nextOffset: null } : row;
@@ -348,7 +355,7 @@ test('五种时间线预演与分割只接受对应参数，不能夹带路径�
   assert.equal(preview({ ...base, changes: Array(21).fill(changes[0]) }), false);
 });
 
-test('签名 Codex 的本地导入只用授权目录文件列表，不接收桌面选择器或暂存参数', () => {
+test('已授权 Agent 的本地导入只用授权目录文件列表，不接收桌面选择器或暂存参数', () => {
   const validate = inputFor('request_local_media_import');
   const args = { snapshotId, operationId, filePaths: ['/素材/访谈.wav'] };
   assert.ok(validate(args));
@@ -628,4 +635,43 @@ test('无界面工具定义均可单独装入 tools/list 的一页', () => {
   // protocol.rs 为最大请求号的转义、外层 JSON-RPC 和分页游标预留字节。
   const available = 65536 - 256 * 6 - 256;
   for (const tool of catalog) assert.ok(Buffer.byteLength(JSON.stringify(tool)) + 1 <= available, tool.name);
+});
+
+test('档位和手动留白互斥，字幕与校对规则需按约定传入', () => {
+  for (const name of ['auto_edit', 'detect_pauses', 'preview_edits']) {
+    const args = { ...examples[name].arguments };
+    delete args.keepMs;
+    delete args.preset;
+    const valid = inputFor(name);
+    for (const preset of ['light', 'standard', 'aggressive']) assert.ok(valid({ ...args, preset }));
+    assert.equal(valid({ ...args, preset: 'fast' }), false);
+    assert.equal(valid({ ...args, preset: 'light', keepMs: 400 }), false);
+  }
+  const valid = inputFor('auto_edit');
+  const base = { snapshotId, operationId, subtitles: true };
+  const correction = { captionId: 's1', from: '元音', to: '原音' };
+  assert.ok(valid({ ...base, corrections: [correction] }));
+  assert.ok(valid({ ...base, semantic: true }));
+  assert.equal(valid({ ...base, semantic: 'true' }), false);
+  assert.equal(valid({ ...base, corrections: [{ ...correction, from: '' }] }), false);
+  assert.equal(valid({ ...base, subtitles: 'true' }), false);
+  assert.equal(inputFor('request_export')({ ...examples.request_export.arguments, subtitles: 0 }), false);
+  const check = inputFor('transcribe_media');
+  for (const [model, language] of [
+    ['small', 'auto'],
+    ['medium', 'zh'],
+    ['small', 'en'],
+  ])
+    assert.ok(check({ snapshotId, operationId, model, language }));
+  assert.ok(check({ snapshotId, operationId, language: 'zh', dialect: '河南' }));
+  for (const bad of [
+    { terms: ['  '] },
+    { terms: ['a', 'a'] },
+    { model: '/tmp/weights' },
+    { language: 'automatic' },
+    { terms: ['a'.repeat(25)] },
+    { dialect: ' 河南' },
+    { dialect: '河'.repeat(25) },
+  ])
+    assert.equal(check({ snapshotId, operationId, ...bad }), false);
 });

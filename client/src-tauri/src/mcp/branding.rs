@@ -10,18 +10,37 @@ pub fn host_label() -> &'static str {
     option_env!("LYCHEECUT_MCP_HOST_LABEL").unwrap_or("LycheeCut（荔剪）")
 }
 
-// 桌面与无界面服务使用相同的 64 像素图标，避免超过单帧上限。
-pub fn server_info(name: &str) -> Value {
+pub fn desktop_config(argument: &str) -> Result<Value, String> {
+    let command = std::env::current_exe().map_err(|_| "无法定位 LycheeCut 主程序。")?;
+    Ok(json!({"command":command,"args":["--stdio",argument],"serverName":server_name()}))
+}
+
+// 连接信息和工具调用共用随应用生成的图标，客户端无需发起网络请求。
+fn icons() -> Value {
     let icon = STANDARD.encode(include_bytes!("../../icons/mcp.png"));
+    json!([{
+        "src": format!("data:image/png;base64,{icon}"),
+        "mimeType": "image/png",
+        "sizes": ["64x64"]
+    }])
+}
+
+pub fn server_info(name: &str) -> Value {
     json!({
         "name": name,
         "version": env!("CARGO_PKG_VERSION"),
-        "icons": [{
-            "src": format!("data:image/png;base64,{icon}"),
-            "mimeType": "image/png",
-            "sizes": ["64x64"]
-        }]
+        "icons": icons()
     })
+}
+
+// 在清单首次加载时添加图标，让分页按包括图标在内的实际字节数计算。
+pub fn tool_catalog(source: &str) -> Vec<Value> {
+    let mut tools: Vec<Value> = serde_json::from_str(source).expect("内置剪辑操作清单无效");
+    let icons = icons();
+    for tool in &mut tools {
+        tool["icons"] = icons.clone();
+    }
+    tools
 }
 
 pub fn instructions(fixed: bool) -> String {

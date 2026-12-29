@@ -189,3 +189,45 @@ test('不允许旧的整片剪切流程把变速素材时码当成普通片段�
     assert.throws(() => mergeCuts(timeline, main.editing, [{ start: 0, end: 11, index: 0 }]), /整片/);
   }
 });
+
+test('原生帧率下图文和多语言轨在时间线副本里独立，非法图文拒绝打开', () => {
+  const timeline = emptyTimeline(25);
+  timeline.graphics = [
+    {
+      id: 'graphic-title',
+      kind: 'text',
+      text: '胶片相机',
+      color: '#ffffff',
+      align: 'center',
+      fontSize: 7,
+      x: 50,
+      y: 25,
+      width: 70,
+      height: 12,
+      opacity: 100,
+      start: 0,
+      duration: 75,
+    },
+  ];
+  const editing = normalizeEditing({
+    captions: [],
+    caption_tracks: [
+      {
+        id: 'en',
+        label: 'English',
+        language: 'en',
+        enabled: true,
+        captions: [{ id: 'en1', start: 0, end: 1, text: 'Camera' }],
+      },
+    ],
+  });
+  const copy = changeTimeline(initialTimelineBook(), { timeline, editing, subtitles: true }, 'version', true);
+  copy.content.timeline.graphics[0].text = '副本标题';
+  copy.content.editing.caption_tracks[0].captions[0].text = 'Another version';
+  const archived = readTimelineBook(JSON.parse(JSON.stringify(copy.book))).tabs[0].draft;
+  assert.equal(archived.timeline.graphics[0].text, '胶片相机');
+  assert.equal(archived.editing.caption_tracks[0].captions[0].text, 'Camera');
+  for (const bad of [{ duration: 0 }, { y: 105 }, { color: 'green' }, { kind: 'background' }]) {
+    assert.throws(() => readTimeline({ ...timeline, graphics: [{ ...timeline.graphics[0], ...bad }] }));
+  }
+});

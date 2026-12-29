@@ -78,7 +78,7 @@ export default function Voiceover(props: VoiceoverProps) {
         <div className="voiceover-target">
           <strong title={track?.name}>{track?.name}</strong>
           <span>
-            起点（源时码）<time>{frameTime(frame, 30)}</time>
+            起点（源时码）<time>{frameTime(frame, app.timeline?.fps ?? 30)}</time>
           </span>
         </div>
         <div className="voiceover-monitor">
@@ -90,7 +90,7 @@ export default function Voiceover(props: VoiceoverProps) {
             <span>
               <time>{frameTime(Math.floor((elapsed ?? 0) * 30 + 0.01), 30).slice(3)}</time>
               {' / '}
-              <time title="最长可录时长">{frameTime(space.frames, 30).slice(3)}</time>
+              <time title="最长可录时长">{frameTime(space.frames, app.timeline?.fps ?? 30).slice(3)}</time>
             </span>
           </div>
           {stage.kind === 'recording' && <progress aria-label="麦克风输入电平" value={stage.peak} max={1} />}

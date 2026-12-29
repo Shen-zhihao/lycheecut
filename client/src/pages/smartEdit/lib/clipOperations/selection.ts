@@ -3,7 +3,6 @@ import type { MultitrackTimeline } from '@/domain/multitrack';
 import type { TimelineClip, TimelineTrack } from '@/domain/timeline';
 import type { LocalAsset } from '@/native';
 import { availableMedia } from '@/pages/smartEdit/components/MediaLibrary/lib/libraryItems';
-import { sourceFrames } from '@/pages/smartEdit/components/MediaLibrary/lib/sourceRange';
 import type { EditorController } from '@/pages/smartEdit/lib/editorController';
 import { clipProblem } from '@/pages/smartEdit/lib/timelineInteraction';
 
@@ -29,7 +28,7 @@ export function checkClip(timeline: MultitrackTimeline, assets: ClipProject['ass
   const track = editableTrack(timeline, clip.track);
   const asset = assets[clip.asset];
   if (!availableMedia(asset)) throw Error('工程素材已离线或不可用，请重新关联。');
-  if (!sourceFrames(asset)) throw Error('无法读取素材时长，请重新导入。');
+  if (asset.kind !== 'image' && asset.duration === undefined) throw Error('无法读取素材时长，请重新导入。');
   if (clip.detachedFrom !== undefined) {
     if (!clip.detachedFrom || asset.kind !== 'video' || !asset.has_audio)
       throw Error('分离的原声缺少对应的有声视频素材。');

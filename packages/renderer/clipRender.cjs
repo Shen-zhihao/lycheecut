@@ -1,10 +1,13 @@
 // 需要逐片段合成时，预览、分析和成片复用同一份 FFmpeg 滤镜图。
 const fs = require('node:fs');
 const path = require('node:path');
-const { clipClock, retimeAudio, number } = require('./clipClock.cjs');
+const { randomUUID } = require('node:crypto');
+const { clipClock, retimeAudio, number, timelineFps, MAX_TIMELINE_SECONDS } = require('./clipClock.cjs');
+const { renderSize } = require('./timeline.cjs');
 const { mixOutputs } = require('./audioMixGraph.cjs');
 const { keyframeExpressions, transformFilters } = require('./clipMotion.cjs');
 const { gradeFilters } = require('./clipGrade.cjs');
+const { appendGraphics } = require('./graphics.cjs');
 const { mltRuntime, videoArgs } = require('./media-encoding.cjs');
 const { analysisProfile } = require('./analysis-profile.cjs');
 
@@ -12,6 +15,7 @@ function requiresEffects(timeline) {
   if (timeline.adjustments !== undefined && !Array.isArray(timeline.adjustments))
     throw Error('调整图层列表无效。');
   return (
+    !!timeline.graphics?.length ||
     timeline.adjustments?.some((layer) => !layer?.disabled && !layer?.effects?.disabled) ||
     timeline.master !== undefined ||
     timeline.tracks.some(
@@ -41,8 +45,14 @@ function requiresEffects(timeline) {
   );
 }
 // 时间线的编码、缓存与核验共用同一次后端选择。已启动的 MLT 失败时仍按原错误返回。
-function timelineBackend(timeline) {
-  const mlt = !requiresEffects(timeline) && mltRuntime({ optional: true });
+function timelineBackend(timeline, { preferFfmpeg = false } = {}) {
+  // MLT 的顺序合成只覆盖旧的 30 fps 小工程。长时间线由 FFmpeg 合并连续输入。
+  const mlt =
+    timelineFps(timeline) === 30 &&
+    !preferFfmpeg &&
+    timeline.clips.length <= 100 &&
+    !requiresEffects(timeline) &&
+    mltRuntime({ optional: true });
   if (mlt) return { tool: 'mlt', ...mlt };
   return { tool: 'ffmpeg', exe: process.env.LIKEAI_FFMPEG || 'ffmpeg', args: [], env: process.env };
 }
@@ -75,15 +85,16 @@ function motionFilters(fx, clip, clock, width, height, keys) {
   const movement = ['in', 'out', 'pulse'].includes(fx.motion);
   let zoom = scale;
   if (scale > 1 && !keys.scale) {
-    const offset = value(fx.motionOffset, 0, 108000, 0),
-      length = value(fx.motionLength, 1, 108000, clip.duration);
+    const maxFrames = MAX_TIMELINE_SECONDS * clock.projectFps;
+    const offset = value(fx.motionOffset, 0, maxFrames, 0),
+      length = value(fx.motionLength, 1, maxFrames, clip.duration);
     const u = `clip((${offset}+${transform ? '(on-1)' : 'on'}*${clip.duration}/${clock.frames})/${Math.max(1, length - 1)},0,1)`;
     const f = fx.motion === 'pulse' ? `min(1,3*min(${u},1-(${u})))` : fx.motion === 'out' ? `1-(${u})` : u;
     zoom = movement ? `1+${number(scale - 1)}*(${smooth(f, 'smooth')})` : scale;
   }
   if (!transform && scale > 1) {
     filters.push(
-      `zoompan=z='${zoom}':x='(iw-iw/zoom)*${x}':y='(ih-ih/zoom)*${y}':d=1:s=${width}x${height}:fps=${Math.round(clock.frames / clock.duration)}`
+      `zoompan=z='${zoom}':x='(iw-iw/zoom)*${x}':y='(ih-ih/zoom)*${y}':d=1:s=${width}x${height}:fps=${clock.fps}`
     );
   }
   filters.push('format=rgba');
@@ -137,7 +148,7 @@ function videoLayer(graph, background, ref, clip, fx, clock, options) {
   const frames = clock.frames;
   const sourceFrames = clip.sourceDuration ?? clip.duration;
   const motion = motionFilters(fx, clip, clock, width, height, keys);
-  const filters = ['setpts=PTS-STARTPTS', 'fps=30', 'trim=end_frame=' + sourceFrames];
+  const filters = ['setpts=PTS-STARTPTS', 'fps=' + clock.projectFps, 'trim=end_frame=' + sourceFrames];
   if (fx.freeze !== undefined) {
     if (!Number.isSafeInteger(fx.freeze)) throw Error('定格位置必须是片段内的整数帧。');
     const local = value(fx.freeze, 0, clip.duration - 1, 0);
@@ -177,7 +188,7 @@ function videoLayer(graph, background, ref, clip, fx, clock, options) {
   }
   const delay = clock.first + (fx.transition === 'black' ? Math.floor(inFrames / 2) : 0);
   if (delay > clock.first) filters.push(`trim=start_frame=${delay - clock.first}`);
-  filters.push(`setpts=PTS-STARTPTS+${delay}/${fps}/TB`);
+  filters.push(`settb=1/${fps}`, `setpts=PTS-STARTPTS+${delay}`);
   let foreground = `[layer${index}]`;
   graph.push(ref + filters.join(',') + foreground);
   const gate = `:eof_action=pass:repeatlast=0:enable='between(n,${delay},${clock.first + frames - 1})'`;
@@ -218,7 +229,7 @@ function audioLayer(graph, ref, clip, fx, clock, index, overlap, track, keys) {
   graph.push(
     ref +
       'aresample=48000:first_pts=0,aformat=sample_fmts=fltp:channel_layouts=stereo,asetpts=PTS-STARTPTS,apad,atrim=end_sample=' +
-      (clip.sourceDuration ?? clip.duration) * 1600 +
+      (clip.sourceDuration ?? clip.duration) * (48000 / clock.projectFps) +
       raw
   );
   let source =
@@ -243,9 +254,9 @@ function audioLayer(graph, ref, clip, fx, clock, index, overlap, track, keys) {
     if (fx[key]) filters.push(`equalizer=f=${freq}:width_type=o:width=1.6:g=${value(fx[key], -12, 12, 0)}`);
   }
   if (keys.volume) {
-    // 每 1/10 个工程帧更新增益，避免解码包大小改变音量切点。
+    // 增益分块与关键帧表达式共用采样时钟，避免随解码包大小漂移。
     filters.push(
-      'asetnsamples=n=160:p=0',
+      `asetnsamples=n=${48000 / clock.volumeRate}:p=0`,
       'asetpts=N/SR/TB',
       `volume='pow(10,(${keys.volume})/20)':eval=frame`
     );
@@ -254,17 +265,20 @@ function audioLayer(graph, ref, clip, fx, clock, index, overlap, track, keys) {
     filters.push(`volume='max(0,${clock.gain})':eval=frame`);
   const curves = { linear: 'tri', in: 'qua', out: 'qsin', smooth: 'hsin' };
   const curve = Object.hasOwn(curves, fx.audioCurve) ? curves[fx.audioCurve] : 'tri';
-  const head = Math.min(clip.duration, value(fx.audioIn, 0, 108000, clip.fade_in));
-  const tail = Math.min(clip.duration, value(fx.audioOut, 0, 108000, Math.max(clip.fade_out, overlap)));
+  const maxFrames = MAX_TIMELINE_SECONDS * clock.projectFps;
+  const head = Math.min(clip.duration, value(fx.audioIn, 0, maxFrames, clip.fade_in));
+  const tail = Math.min(clip.duration, value(fx.audioOut, 0, maxFrames, Math.max(clip.fade_out, overlap)));
   if (head)
     filters.push(
-      `afade=t=in:ss=0:ns=${Math.max(1, Math.round(clock.clock(head / 30) * 48000))}:curve=${curve}`
+      `afade=t=in:ss=0:ns=${Math.max(1, Math.round(clock.clock(head / clock.projectFps) * 48000))}:curve=${curve}`
     );
-  if (tail)
-    filters.push(
-      `afade=t=out:ss=${Math.max(0, count - Math.round((clock.duration - clock.clock((clip.duration - tail) / 30)) * 48000))}:ns=${Math.max(1, Math.round((clock.duration - clock.clock((clip.duration - tail) / 30)) * 48000))}:curve=${curve}`
+  if (tail) {
+    const length = Math.round(
+      (clock.duration - clock.clock((clip.duration - tail) / clock.projectFps)) * 48000
     );
-  const delay = Math.round(((clock.first * clock.duration) / clock.frames) * 48000);
+    filters.push(`afade=t=out:ss=${Math.max(0, count - length)}:ns=${Math.max(1, length)}:curve=${curve}`);
+  }
+  const delay = clock.first * (48000 / clock.fps);
   filters.push(`adelay=${delay}S:all=1`);
   const label = `[sound${index}]`;
   graph.push(input + filters.join(',') + label);
@@ -278,11 +292,11 @@ function audioLayer(graph, ref, clip, fx, clock, index, overlap, track, keys) {
 }
 
 // 调整图层只处理已完成叠加的画面。调色器保持 RGB 通道，在原始数组顺序中逐层应用。
-function adjustmentFilters(layers = [], map, fps, total) {
+function adjustmentFilters(layers = [], map, fps, total, projectFps) {
   const filters = [];
   // 片尾与时间线共用同一出点，极短时间线经变速取整后仍保留一帧。
   const frame = (source) =>
-    source / 30 >= map.sourceDuration ? total : Math.round(map.toOutput(source / 30) * fps);
+    source / projectFps >= map.sourceDuration ? total : Math.round(map.toOutput(source / projectFps) * fps);
   for (const layer of layers) {
     if (layer?.disabled === true || layer?.effects?.disabled === true) continue;
     if (
@@ -290,7 +304,7 @@ function adjustmentFilters(layers = [], map, fps, total) {
       layer.start < 0 ||
       !Number.isSafeInteger(layer.duration) ||
       layer.duration < 1 ||
-      layer.start + layer.duration > 108000 ||
+      layer.start + layer.duration > MAX_TIMELINE_SECONDS * projectFps ||
       !layer.effects ||
       typeof layer.effects !== 'object' ||
       Array.isArray(layer.effects)
@@ -309,7 +323,7 @@ function adjustmentFilters(layers = [], map, fps, total) {
   return filters;
 }
 
-function appendInput(inputs, asset, clip, reversed, inputOffset) {
+function appendInput(inputs, asset, clip, reversed, inputOffset, projectFps) {
   const image = asset.kind === 'image';
   if (reversed)
     inputs.push(
@@ -330,18 +344,59 @@ function appendInput(inputs, asset, clip, reversed, inputOffset) {
       'file,pipe',
       '-threads',
       '1',
-      ...(image ? ['-loop', '1', '-framerate', '30'] : ['-ss', String(inputOffset + clip.in / 30)]),
+      ...(image
+        ? ['-loop', '1', '-framerate', String(projectFps)]
+        : ['-ss', String(inputOffset + clip.in / projectFps)]),
       '-t',
-      String((clip.sourceDuration ?? clip.duration) / 30),
+      String((clip.sourceDuration ?? clip.duration) / projectFps),
       '-i',
       path.resolve(asset.path)
     );
 }
 
-// 独立音频任务只省略画面支路，源入点、时钟、音效、闪避与成片共用同一张图。
-function compositionGraph(job, probes, map, total, { work, prepared, video, trackId, meters }) {
+// 只合并同轨、源和工程时钟都连续的无效果直切。保留工程原片段及每个有意义的边界。
+function mergeStraightCuts(clips) {
+  const merged = [];
+  const plain = (clip) =>
+    !clip.fade_in &&
+    !clip.fade_out &&
+    !clip.stem &&
+    (clip.sourceDuration === undefined || clip.sourceDuration === clip.duration) &&
+    (!clip.effects ||
+      clip.effects.disabled ||
+      Object.entries(clip.effects).every(
+        ([key, value]) => (key === 'audioIn' || key === 'audioOut') && value === 0
+      ));
+  for (const clip of clips) {
+    const previous = merged.at(-1);
+    if (
+      previous &&
+      previous.track === clip.track &&
+      previous.asset === clip.asset &&
+      previous.start + previous.duration === clip.start &&
+      previous.in + previous.duration === clip.in &&
+      previous.volume_db === clip.volume_db &&
+      previous.audioMuted === clip.audioMuted &&
+      previous.audioDetached === clip.audioDetached &&
+      previous.detachedFrom === clip.detachedFrom &&
+      plain(previous) &&
+      plain(clip)
+    ) {
+      // 尾段显式关闭的音频淡出要保留，后一个重叠片段可能触发自动淡出。
+      const joined = { ...previous, duration: previous.duration + clip.duration, effects: clip.effects };
+      delete joined.sourceDuration;
+      merged[merged.length - 1] = joined;
+    } else merged.push(clip);
+  }
+  return merged;
+}
+
+// 纯画面分段和独立混音分别省略另一条支路，源入点与片段时钟仍共用。
+function compositionGraph(job, probes, map, total, { work, prepared, video, videoOnly, trackId, meters }) {
   const timeline = job.timeline;
-  const { width, height, fps = 30 } = video ?? {};
+  const projectFps = timelineFps(timeline);
+  const { width, height, fps = projectFps } = video ?? {};
+  const canMerge = map.points.every((point) => point.speed === 1 && point.gain === 1);
   const graph = [];
   if (video)
     graph.push(`color=black:s=${width}x${height}:r=${fps},trim=end_frame=${total},format=rgb24[canvas]`);
@@ -351,14 +406,17 @@ function compositionGraph(job, probes, map, total, { work, prepared, video, trac
   let background = '[canvas]',
     index = 0;
   for (const track of timeline.tracks) {
-    const lane = timeline.clips
+    if (videoOnly && (track.kind !== 'video' || track.hidden)) continue;
+    const clips = timeline.clips
       .filter((c) => c.track === track.id && !c.disabled)
       .sort((a, b) => a.start - b.start);
+    const lane = canMerge ? mergeStraightCuts(clips) : clips;
     for (const [pos, clip] of lane.entries()) {
       const asset = job.assets[clip.asset],
         image = asset.kind === 'image';
       const visible = video && track.kind === 'video' && !track.hidden;
       const audible =
+        !videoOnly &&
         !track.muted &&
         !clip.audioMuted &&
         !clip.audioDetached &&
@@ -374,20 +432,20 @@ function compositionGraph(job, probes, map, total, { work, prepared, video, trac
         clip.sourceDuration !== undefined &&
         (!Number.isSafeInteger(clip.sourceDuration) ||
           clip.sourceDuration < 1 ||
-          clip.sourceDuration > 108000)
+          clip.sourceDuration > MAX_TIMELINE_SECONDS * projectFps)
       )
         throw Error('素材使用时长无效，请核对变速设置。');
-      const clock = clipClock(clip, fx, map, fps);
+      const clock = clipClock(clip, fx, map, fps, projectFps);
       const keys = keyframeExpressions(clip, fx, clock, map, fps);
       const next = lane[pos + 1];
       const overlap = next ? Math.max(0, clip.start + clip.duration - next.start) : 0;
       const inputOffset =
         probes.get(clip.asset)?.find((stream) => stream.codec_type === 'video')?.inputOffset ?? 0;
-      appendInput(inputs, asset, clip, reversed, inputOffset);
+      appendInput(inputs, asset, clip, reversed, inputOffset, projectFps);
       if (visible) {
         const prev = lane[pos - 1];
         const incoming = prev && prev.start + prev.duration > clip.start;
-        const frames = (n) => Math.max(0, Math.round(clock.clock(n / 30) * fps));
+        const frames = (n) => Math.max(0, Math.round(clock.clock(n / projectFps) * fps));
         const inFrames = frames(clip.fade_in);
         const outFrames = clock.frames - frames(clip.duration - clip.fade_out);
         const black =
@@ -406,7 +464,7 @@ function compositionGraph(job, probes, map, total, { work, prepared, video, trac
       }
       if (audible) {
         if (reversed && clip.stem) {
-          appendInput(inputs, asset, clip, undefined, inputOffset);
+          appendInput(inputs, asset, clip, undefined, inputOffset, projectFps);
           index++;
         }
         sounds.push(
@@ -427,11 +485,30 @@ function compositionGraph(job, probes, map, total, { work, prepared, video, trac
     }
   }
   if (video) {
-    const adjustments = adjustmentFilters(timeline.adjustments, map, fps, total);
-    if (adjustments.length) adjustments.push('format=rgb24');
-    graph.push(background + [...adjustments, 'format=yuv420p[video]'].join(','));
+    const adjustments = adjustmentFilters(timeline.adjustments, map, fps, total, projectFps);
+    if (adjustments.length) {
+      graph.push(background + [...adjustments, 'format=rgb24[graded]'].join(','));
+      background = '[graded]';
+    }
+    if (timeline.graphics?.length)
+      background = appendGraphics(job, {
+        graph,
+        inputs,
+        inputIndex: index,
+        background,
+        width,
+        height,
+        fps,
+        projectFps,
+        map,
+        total,
+        work,
+      });
+    graph.push(background + (video.prores ? 'format=yuv422p10le[video]' : 'format=yuv420p[video]'));
   }
-  const outputs = mixOutputs(graph, sounds, timeline, Math.round((total * 48000) / fps), { trackId, meters });
+  const outputs = videoOnly
+    ? []
+    : mixOutputs(graph, sounds, timeline, Math.round((total * 48000) / fps), { trackId, meters });
   return { inputs, graph, outputs };
 }
 
@@ -439,43 +516,58 @@ function buildAudioGraph(job, probes, map, total, { work, trackId = null, meters
   return compositionGraph(job, probes, map, total, { work, trackId, meters, prepared });
 }
 
-function makeRender(job, probes, map, total, { work, preview, analysis, prepared }) {
+function makeRender(
+  job,
+  probes,
+  map,
+  total,
+  { work, preview, maxSide, analysis, prepared, outputVideo, videoOnly = false }
+) {
   const timeline = job.timeline;
-  const scale = preview ? Math.min(1, 720 / Math.max(timeline.width, timeline.height)) : 1;
   const size = analysis
     ? analysisProfile({ ...timeline, duration: map.duration })
-    : {
-        width: 2 * Math.round((timeline.width * scale) / 2),
-        height: 2 * Math.round((timeline.height * scale) / 2),
-        fps: 30,
-      };
+    : { ...renderSize(timeline, preview, maxSide), fps: timelineFps(timeline) };
   const { fps } = size;
-  const { inputs, graph } = compositionGraph(job, probes, map, total, { work, prepared, video: size });
-  const filename = path.join(work, 'clip-effects.graph');
+  const { inputs, graph } = compositionGraph(job, probes, map, total, {
+    work,
+    prepared,
+    video: size,
+    videoOnly,
+  });
+  const videoLabel = outputVideo?.filters.length ? '[outputVideo]' : '[video]';
+  if (outputVideo?.filters.length) graph.push('[video]' + outputVideo.filters.join(',') + videoLabel);
   const filters = graph.join(';\n');
   const longCommand = filters.length + inputs.join(' ').length > 24000;
-  if (longCommand) fs.writeFileSync(filename, filters);
+  // 全片和分段可能先后预备在同一目录，后一个合成图不能覆盖前一个待执行的命令。
+  const filename = longCommand ? path.join(work, `clip-effects-${randomUUID()}.graph`) : undefined;
+  if (filename) fs.writeFileSync(filename, filters, { flag: 'wx', mode: 0o600 });
   return (frame, target, plan = { backend: 'cpu', threads: 3 }) => [
     ...inputs,
-    ...(longCommand ? ['-/filter_complex', filename] : ['-filter_complex', filters]),
+    ...(filename ? ['-/filter_complex', filename] : ['-filter_complex', filters]),
     '-map',
-    '[video]',
-    '-map',
-    '[audio]',
+    videoLabel,
+    ...(videoOnly ? ['-an'] : ['-map', '[audio]']),
     ...(frame ? ['-ss', String(frame / fps)] : []),
     ...videoArgs(plan.backend, {
       ...size,
+      width: outputVideo?.width ?? size.width,
+      height: outputVideo?.height ?? size.height,
       purpose: analysis ? 'analysis' : preview ? 'preview' : 'final',
       threads: plan.threads,
     }),
-    '-c:a',
-    'aac',
-    '-ar',
-    '48000',
-    '-ac',
-    '2',
-    '-b:a',
-    analysis ? '64k' : '192k',
+    // 分段各自从关键帧开始。封装时基也整除帧率，防止 concat 累加毫秒舍入误差。
+    ...(videoOnly
+      ? [
+          '-flags:v',
+          '+cgop',
+          '-bf',
+          '0',
+          '-video_track_timescale',
+          String(fps * 1000),
+          '-movie_timescale',
+          '48000',
+        ]
+      : ['-c:a', 'aac', '-ar', '48000', '-ac', '2', '-b:a', analysis ? '64k' : '192k']),
     '-f',
     'mp4',
     ...(preview
@@ -484,4 +576,11 @@ function makeRender(job, probes, map, total, { work, preview, analysis, prepared
     target,
   ];
 }
-module.exports = { makeRender, requiresEffects, buildAudioGraph, timelineBackend };
+module.exports = {
+  makeRender,
+  requiresEffects,
+  buildAudioGraph,
+  timelineBackend,
+  compositionGraph,
+  mergeStraightCuts,
+};

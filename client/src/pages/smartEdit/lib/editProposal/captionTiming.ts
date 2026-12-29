@@ -1,9 +1,11 @@
 // 空镜只能使用核对前后仍对应同一段原画面的台词。旧工程缺少可比记录时请用户核对。
 import type { MultitrackTimeline } from '@/domain/multitrack';
+import { timelineLimits, type TimelineFps } from '@/domain/timeline';
+import { timelineContextLimits } from '@/domain/timelineEditing';
 
 type Range = { asset: string; start: number; end: number; offset: number; rate: number; nonlinear: boolean };
 
-function readRanges(source: string | undefined): Range[] {
+function readRanges(source: string | undefined, fps: TimelineFps): Range[] {
   if (typeof source !== 'string' || !source) return [];
   let rows: unknown;
   try {
@@ -11,7 +13,13 @@ function readRanges(source: string | undefined): Range[] {
   } catch {
     return [];
   }
-  if (!Array.isArray(rows) || rows.length > 100) return [];
+  // 原有 30 帧记录是数组。其他工程必须有与当前帧率一致的核对记录。
+  if (fps !== 30) {
+    if (!rows || typeof rows !== 'object' || !('fps' in rows) || rows.fps !== fps || !('ranges' in rows))
+      return [];
+    rows = rows.ranges;
+  }
+  if (!Array.isArray(rows) || rows.length > timelineContextLimits.clips) return [];
   const ranges: Range[] = [];
   for (const row of rows) {
     if (!Array.isArray(row) || row.length < 4 || row.length > 6) return [];
@@ -39,8 +47,8 @@ function readRanges(source: string | undefined): Range[] {
       input < 0 ||
       duration <= 0 ||
       used <= 0 ||
-      start + duration > 108000 ||
-      input + used > 108000
+      start + duration > timelineContextLimits.seconds * fps ||
+      input + used > timelineLimits.assetSeconds * fps
     )
       return [];
     const rate = used / duration;
@@ -57,9 +65,11 @@ function readRanges(source: string | undefined): Range[] {
 }
 
 export function checkOverlayTiming(timeline: MultitrackTimeline, currentSource: string) {
-  const current = readRanges(currentSource);
+  const current = readRanges(currentSource, timeline.fps);
   const previous =
-    timeline.transcriptSource === currentSource ? current : readRanges(timeline.transcriptSource);
+    timeline.transcriptSource === currentSource
+      ? current
+      : readRanges(timeline.transcriptSource, timeline.fps);
   const main = timeline.tracks.find((track) => track.kind === 'video');
   // 只比较与该句相交的部分，保留叠化的两侧，不能把空白时段认作可用画面。
   function project(ranges: Range[], start: number, end: number) {

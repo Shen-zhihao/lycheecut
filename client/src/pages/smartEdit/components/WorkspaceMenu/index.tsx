@@ -3,6 +3,8 @@ import { useRef, useState } from 'react';
 import { Button, Popover } from '@/components/ui';
 import type { CursorSettings } from '@/pages/smartEdit/lib/editCursors';
 import type { WorkspaceLayout, WorkspacePanelId } from '@/domain/workspaceLayout';
+import EditorSettings, { type SettingsView } from '@/pages/smartEdit/components/EditorSettings';
+import { EditorShortcuts } from '@/pages/smartEdit/components/EditorShortcuts';
 import './style.css';
 
 const labels: Record<WorkspacePanelId, string> = {
@@ -31,10 +33,14 @@ export default function WorkspaceMenu({
   onFocus: (id: WorkspacePanelId | null) => void;
   onReset: () => void;
 }) {
+  const [settings, setSettings] = useState<SettingsView>();
+  const [shortcuts, setShortcuts] = useState(false);
   const [open, setOpen] = useState(false);
   const anchor = useRef<HTMLButtonElement>(null);
   return (
     <div className="workspace-menu">
+      {settings && <EditorSettings initial={settings} onClose={() => setSettings(undefined)} />}
+      {shortcuts && <EditorShortcuts onClose={() => setShortcuts(false)} />}
       <Button
         ref={anchor}
         size="sm"
@@ -55,6 +61,35 @@ export default function WorkspaceMenu({
           align="end"
         >
           <div className="workspace-menu-content">
+            <div className="workspace-menu-actions">
+              <Button
+                size="sm"
+                variant="secondary"
+                label="模型连接"
+                onClick={() => {
+                  setOpen(false);
+                  setSettings('models');
+                }}
+              />
+              <Button
+                size="sm"
+                variant="secondary"
+                label="组件管理"
+                onClick={() => {
+                  setOpen(false);
+                  setSettings('components');
+                }}
+              />
+            </div>
+            <Button
+              size="sm"
+              variant="secondary"
+              label="键盘快捷键"
+              onClick={() => {
+                setOpen(false);
+                setShortcuts(true);
+              }}
+            />
             <strong>面板</strong>
             {(Object.keys(labels) as WorkspacePanelId[]).map((id) => (
               <label key={id} className="workspace-menu-check">

@@ -1,6 +1,6 @@
 // 在源帧坐标上滚动切点、滑移素材或滑动整段，校验全部受影响片段后返回一份候选。
 import type { MultitrackTimeline } from '@/domain/multitrack';
-import type { TimelineClip } from '@/domain/timeline';
+import { timelineLimits, type TimelineClip } from '@/domain/timeline';
 import {
   checkClip,
   currentTimeline,
@@ -10,12 +10,18 @@ import {
 export type TrimMode = 'rollIn' | 'rollOut' | 'slip' | 'slide';
 
 // 左段动片尾，右段动片头。倒放时素材入点在片尾，关键帧始终使用正向轨道时钟。
-function moveEdge(clip: TimelineClip, head: boolean, delta: number, image: boolean): TimelineClip {
+function moveEdge(
+  clip: TimelineClip,
+  head: boolean,
+  delta: number,
+  image: boolean,
+  maxFrames: number
+): TimelineClip {
   const duration = clip.duration + (head ? -delta : delta);
   if (duration < 1) throw Error('相邻片段至少要保留一帧。');
   const original = clip.sourceDuration ?? clip.duration;
   const used = (original * duration) / clip.duration;
-  if (!Number.isSafeInteger(used) || used > 108000)
+  if (!Number.isSafeInteger(used) || used > maxFrames)
     throw Error('修剪后无法保持原速率，请将切点移到完整素材帧。');
   const reverse = Boolean(clip.effects?.reverse && !clip.effects.disabled);
   const next = {
@@ -28,12 +34,12 @@ function moveEdge(clip: TimelineClip, head: boolean, delta: number, image: boole
   const effects = clip.effects;
   if (head && effects?.keyframes) {
     const offset = (effects.keyframeOffset ?? 0) + delta;
-    if (Math.abs(offset) > 108000) throw Error('修剪后关键帧偏移超出范围。');
+    if (Math.abs(offset) > maxFrames) throw Error('修剪后关键帧偏移超出范围。');
     next.effects = { ...effects, keyframeOffset: offset };
   }
   if (effects?.motion && effects.motion !== 'still') {
     const offset = (effects.motionOffset ?? 0) + (head ? delta : 0);
-    if (offset < 0 || offset > 108000) throw Error('片头运镜没有足够余量，请先调整运镜。');
+    if (offset < 0 || offset > maxFrames) throw Error('片头运镜没有足够余量，请先调整运镜。');
     next.effects = {
       ...next.effects,
       motionOffset: offset,
@@ -44,9 +50,10 @@ function moveEdge(clip: TimelineClip, head: boolean, delta: number, image: boole
 }
 
 export function trimPair(app: ClipProject, id: string, mode: TrimMode, delta: number): MultitrackTimeline {
-  if (!Number.isSafeInteger(delta) || delta === 0 || Math.abs(delta) > 108000)
-    throw Error('请输入范围内的非零整数帧。');
   const timeline = currentTimeline(app);
+  const maxFrames = timelineLimits.projectSeconds * timeline.fps;
+  if (!Number.isSafeInteger(delta) || delta === 0 || Math.abs(delta) > maxFrames)
+    throw Error('请输入范围内的非零整数帧。');
   const clip = timeline.clips.find((item) => item.id === id);
   if (!clip) throw Error('片段已变化，请重新选择。');
   const lane = timeline.clips.filter((item) => item.track === clip.track).sort((a, b) => a.start - b.start);
@@ -117,7 +124,7 @@ export function trimPair(app: ClipProject, id: string, mode: TrimMode, delta: nu
       return { ...item, in: item.in + moved };
     }
     if (mode === 'slide' && item === clip) return { ...item, start: item.start + delta };
-    return moveEdge(item, item === affected.at(-1), delta, image);
+    return moveEdge(item, item === affected.at(-1), delta, image, maxFrames);
   });
   const next = { ...timeline, clips };
   for (const [position, item] of clips.entries()) {

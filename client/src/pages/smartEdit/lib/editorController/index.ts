@@ -8,6 +8,8 @@ import type { ComposeTask, LocalAsset, RenderEvent } from '@/native';
 import type { MultitrackTimeline } from '@/domain/multitrack';
 import type { StorageConfig } from '@/hooks/useStorage';
 import type { OperationReceipts } from '@/domain/editReceipts';
+import type { QualityReport } from '@/domain/exportQuality';
+import type { PreviewSettings } from '@/lib/previewPolicy';
 import type { McpActivity } from '@/domain/editorControl';
 import type { SmartEditSource } from '@/smartEditResult';
 import type { useEditorProject } from '@/hooks/useEditorProject';
@@ -48,6 +50,8 @@ export interface EditorController {
   subtitles: boolean;
   setSubtitles: (value: boolean) => void;
   assets: Record<string, LocalAsset>;
+  mediaCatalog: import('@/domain/mediaCatalog').MediaCatalog;
+  setMediaCatalog: (value: import('@/domain/mediaCatalog').MediaCatalog) => void;
   setAssets: (
     value: Record<string, LocalAsset> | ((current: Record<string, LocalAsset>) => Record<string, LocalAsset>)
   ) => void;
@@ -95,6 +99,13 @@ export interface EditorController {
   operationReceipts: OperationReceipts;
   fingerprint: string;
   exportFingerprint: string;
+  exportQuality?: {
+    report: QualityReport;
+    source?: { taskId: string; endFrame: number; verify: () => Promise<boolean> };
+  };
+  previewSettings?: PreviewSettings;
+  setPreviewSettings: (value: PreviewSettings | undefined) => void;
+  previewFailureKey: string;
   previewKey: string;
   previewAttempt: string;
   previewStarting: boolean;
@@ -114,9 +125,15 @@ export interface EditorController {
     checked: boolean;
     frames: number;
     subtitles: boolean;
+    quality?: QualityReport;
     confirmed: boolean;
   };
   exportRecovery: ReturnType<typeof import('@/domain/exportResume').templateResume>;
+  timelineExportStatus: (delivery?: import('@/domain/delivery').Delivery) => {
+    canPause: boolean;
+    message?: string;
+    resume?: () => Promise<void>;
+  };
   localFilesBusy: boolean;
   busy: boolean;
   storage: {
@@ -148,10 +165,15 @@ export interface EditorController {
     beforeStart?: () => void,
     outputPath?: string
   ) => Promise<string | undefined>;
-  exportReceipt: (
-    outputId: string
-  ) => Promise<
-    | { outputId: string; frames: number; audioSamples: number; subtitles: boolean; fullDecode: boolean }
+  exportReceipt: (outputId: string) => Promise<
+    | {
+        outputId: string;
+        frames: number;
+        audioSamples: number;
+        subtitles: boolean;
+        fullDecode: boolean;
+        quality?: QualityReport;
+      }
     | undefined
   >;
   resumeExport: () => Promise<void>;

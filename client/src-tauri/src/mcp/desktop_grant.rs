@@ -9,6 +9,12 @@ use uuid::Uuid;
 
 const CATALOG: &str = include_str!("../../../../contracts/mcp/v1/tools.json");
 pub const VERSION: &str = "2025-11-25";
+pub(super) fn negotiated_version(requested: &Value) -> &'static str {
+    match requested.as_str() {
+        Some("2025-06-18") => "2025-06-18",
+        _ => VERSION,
+    }
+}
 pub const MAX_BYTES: usize = 65536;
 pub(crate) const MAX_ID_BYTES: usize = 256;
 pub(super) const INVALID: &str = "invalid_input";
@@ -394,7 +400,7 @@ pub fn is_edit(name: &str) -> bool {
 }
 pub fn tools() -> &'static [Value] {
     static TOOLS: OnceLock<Vec<Value>> = OnceLock::new();
-    TOOLS.get_or_init(|| serde_json::from_str(CATALOG).expect("内置剪辑操作清单无效"))
+    TOOLS.get_or_init(|| branding::tool_catalog(CATALOG))
 }
 
 pub(super) fn tools_offset(params: &Value, count: usize) -> Result<usize, &'static str> {
@@ -473,6 +479,7 @@ pub fn tool_result(result: Result<Value, &str>) -> Value {
         Ok(data) => (data, false),
         Err(code) => {
             let denial = match code {
+                "untrusted_host" => Some("此连接未获授权。请使用当前工作区生成的通用 Agent 配置并保留 env，或使用原来的签名连接。"),
                 "grant_changed" => Some("授权已更新。请先调用 get_connection_status 和 get_capabilities，再重新列出工程。不要重发原写操作。"),
                 "grant_missing" => Some("尚未授权或授权已撤销。请在剪辑工作区打开「无界面 MCP」检查授权。"),
                 "grant_invalid" => Some("本机授权记录无法解析，请更新 LycheeCut 并检查授权。"),

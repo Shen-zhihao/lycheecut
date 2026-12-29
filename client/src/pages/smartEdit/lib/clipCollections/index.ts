@@ -1,5 +1,5 @@
 // 组合、复合片段与音画联动只维护成员关系，渲染和字幕仍引用原始片段。
-import type { Timeline, TimelineClip } from '@/domain/timeline';
+import { timelineLimits, type Timeline, type TimelineClip } from '@/domain/timeline';
 import type { MultitrackTimeline } from '@/domain/multitrack';
 import type { EditorController } from '@/pages/smartEdit/lib/editorController';
 import { selectionFor, type SelectionMode } from '@/pages/smartEdit/lib/contextTarget';
@@ -181,7 +181,10 @@ export function moveSelection(
     const index = siblings.findIndex((t) => t.id === clip.track);
     const track = index < 0 ? clip.track : siblings[index + offset]?.id;
     if (!track) throw Error('没有足够的同类轨道，无法整体移动。');
-    if (clip.start + delta < 0 || clip.start + clip.duration + delta > 108000)
+    if (
+      clip.start + delta < 0 ||
+      clip.start + clip.duration + delta > timelineLimits.projectSeconds * timeline.fps
+    )
       throw Error('选区超出时间线范围。');
     return { ...clip, track, start: clip.start + delta };
   });

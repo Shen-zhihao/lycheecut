@@ -1,7 +1,15 @@
 // 工程素材库。按名称、类型和已有台词挑选素材，滑看源帧并标记上轨区间。
 import { Fragment, useEffect, useLayoutEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import { Button, Icon, IconButton, Input } from '@/components/ui';
-import type { MediaLibraryFilter } from '@/domain/mediaLibrary';
+import {
+  emptyMediaCatalogFilter,
+  filterMediaCatalog,
+  getMediaCatalogEntry,
+  hasMediaCatalogFilter,
+  MEDIA_CATALOG_LIMITS,
+  type MediaCatalogFilter,
+} from '@/domain/mediaCatalog';
+import MediaCatalog from '@/pages/smartEdit/components/MediaLibrary/components/MediaCatalog';
 import MediaCard from '@/pages/smartEdit/components/MediaLibrary/components/MediaCard';
 import SourceControls from '@/pages/smartEdit/components/MediaLibrary/components/SourceControls';
 import {
@@ -28,9 +36,12 @@ type MediaLibraryProps = {
   onAdd: (slot: string) => void;
   onReference: (slot: string) => void;
   onPreview: (frame?: SourcePreview) => void;
+  selected?: SourceSelection;
+  onSelect: (selection?: SourceSelection) => void;
+  onMonitor: (selection: SourceSelection) => void;
 };
 
-const initialFilter: MediaLibraryFilter = { query: '', kind: 'all', status: 'all', onTimeline: 'all' };
+const initialFilter = emptyMediaCatalogFilter();
 
 export default function MediaLibrary(props: MediaLibraryProps) {
   const { editorProject, timelineBook } = props.app;
@@ -44,23 +55,27 @@ function LibraryBrowser({
   onReference,
   playheadFrame,
   onPreview,
+  selected,
+  onSelect,
+  onMonitor,
   reveal,
   onRevealed,
 }: MediaLibraryProps) {
   const root = useRef<HTMLElement>(null);
   const [layout, setLayout] = useState<'grid' | 'list'>('grid');
   const [filter, setFilter] = useState(initialFilter);
-  const [selected, setSelected] = useState<SourceSelection>();
+  const [organizing, setOrganizing] = useState(false);
+  const [organizationIds, setOrganizationIds] = useState<string[]>([]);
   const [cursor, setCursor] = useState<SourceCursor & { slot: string; assetId: string }>();
   const items = useMemo(() => libraryItems(app.assets, app.timeline), [app.assets, app.timeline]);
+  const fps = app.timeline?.fps ?? 30;
+  useLayoutEffect(() => setCursor(undefined), [fps]);
   const words = app.speech?.words;
   const filtered = useMemo(
-    () => searchLibrary(items, filter, app.assets, words),
-    [items, filter, app.assets, words]
+    () => searchLibrary(filterMediaCatalog(items, app.mediaCatalog, filter), filter, app.assets, words, fps),
+    [items, filter, app.assets, app.mediaCatalog, words, fps]
   );
-  const filtering = Boolean(
-    filter.query || filter.kind !== 'all' || filter.status !== 'all' || filter.onTimeline !== 'all'
-  );
+  const filtering = hasMediaCatalogFilter(filter);
   const selection =
     selected &&
     filtered.some(
@@ -68,7 +83,7 @@ function LibraryBrowser({
         item.id === selected.slot &&
         item.status === 'ready' &&
         item.assetId === selected.assetId &&
-        sourceFrames(app.assets[item.id]) >= selected.end
+        sourceFrames(app.assets[item.id], fps) >= selected.end
     )
       ? selected
       : undefined;
@@ -76,7 +91,7 @@ function LibraryBrowser({
   function select(slot: string, frame: number, point?: 'i' | 'o' | 'clear') {
     const asset = app.assets[slot];
     if (locked || !availableMedia(asset)) return;
-    const frames = sourceFrames(asset);
+    const frames = sourceFrames(asset, fps);
     if (!frames) return;
     const previous = selection?.slot === slot ? selection : { start: 0, end: frames };
     const range =
@@ -85,7 +100,7 @@ function LibraryBrowser({
         : point
           ? markSource(previous, point, frame, frames)
           : previous;
-    setSelected({ ...range, frame, slot, assetId: asset.asset_id });
+    onSelect({ ...range, frame, slot, assetId: asset.asset_id });
     if (!point || cursor?.precise !== false || cursor.slot !== slot) {
       setCursor({ slot, frame, assetId: asset.asset_id, precise: true });
     }
@@ -95,7 +110,7 @@ function LibraryBrowser({
     if (!reveal) return;
     const id = app.assets[reveal.slot]?.asset_id;
     const item = items.find((item) => item.assetId === id && item.status === 'ready');
-    if (item && !locked && sourceFrames(app.assets[item.id])) {
+    if (item && !locked && sourceFrames(app.assets[item.id], fps)) {
       setFilter(initialFilter);
       select(item.id, reveal.frame, 'clear');
     } else onRevealed?.();
@@ -107,7 +122,7 @@ function LibraryBrowser({
   }, [reveal, selection]);
 
   function close() {
-    setSelected(undefined);
+    onSelect(undefined);
     setCursor(undefined);
   }
 
@@ -155,7 +170,7 @@ function LibraryBrowser({
     return () => owner.removeEventListener('keydown', keydown, true);
   }, [listening]);
 
-  function changeFilter(next: Partial<MediaLibraryFilter>) {
+  function changeFilter(next: Partial<MediaCatalogFilter>) {
     setCursor(undefined);
     setFilter({ ...filter, ...next });
   }
@@ -201,6 +216,7 @@ function LibraryBrowser({
           placeholder={words?.length ? '搜索名称或转写台词' : '搜索素材名称'}
           title={words?.length ? '加引号只搜台词，也可输入名称和“台词”' : '搜索素材名称'}
           type="search"
+          maxLength={MEDIA_CATALOG_LIMITS.query}
           value={filter.query}
           onChange={(event) => changeFilter({ query: event.target.value })}
         />
@@ -254,6 +270,31 @@ function LibraryBrowser({
           <option value="no">未上轨</option>
         </select>
       </div>
+      <MediaCatalog
+        catalog={app.mediaCatalog}
+        items={items}
+        locked={locked}
+        filter={filter}
+        onFilterChange={changeFilter}
+        onChange={app.setMediaCatalog}
+        selectedAssetIds={organizing ? organizationIds : selection ? [selection.assetId] : []}
+      />
+      {!!items.length && (
+        <div className="media-library-organize">
+          <Button
+            size="sm"
+            variant="ghost"
+            label={organizing ? '结束批量整理' : '批量整理'}
+            aria-pressed={organizing}
+            disabled={locked}
+            onClick={() => {
+              setOrganizing(!organizing);
+              setOrganizationIds([]);
+            }}
+          />
+          {organizing && <span role="status">已选 {organizationIds.length} 项</span>}
+        </div>
+      )}
       {!filtered.length ? (
         <div className="media-library-empty">
           <Icon name={items.length ? 'search' : 'film'} size={24} />
@@ -278,8 +319,26 @@ function LibraryBrowser({
               return (
                 <Fragment key={slot + ':' + item.assetId}>
                   <MediaCard
+                    fps={fps}
                     item={item}
                     asset={app.assets[slot]}
+                    organization={getMediaCatalogEntry(app.mediaCatalog, item.assetId)}
+                    organize={
+                      organizing && item.assetId
+                        ? {
+                            selected: organizationIds.includes(item.assetId),
+                            toggle: (checked) => {
+                              const id = item.assetId;
+                              if (!id) return;
+                              setOrganizationIds((previous) =>
+                                checked
+                                  ? [...new Set([...previous, id])]
+                                  : previous.filter((value) => value !== id)
+                              );
+                            },
+                          }
+                        : undefined
+                    }
                     locked={locked}
                     matches={matches}
                     selection={current}
@@ -295,17 +354,28 @@ function LibraryBrowser({
                     }}
                   />
                   {current && (
-                    <SourceControls
-                      app={app}
-                      selection={current}
-                      playheadFrame={playheadFrame}
-                      locked={locked}
-                      scrollOnOpen={active?.precise !== false}
-                      onSeek={(frame) => select(slot, frame)}
-                      onMark={(point) => select(slot, current.frame, point)}
-                      onClose={close}
-                      onEndPreview={() => setCursor(undefined)}
-                    />
+                    <>
+                      <Button
+                        className="media-monitor-launch"
+                        size="sm"
+                        variant="secondary"
+                        disabled={locked}
+                        icon={<Icon name="film" size={14} />}
+                        label="在源监视器打开"
+                        onClick={() => onMonitor(current)}
+                      />
+                      <SourceControls
+                        app={app}
+                        selection={current}
+                        playheadFrame={playheadFrame}
+                        locked={locked}
+                        scrollOnOpen={active?.precise !== false}
+                        onSeek={(frame) => select(slot, frame)}
+                        onMark={(point) => select(slot, current.frame, point)}
+                        onClose={close}
+                        onEndPreview={() => setCursor(undefined)}
+                      />
+                    </>
                   )}
                 </Fragment>
               );

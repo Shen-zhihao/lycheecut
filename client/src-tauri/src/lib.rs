@@ -1,3 +1,7 @@
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+mod agent_connections;
+mod llm_usage;
+mod optional_components;
 mod templates;
 use serde::Serialize;
 use serde_json::{json, Value};
@@ -16,6 +20,10 @@ use tauri::{Emitter, Manager, State};
 use tauri_plugin_dialog::DialogExt;
 mod audio_workbench;
 mod cache;
+mod delivery_profile;
+mod export_quality;
+mod export_queue;
+mod framing;
 mod install_settings;
 mod llm;
 mod local_media;
@@ -30,6 +38,7 @@ mod movie_receipt;
 mod output_preview;
 mod project;
 mod session;
+mod source_monitor;
 mod speech_cache;
 mod storage;
 mod ui_diagnostics;
@@ -457,47 +466,30 @@ fn check_output_name(path: &Path) -> Result<(), String> {
 }
 
 #[tauri::command]
-async fn choose_output(app: tauri::AppHandle) -> Result<Option<String>, String> {
+async fn choose_output(
+    app: tauri::AppHandle,
+    extension: Option<String>,
+) -> Result<Option<String>, String> {
+    let format = delivery_profile::output_format(extension.as_deref())?;
     let workspace_id = app.state::<storage::StorageState>().lock()?.id.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let name = format!("lycheecut-{}.mp4", &uuid::Uuid::new_v4().to_string()[..8]);
+        let name = format!(
+            "lycheecut-{}.{}",
+            &uuid::Uuid::new_v4().to_string()[..8],
+            format.extension
+        );
         let selected = app
             .dialog()
             .file()
-            .set_title("保存视频")
+            .set_title(format.title)
             .set_file_name(name)
-            .add_filter("MP4 视频", &["mp4"])
+            .add_filter(format.filter, &[format.extension])
             .blocking_save_file();
         let Some(selected) = selected else {
             return Ok(None);
         };
-        let mut path = selected.into_path().map_err(|_| "无法保存到所选位置。")?;
-        if path.to_str().is_none() {
-            return Err("保存路径包含无法编码的字符，请换一个位置。".into());
-        }
-        check_output_name(&path)?;
-        if path.extension().is_none() {
-            path.set_extension("mp4");
-        }
-        check_output_name(&path)?;
-        if path
-            .extension()
-            .and_then(|e| e.to_str())
-            .unwrap_or("")
-            .to_lowercase()
-            != "mp4"
-        {
-            return Err("成片须保存为 MP4。".into());
-        }
-        let parent = path
-            .parent()
-            .ok_or("输出目录无效。")?
-            .canonicalize()
-            .map_err(|_| "输出目录不存在。")?;
-        let path = parent.join(path.file_name().ok_or("输出文件名无效。")?);
-        if path.exists() {
-            return Err("请使用新的文件名，避免覆盖已有成片。".into());
-        }
+        let path = selected.into_path().map_err(|_| "无法保存到所选位置。")?;
+        let path = delivery_profile::selected_path(path, format.extension)?;
         let state = app.state::<storage::StorageState>();
         let workspace = state.lock()?;
         workspace.require_session(&workspace_id)?;
@@ -689,7 +681,7 @@ fn runtime_paths(app: &tauri::AppHandle) -> Result<RuntimePaths, String> {
         }
     }
     let chromium = root.join("browsers");
-    if !chromium.is_dir() {
+    if !cfg!(target_os = "macos") && !chromium.is_dir() {
         return Err("安装包缺少模板渲染浏览器。".into());
     }
     let (whisper_bin, whisper_model) = whisper_paths(
@@ -710,23 +702,53 @@ fn runtime_paths(app: &tauri::AppHandle) -> Result<RuntimePaths, String> {
 }
 
 #[tauri::command]
-fn start_render(
+async fn start_render(
+    window: tauri::WebviewWindow,
+    app: tauri::AppHandle,
+    job: Value,
+    saved_export: Option<movie_receipt::SavedExport>,
+    preview: bool,
+) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        // 下载不占用工作区互斥锁。创建任务时仍按当前工作区重新校验所有素材和输出。
+        let media = storage::media_lease(&app, true)?;
+        if job.pointer("/delivery/profile").is_none() {
+            optional_components::prepare(&app, &job, preview)?;
+        }
+        let state = app.state::<AppState>();
+        start_prepared_render(
+            window,
+            app.clone(),
+            state,
+            job,
+            saved_export,
+            preview,
+            media,
+        )
+    })
+    .await
+    .map_err(|_| "启动媒体任务失败，请重试。".to_owned())?
+}
+
+fn start_prepared_render(
     window: tauri::WebviewWindow,
     app: tauri::AppHandle,
     state: State<'_, AppState>,
     mut job: Value,
     saved_export: Option<movie_receipt::SavedExport>,
     preview: bool,
+    media_lease: fs::File,
 ) -> Result<String, String> {
     let storage_state = app.state::<storage::StorageState>();
     let workspace = storage_state.lock()?;
     let _lease = storage::operation_lease(&app)?;
-    let media_lease = storage::media_lease(&app, true)?;
     let storage_config = storage::config(&app)?;
     let mut active = state.task.lock().map_err(lock_error)?;
     if active.is_some() {
         return Err("已有媒体任务运行，请先关闭预览或等待导出结束。".into());
     }
+    let extension =
+        delivery_profile::output_extension(&job, window.label(), preview, saved_export.is_some())?;
     let concat = job["kind"] == "talking-concat";
     // 本机媒体任务的进度和终态只发往本轮订阅，不进入导出通道。
     let pause_trial = job["kind"] == "pause-trial";
@@ -741,6 +763,15 @@ fn start_render(
         _ => ("", ""),
     };
     let scoped = !result_kind.is_empty();
+    let main_review = scoped && timeline_review && window.label() == "main";
+    let framing_requested = main_review && job["framing"] == true;
+    let line_limit = if transcribe {
+        8_000_000
+    } else if framing_requested {
+        5_000_000
+    } else {
+        1_000_000
+    };
     let request_key = job[key_field].as_str().unwrap_or_default().to_owned();
     if scoped {
         uuid::Uuid::parse_str(&request_key).map_err(|_| "媒体任务编号无效。")?;
@@ -750,6 +781,7 @@ fn start_render(
             || (timeline_review
                 && (!job["timeline"].is_object()
                     || !job["coverage"].is_array()
+                    || (job.get("framing").is_some() && !framing_requested)
                     || job.get("verifyMovie").is_some()))
             || (pause_trial && (job["reviewed"] != true || !job["scope"].is_object()))
             || (semantic_review
@@ -831,7 +863,7 @@ fn start_render(
         let assets = job["assets"].as_object_mut().ok_or("任务缺少素材。")?;
         if concat {
             validate_concat_slots(assets)?;
-        } else if assets.len() > (if timeline { 100 } else { 16 }) {
+        } else if assets.len() > (if timeline { 1024 } else { 16 }) {
             return Err("请选择主口播视频，辅助素材最多 6 个。".into());
         }
         for (slot, asset) in assets {
@@ -911,34 +943,50 @@ fn start_render(
             .ok_or_else(|| "续渲目录无效。".to_string())?,
         None => storage::directory(&storage_config, "tasks")?.join(&id),
     };
+    if !preview && !scoped {
+        let path = Path::new(job["output"]["path"].as_str().ok_or("请先选择保存位置。")?);
+        let output = {
+            let selected = state.outputs.lock().map_err(lock_error)?;
+            delivery_profile::authorize_path(path, extension, &selected)?
+        };
+        let destination = clean_path(&output);
+        // 同名旧文件已被用户移走时，新任务不能沿用旧的成功记录。
+        state
+            .completed
+            .lock()
+            .map_err(lock_error)?
+            .remove(Path::new(&destination));
+        job["output"]["path"] = json!(destination);
+    }
     fs::create_dir_all(&task_dir).map_err(|_| "无法创建任务目录，请检查磁盘空间。")?;
     if resume_dir.is_none() {
         storage::atomic_write(&task_dir.join("owner"), workspace.owner.as_bytes())?;
     }
     if preview {
         job["output"]["path"] = json!(clean_path(&task_dir.join("preview.mp4")));
-    } else if !scoped {
-        let path = Path::new(job["output"]["path"].as_str().ok_or("请先选择保存位置。")?);
-        let canonical_parent = path
-            .parent()
-            .ok_or("输出目录无效。")?
-            .canonicalize()
-            .map_err(|_| "输出目录不存在。")?;
-        let output = canonical_parent.join(path.file_name().ok_or("输出文件名无效。")?);
-        if !state.outputs.lock().map_err(lock_error)?.contains(&output) || output.exists() {
-            return Err("请选择一个未使用的输出文件位置。".into());
-        }
-        job["output"]["path"] = json!(clean_path(&output));
     }
     let output_path = job["output"]["path"].as_str().unwrap_or("").to_string();
+    let history = if !scoped && !preview && window.label() == "main" && job["kind"] == "timeline" {
+        export_queue::foreground(&app, &workspace, &storage_config)
+    } else {
+        None
+    };
     let job_path = task_dir.join("job.json");
     fs::write(
         &job_path,
         serde_json::to_vec(&job).map_err(|_| "合成任务序列化失败。")?,
     )
     .map_err(|_| "无法写入合成任务。")?;
+    let quality_job =
+        json!({"kind": job["kind"], "delivery": job["delivery"], "output":{"path":output_path}});
     let mut command = Command::new(&runtime.node);
-    command.env("LIKEAI_MEDIA_EXECUTION", "local");
+    optional_components::configure(&app, &mut command)?;
+    if transcribe {
+        optional_components::configure_transcription(&app, &mut command)?;
+    }
+    command
+        .env("LIKEAI_MEDIA_EXECUTION", "local")
+        .env_remove("LIKEAI_EXPORT_QUEUE_SLOT");
     command.env_remove("NODE_OPTIONS").env_remove("NODE_PATH");
     let temporary = task_dir.join("tmp");
     fs::create_dir_all(&temporary).map_err(|_| "无法创建任务临时目录。")?;
@@ -986,7 +1034,7 @@ fn start_render(
         // A release manifest inherited from the shell must not affect development runs.
         command.env_remove("LIKEAI_RESOURCE_MANIFEST");
     }
-    if cfg!(target_os = "macos") && !cfg!(debug_assertions) {
+    if transcribe || (cfg!(target_os = "macos") && !cfg!(debug_assertions)) {
         command
             .env_remove("LIKEAI_WHISPER_BIN")
             .env_remove("LIKEAI_WHISPER_MODEL");
@@ -994,7 +1042,7 @@ fn start_render(
     if let Some(path) = runtime.whisper_bin {
         command.env("LIKEAI_WHISPER_BIN", path);
     }
-    if let Some(path) = runtime.whisper_model {
+    if let Some(path) = runtime.whisper_model.filter(|_| !transcribe) {
         command.env("LIKEAI_WHISPER_MODEL", path);
     }
     #[cfg(windows)]
@@ -1028,21 +1076,47 @@ fn start_render(
         let _media_lease = media_lease;
         let scoped_event = format!("{result_kind}-{request_key}");
         let mut scoped_result = None;
-        let mut received_result = false;
-        let mut received_error = false;
+        let mut model_error = None;
+        let mut pending_result = None;
+        let mut error_or_cancelled = false;
         for line in BufReader::new(stdout).lines() {
             let Ok(line) = line else { break };
-            if line.len() > (if transcribe { 8_000_000 } else { 1_000_000 }) {
+            if line.len() > line_limit {
                 continue;
             }
             if let Ok(mut value) = serde_json::from_str::<Value>(&line) {
-                if !value.is_object() {
+                let review_result = main_review && value["type"] == result_kind;
+                let keep_quality = value["type"] == "result"
+                    || (review_result
+                        && value["frames"].as_u64().is_some_and(|frames| {
+                            export_quality::validated(&value["quality"], frames).is_some()
+                        }));
+                let Some(fields) = value.as_object_mut() else {
                     continue;
+                };
+                fields.insert("task_id".into(), json!(event_id));
+                if !keep_quality {
+                    fields.remove("quality");
                 }
-                value["task_id"] = json!(event_id);
+                // 仅本轮取景终态可以暂存样本，进度、其他任务和窗口均不能转发画面。
+                if !review_result || !framing_requested {
+                    fields.remove("framing");
+                }
+                if timeline_review {
+                    fields.remove("image");
+                }
                 if scoped {
                     match value["type"].as_str() {
                         Some(kind) if kind == result_kind => scoped_result = Some(value),
+                        Some("error") if transcribe => {
+                            // 仅传递模型管理的固定状态，避免暴露本机路径或下载地址。
+                            model_error = match value["message"].as_str() {
+                                Some("download") => Some("download"),
+                                Some("integrity") => Some("integrity"),
+                                Some("storage") => Some("storage"),
+                                _ => None,
+                            };
+                        }
                         Some("progress") => {
                             value[key_field] = json!(request_key);
                             let _ = window.emit_to(window.label(), &scoped_event, value);
@@ -1052,25 +1126,11 @@ fn start_render(
                     continue;
                 }
                 if value["type"] == "result" {
-                    received_result = true;
-                    value["output"] = json!(output_path);
-                    if Path::new(&output_path).is_file() {
-                        let state = event_app.state::<AppState>();
-                        if let Ok(task) = state.task.lock() {
-                            if task.as_ref().is_some_and(|running| running.id == event_id) {
-                                if let Ok(mut completed) = state.completed.lock() {
-                                    completed.insert(PathBuf::from(&output_path));
-                                    if let Some(binding) = &receipt {
-                                        value["receiptSaved"] =
-                                            json!(binding.record(&output_path, &value).is_some());
-                                    }
-                                }
-                            }
-                        };
-                    }
+                    pending_result = Some(value);
+                    continue;
                 }
-                if value["type"] == "error" {
-                    received_error = true;
+                if value["type"] == "error" || value["type"] == "cancelled" {
+                    error_or_cancelled = true;
                 }
                 let _ = event_app.emit("render-event", value);
             }
@@ -1081,8 +1141,31 @@ fn start_render(
             .and_then(|mut process| process.wait().ok())
             .map(|s| s.success())
             .unwrap_or(false);
-        if let Ok(mut active) = event_app.state::<AppState>().task.lock() {
+        let state = event_app.state::<AppState>();
+        let mut published = None;
+        if let Ok(mut active) = state.task.lock() {
             if active.as_ref().map(|task| task.id.as_str()) == Some(event_id.as_str()) {
+                // 只有当前任务正常退出且发布回执和实际文件一致，才能登记和通知界面。
+                if let Some(mut value) = pending_result.filter(|event| {
+                    success
+                        && !preview
+                        && !error_or_cancelled
+                        && delivery_profile::matches_publication(
+                            &output_path,
+                            event["output_path"].as_str(),
+                            event["bytes"].as_u64(),
+                        )
+                }) {
+                    if let Ok(mut completed) = state.completed.lock() {
+                        completed.insert(PathBuf::from(&output_path));
+                        value["output"] = json!(output_path);
+                        if let Some(binding) = &receipt {
+                            value["receiptSaved"] =
+                                json!(binding.record(&output_path, &value).is_some());
+                        }
+                        published = Some(value);
+                    }
+                }
                 *active = None;
             }
         }
@@ -1092,13 +1175,29 @@ fn start_render(
             drop(_media_lease);
             let mut event = scoped_result
                 .filter(|_| success)
+                .and_then(|mut value| {
+                    if framing_requested && !value["framing"].is_null() {
+                        let raw = value["framing"].take();
+                        value["framing"] = framing::analyze(raw, value["frames"].as_u64()?)?;
+                    }
+                    Some(value)
+                })
                 .unwrap_or_else(|| json!({"type":"error","task_id":event_id}));
+            if let Some(reason) = model_error.filter(|_| !success) {
+                event["modelError"] = json!(reason);
+            }
             event[key_field] = json!(request_key);
             let _ = window.emit_to(window.label(), &scoped_event, event);
             return;
         }
         // 已有渲染器错误回执时不覆盖，否则会丢掉续渲所需的 resume_job 和已完成分段数。
-        if !success && !received_result && !received_error {
+        if let Some(mut result) = published {
+            let quality = export_quality::sanitize_result(&quality_job, &mut result);
+            if let Some(record) = history {
+                record(&result, &output_path, quality);
+            }
+            let _ = event_app.emit("render-event", result);
+        } else if !error_or_cancelled && (!success || !preview) {
             let _ = event_app.emit("render-event", json!({"type":"error","task_id":event_id,"message":"媒体处理已停止或失败，请检查素材和参数后重试。"}));
         }
         let _ = event_app.emit("render-event", json!({"type":"exit","task_id":event_id}));
@@ -1190,9 +1289,14 @@ async fn cancel_render(
 #[tauri::command]
 fn show_output(state: State<'_, AppState>, path: String) -> Result<(), String> {
     let path = PathBuf::from(path);
-    if !path.is_file() || !state.completed.lock().map_err(lock_error)?.contains(&path) {
+    if !state.completed.lock().map_err(lock_error)?.contains(&path)
+        || delivery_profile::published_bytes(&path).is_none()
+    {
         return Err("只能打开本次应用已完成的导出结果。".into());
     }
+    reveal_output(path)
+}
+fn reveal_output(path: PathBuf) -> Result<(), String> {
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -1247,6 +1351,24 @@ pub fn run() {}
 #[cfg(not(lycheecut_windows_static_check))]
 pub fn run() {
     let context = tauri::generate_context!();
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
+    if std::env::args_os()
+        .skip(1)
+        .eq([std::ffi::OsString::from("--disconnect-agents")])
+    {
+        if agent_connections::uninstall(&context.config().identifier).is_err() {
+            std::process::exit(1);
+        }
+        return;
+    }
+    #[cfg(target_os = "macos")]
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--mcp-local")) {
+        if let Err(error) = mcp::headless::local::command(&context.config().identifier) {
+            eprintln!("{error}");
+            std::process::exit(1);
+        }
+        return;
+    }
     #[cfg(target_os = "macos")]
     if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--stdio")) {
         mcp::stdio(&context.config().identifier);
@@ -1278,17 +1400,31 @@ pub fn run() {
     builder
         .register_asynchronous_uri_scheme_protocol("talkpreview", |context, request, responder| {
             let app = context.app_handle().clone();
+            let webview_label = context.webview_label().to_owned();
             tauri::async_runtime::spawn_blocking(move || {
-                responder.respond(output_preview::serve(&app, request));
+                let response = if request.uri().path().starts_with("/source/") {
+                    source_monitor::serve(&app, &webview_label, request)
+                } else {
+                    output_preview::serve(&app, request)
+                };
+                responder.respond(response);
             });
         })
         .plugin(tauri_plugin_dialog::init())
         .manage(AppState::default())
+        .manage(export_queue::Queue::default())
         .manage(local_media::LocalMediaState::default())
         .manage(storage::StorageState::default())
         .manage(visuals::VisualState::default())
         .manage(audio_workbench::Jobs::default())
         .setup(|app| {
+            #[cfg(target_os = "windows")]
+            if install_settings::get_install_preferences(app.handle().clone())
+                .is_ok_and(|p| p.mcp_enabled)
+            {
+                let identifier = app.config().identifier.clone();
+                std::thread::spawn(move || mcp_windows::run_daemon(&identifier));
+            }
             #[cfg(target_os = "macos")]
             app.manage(mcp::Connections::default());
             #[cfg(target_os = "macos")]
@@ -1301,6 +1437,8 @@ pub fn run() {
             workspace_windows::setup(app)
         })
         .invoke_handler(tauri::generate_handler![
+            #[cfg(any(target_os = "macos", target_os = "windows"))]
+            agent_connections::agent_connections,
             #[cfg(target_os = "macos")]
             mcp::headless::desktop::desktop_handoff,
             #[cfg(target_os = "macos")]
@@ -1342,6 +1480,8 @@ pub fn run() {
             #[cfg(target_os = "macos")]
             mcp::close_mcp,
             #[cfg(target_os = "windows")]
+            mcp_windows::mcp_config,
+            #[cfg(target_os = "windows")]
             mcp_windows::bind_mcp_windows,
             #[cfg(target_os = "windows")]
             mcp_windows::unbind_mcp_windows,
@@ -1370,6 +1510,9 @@ pub fn run() {
             #[cfg(any(target_os = "macos", target_os = "windows"))]
             import_library_media_files,
             choose_output,
+            export_queue::enqueue_exports,
+            export_queue::list_export_queue,
+            export_queue::control_export_queue,
             start_render,
             cancel_render,
             show_output,
@@ -1377,6 +1520,7 @@ pub fn run() {
             session::save_login_session,
             session::clear_login_session,
             templates::install_template,
+            optional_components::manage_render_components,
             storage::storage_info,
             storage::choose_work_directory,
             storage::change_work_directory,
@@ -1385,11 +1529,17 @@ pub fn run() {
             cache::clear_cache,
             workspace_account::activate_workspace,
             project::import_legacy_editor_project,
+            project::archive::export_editor_archive,
+            project::archive::import_editor_archive,
             project::list_editor_projects,
+            project::list_editor_project_backups,
+            project::restore_editor_project_backup,
+            project::relink_editor_project_assets,
             project::delete_editor_project,
             project::save_editor_project,
             project::check_editor_revision,
             project::open_editor_project,
+            source_monitor::read_source_monitor_image,
             visuals::media_visuals,
             visuals::cancel_media_visuals,
             audio_workbench::audio_workbench,
@@ -1399,6 +1549,8 @@ pub fn run() {
             llm::save_llm_provider,
             llm::delete_llm_provider,
             llm::complete_llm_edit,
+            llm::test_llm_provider,
+            llm_usage::get_llm_usage,
             install_settings::get_install_preferences
         ])
         .build(context)
@@ -1425,6 +1577,7 @@ pub fn run() {
                 }
             }
             if let tauri::RunEvent::ExitRequested { .. } = event {
+                app.state::<export_queue::Queue>().shutdown();
                 app.state::<audio_workbench::Jobs>().stop();
                 let _ = stop_task(&app.state::<AppState>(), None);
             }

@@ -9,11 +9,13 @@ const browsers = fileURLToPath(new URL('../../runtime/toolchain/browsers/', impo
 if (existsSync(browsers)) process.env.PLAYWRIGHT_BROWSERS_PATH ??= browsers;
 const { chromium } = await import('playwright');
 
-test('文件选择器权限拒绝时返回可操作提示', async context => {
+test('文件选择器权限拒绝时返回可操作提示', async (context) => {
   let browser;
-  try { browser = await chromium.launch({ headless: true }); }
-  catch (error) {
-    if (process.env.LIKEAI_REQUIRE_MEDIA_TESTS === '1' || !String(error).includes("Executable doesn't exist")) throw error;
+  try {
+    browser = await chromium.launch({ headless: true });
+  } catch (error) {
+    if (process.env.LIKEAI_REQUIRE_MEDIA_TESTS === '1' || !String(error).includes("Executable doesn't exist"))
+      throw error;
     return context.skip('需要本机 Chromium 无界面浏览器');
   }
   context.after(() => browser.close());
@@ -28,10 +30,18 @@ test('文件选择器权限拒绝时返回可操作提示', async context => {
   await server.listen();
   const page = await browser.newPage();
   try {
+    // 只加载待测的原生桥接，避免 SPA 回退页在关闭测试时仍在加载工作台。
+    await page.route('**/file-picker-permission-test', (route) =>
+      route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>文件选择</title>' })
+    );
     await page.goto(server.resolvedUrls.local[0] + 'file-picker-permission-test');
     const message = await page.evaluate(async () => {
       window.__TAURI__ = {
-        core: { invoke: async () => { throw Error('command not allowed by capability'); } },
+        core: {
+          invoke: async () => {
+            throw Error('command not allowed by capability');
+          },
+        },
         event: { listen: async () => () => {} },
       };
       const { invoke } = await import('/src/native.ts');
@@ -42,7 +52,10 @@ test('文件选择器权限拒绝时返回可操作提示', async context => {
         return error instanceof Error ? error.message : String(error);
       }
     });
-    assert.equal(message, '文件选择器权限未启用，请重启应用后重试。若仍无法打开，请在系统设置中允许本应用访问文件与文件夹。');
+    assert.equal(
+      message,
+      '文件选择器权限未启用，请重启应用后重试。若仍无法打开，请在系统设置中允许本应用访问文件与文件夹。'
+    );
   } finally {
     await page.close();
   }

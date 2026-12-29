@@ -22,7 +22,8 @@ interface Timeline {
 }
 export function pauseList(
   captions: Caption[],
-  keepFrames: number
+  keepFrames: number,
+  fps?: number
 ): (WholeCut & { leftEnd: number; rightStart: number })[];
 interface Speech {
   unverified: { start: number; end: number }[];
@@ -41,7 +42,8 @@ export function chooseGaps(
   keepFrames: number,
   speech: Speech | undefined,
   capacity: number,
-  indices?: number[]
+  indices?: number[],
+  fps?: number
 ): {
   chosen: ReturnType<typeof pauseList>;
   skipped: number;

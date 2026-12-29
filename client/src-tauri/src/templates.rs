@@ -36,6 +36,8 @@ fn helper(
     fs::create_dir_all(&cache).map_err(|_| "无法建立模板缓存")?;
     let runtime = runtime_paths(app)?;
     let mut command = Command::new(runtime.node);
+    crate::optional_components::configure(app, &mut command)?;
+    command.env_remove("NODE_OPTIONS").env_remove("NODE_PATH");
     command
         .arg(runtime.root.join("packages/renderer/template-install.cjs"))
         .arg(mode)

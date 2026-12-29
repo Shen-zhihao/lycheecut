@@ -2,7 +2,7 @@
 use serde_json::Value;
 
 pub fn valid_asset_seconds(seconds: f64) -> bool {
-    seconds.is_finite() && seconds > 0.0 && seconds <= 600.0
+    seconds.is_finite() && seconds > 0.0 && seconds <= 3600.0
 }
 
 fn positive_seconds(value: &Value) -> Option<f64> {
@@ -26,7 +26,7 @@ pub fn selected_media_info(info: &Value, is_audio: bool) -> Result<(f64, bool), 
         })?;
     let seconds = positive_seconds(&track["duration"]).unwrap_or(container);
     if !valid_asset_seconds(seconds) {
-        return Err("素材时长无效或超过 10 分钟。".into());
+        return Err("素材时长无效或超过 60 分钟。".into());
     }
     if !is_audio && (seconds * 30.0 + 0.01).floor() > (container * 30.0 + 0.01).floor() {
         return Err("画面超出文件可用时长，请重新选择素材。".into());
@@ -49,10 +49,10 @@ mod tests {
         ]});
         assert_eq!(selected_media_info(&probe, false), Ok((2.0, true)));
         assert_eq!(selected_media_info(&probe, true), Ok((2.08, true)));
-        probe["format"]["duration"] = json!("600.200");
-        probe["streams"][1]["duration"] = json!("600");
-        assert_eq!(selected_media_info(&probe, false), Ok((600.0, true)));
-        probe["streams"][1]["duration"] = json!(600.033333);
+        probe["format"]["duration"] = json!("3600.200");
+        probe["streams"][1]["duration"] = json!("3600");
+        assert_eq!(selected_media_info(&probe, false), Ok((3600.0, true)));
+        probe["streams"][1]["duration"] = json!(3600.033333);
         assert!(selected_media_info(&probe, false).is_err());
     }
 
@@ -65,7 +65,7 @@ mod tests {
         probe["streams"][0]["duration"] = json!(3);
         assert!(selected_media_info(&probe, false).is_err());
         probe["streams"][0]["duration"] = Value::Null;
-        probe["format"]["duration"] = json!("600.01");
+        probe["format"]["duration"] = json!("3600.01");
         assert!(selected_media_info(&probe, false).is_err());
     }
 }

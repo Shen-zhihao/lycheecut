@@ -162,6 +162,9 @@ pub async fn activate_workspace(
         let state = app.state::<StorageState>();
         let mut current = state.gate.lock().map_err(lock_error)?;
         let media = app.state::<AppState>();
+        if app.state::<crate::export_queue::Queue>().busy() {
+            return Err("请先完成或取消后台导出队列，再切换工作区。".into());
+        }
         if media.task.lock().map_err(lock_error)?.is_some() {
             return Err("请先停止本机预览或等待导出结束。".to_string());
         }

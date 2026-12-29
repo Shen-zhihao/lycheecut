@@ -1,5 +1,5 @@
 // 片段关键帧检查器，播放头用于取样和添加，选中点用于调整时间、数值和出段曲线。
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Button, Icon, IconButton, Selector } from '@/components/ui';
 import type { KeyframeChannel } from '@/domain/timeline';
 import { frameTime } from '@/hooks/useEditorPlayback';
@@ -8,7 +8,10 @@ import {
   type EffectEditor,
 } from '@/pages/smartEdit/components/MultitrackProperties/components/InspectorSection';
 import BezierEditor from '@/pages/smartEdit/components/MultitrackProperties/components/KeyframeEditor/components/BezierEditor';
+import CurvePreview from '@/pages/smartEdit/components/MultitrackProperties/components/KeyframeEditor/components/CurvePreview';
+import KeyframeBatch from '@/pages/smartEdit/components/MultitrackProperties/components/KeyframeEditor/components/KeyframeBatch';
 import KeyframeInput from '@/pages/smartEdit/components/MultitrackProperties/components/KeyframeEditor/components/KeyframeInput';
+import type { KeyframePreset } from '@/pages/smartEdit/components/MultitrackProperties/components/KeyframeEditor/lib/keyframes/batch';
 import {
   channelsFor,
   defaultEase,
@@ -20,18 +23,33 @@ import { useBindings } from '@/shortcuts/bindings';
 import { matchesKey } from '@/shortcuts/keyCombo';
 import './style.css';
 
+export type { KeyframePreset };
+
 interface KeyframeEditorProps {
+  fps: number;
   editor: EffectEditor;
   frame: number;
   audioOnly: boolean;
   hasAudio: boolean;
+  preset?: KeyframePreset;
+  onCopyPreset?: (preset: KeyframePreset) => void;
 }
 
-export default function KeyframeEditor({ editor, frame, audioOnly, hasAudio }: KeyframeEditorProps) {
+export default function KeyframeEditor({
+  fps,
+  editor,
+  frame,
+  audioOnly,
+  hasAudio,
+  preset,
+  onCopyPreset,
+}: KeyframeEditorProps) {
   const { clip } = editor;
   const bindings = useBindings();
+  const [localPreset, setLocalPreset] = useState<KeyframePreset>();
   const [selection, setSelection] = useState<{ channel: KeyframeChannel; frame?: number }>();
-  const channels = channelsFor(audioOnly, hasAudio && !clip.audioDetached);
+  const audible = hasAudio && !clip.audioDetached;
+  const channels = useMemo(() => channelsFor(audioOnly, audible), [audioOnly, audible]);
   const keyframes = clip.effects?.keyframes;
   const marked = channels.find((key) => keyframes?.[key]?.length);
   const channel = channels.find((key) => key === selection?.channel) ?? marked ?? channels[0];
@@ -46,7 +64,8 @@ export default function KeyframeEditor({ editor, frame, audioOnly, hasAudio }: K
     editor,
     channel,
     frame,
-    selection?.channel === channel ? selection.frame : undefined
+    selection?.channel === channel ? selection.frame : undefined,
+    fps
   );
   const { disabled, active, next, points, visible, index, offset, inside } = track;
   const parameter = parameters[channel];
@@ -179,6 +198,21 @@ export default function KeyframeEditor({ editor, frame, audioOnly, hasAudio }: K
         </div>
         {disabled && <p className="clip-note">{clip.disabled ? '片段已禁用。' : '当前关键帧只读。'}</p>}
         {!disabled && track.addReason && !track.occupied && <p className="clip-note">{track.addReason}</p>}
+        {track.addWarning && (
+          <p className="clip-warning" role="status">
+            {track.addWarning}
+          </p>
+        )}
+        <KeyframeBatch
+          editor={editor}
+          channels={channels}
+          frame={frame}
+          fps={fps}
+          disabled={disabled}
+          preset={onCopyPreset ? preset : localPreset}
+          onCopyPreset={onCopyPreset ?? setLocalPreset}
+          onSelect={setSelection}
+        />
         {track.outside.length > 0 && (
           <details key={channel} className="keyframe-outside">
             <summary>片段外的关键帧（{track.outside.length}）</summary>
@@ -219,7 +253,7 @@ export default function KeyframeEditor({ editor, frame, audioOnly, hasAudio }: K
           >
             <div className="keyframe-readout">
               <span>选中点 · 片内第 {active.frame - offset} 帧</span>
-              <time title="时间线源时码">{frameTime(clip.start + active.frame - offset, 30)}</time>
+              <time title="时间线源时码">{frameTime(clip.start + active.frame - offset, fps)}</time>
             </div>
             <div className="keyframe-inputs">
               <KeyframeInput
@@ -275,6 +309,7 @@ export default function KeyframeEditor({ editor, frame, audioOnly, hasAudio }: K
                     </Button>
                   ))}
                 </div>
+                <CurvePreview start={active} end={next} channel={channel} fps={fps} />
                 {curve === 'bezier' ? (
                   <BezierEditor
                     ease={active.ease ?? defaultEase}

@@ -1,0 +1,45 @@
+.multitrack-time .editor-track-row.language-track {
+  height: calc(var(--control-small) + var(--space-1));
+  min-height: var(--control-small);
+}
+.language-track .track-label {
+  gap: var(--space-1);
+}
+.language-track .track-label > span {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.language-caption-lane {
+  flex: 1;
+  min-width: 0;
+  position: relative;
+  background: var(--raise);
+  overflow: hidden;
+}
+.language-caption-lane button {
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+  padding: 0 var(--space-1);
+  border: 1px solid transparent;
+  border-radius: var(--space-1);
+  background: var(--scene-soft);
+  color: var(--scene);
+  font: 500 var(--font-caption)/1 var(--font);
+}
+.language-track[data-hidden] .language-caption-lane button {
+  border: 1px dashed var(--muted);
+  color: var(--muted);
+  background: var(--soft);
+}
+.language-caption-lane button:is(:hover, :focus-visible, [aria-pressed='true']) {
+  border-color: var(--primary);
+  color: var(--ink);
+}

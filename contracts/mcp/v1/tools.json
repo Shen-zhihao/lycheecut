@@ -33,10 +33,7 @@
                 "const": 1
               }
             },
-            "required": [
-              "name",
-              "version"
-            ],
+            "required": ["name", "version"],
             "additionalProperties": false
           },
           "maxItems": 100
@@ -54,21 +51,11 @@
               "const": 65536
             }
           },
-          "required": [
-            "defaultLimit",
-            "maxLimit",
-            "maxBytes"
-          ],
+          "required": ["defaultLimit", "maxLimit", "maxBytes"],
           "additionalProperties": false
         }
       },
-      "required": [
-        "contractVersion",
-        "projectMode",
-        "expiresAt",
-        "actions",
-        "limits"
-      ],
+      "required": ["contractVersion", "projectMode", "expiresAt", "actions", "limits"],
       "additionalProperties": false
     },
     "annotations": {
@@ -97,16 +84,10 @@
       "properties": {
         "status": {
           "type": "string",
-          "enum": [
-            "awaiting_approval",
-            "approved",
-            "unavailable"
-          ]
+          "enum": ["awaiting_approval", "approved", "unavailable"]
         }
       },
-      "required": [
-        "status"
-      ],
+      "required": ["status"],
       "additionalProperties": false
     },
     "annotations": {
@@ -135,11 +116,7 @@
           "format": "uuid"
         },
         "kind": {
-          "enum": [
-            "all",
-            "clip",
-            "captions"
-          ]
+          "enum": ["all", "clip", "captions"]
         },
         "ranges": {
           "type": "array",
@@ -157,10 +134,7 @@
                 "maximum": 108000
               }
             },
-            "required": [
-              "startFrame",
-              "endFrame"
-            ],
+            "required": ["startFrame", "endFrame"],
             "additionalProperties": false
           },
           "maxItems": 100
@@ -174,14 +148,7 @@
           "maximum": 108000
         }
       },
-      "required": [
-        "snapshotId",
-        "revision",
-        "kind",
-        "ranges",
-        "fps",
-        "durationFrames"
-      ],
+      "required": ["snapshotId", "revision", "kind", "ranges", "fps", "durationFrames"],
       "additionalProperties": false,
       "allOf": [
         {
@@ -247,29 +214,20 @@
           "maximum": 108000
         }
       },
-      "required": [
-        "snapshotId"
-      ],
+      "required": ["snapshotId"],
       "additionalProperties": false,
       "oneOf": [
         {
-          "required": [
-            "startFrame",
-            "endFrame"
-          ]
+          "required": ["startFrame", "endFrame"]
         },
         {
           "not": {
             "anyOf": [
               {
-                "required": [
-                  "startFrame"
-                ]
+                "required": ["startFrame"]
               },
               {
-                "required": [
-                  "endFrame"
-                ]
+                "required": ["endFrame"]
               }
             ]
           }
@@ -298,10 +256,7 @@
                 "maximum": 8
               },
               "trackKind": {
-                "enum": [
-                  "video",
-                  "audio"
-                ]
+                "enum": ["video", "audio"]
               },
               "muted": {
                 "type": "boolean"
@@ -337,16 +292,10 @@
           "maxItems": 50
         },
         "nextCursor": {
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": ["string", "null"]
         }
       },
-      "required": [
-        "items",
-        "nextCursor"
-      ],
+      "required": ["items", "nextCursor"],
       "additionalProperties": false
     },
     "annotations": {
@@ -384,29 +333,20 @@
           "maximum": 108000
         }
       },
-      "required": [
-        "snapshotId"
-      ],
+      "required": ["snapshotId"],
       "additionalProperties": false,
       "oneOf": [
         {
-          "required": [
-            "startFrame",
-            "endFrame"
-          ]
+          "required": ["startFrame", "endFrame"]
         },
         {
           "not": {
             "anyOf": [
               {
-                "required": [
-                  "startFrame"
-                ]
+                "required": ["startFrame"]
               },
               {
-                "required": [
-                  "endFrame"
-                ]
+                "required": ["endFrame"]
               }
             ]
           }
@@ -426,47 +366,26 @@
                 "format": "uuid"
               },
               "kind": {
-                "enum": [
-                  "video",
-                  "audio",
-                  "image"
-                ]
+                "enum": ["video", "audio", "image"]
               },
               "durationFrames": {
-                "type": [
-                  "integer",
-                  "null"
-                ],
+                "type": ["integer", "null"],
                 "minimum": 0
               },
               "hasAudio": {
-                "type": [
-                  "boolean",
-                  "null"
-                ]
+                "type": ["boolean", "null"]
               }
             },
-            "required": [
-              "assetId",
-              "kind",
-              "durationFrames",
-              "hasAudio"
-            ],
+            "required": ["assetId", "kind", "durationFrames", "hasAudio"],
             "additionalProperties": false
           },
           "maxItems": 50
         },
         "nextCursor": {
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": ["string", "null"]
         }
       },
-      "required": [
-        "items",
-        "nextCursor"
-      ],
+      "required": ["items", "nextCursor"],
       "additionalProperties": false
     },
     "annotations": {
@@ -489,10 +408,7 @@
           "format": "uuid"
         }
       },
-      "required": [
-        "snapshotId",
-        "assetId"
-      ],
+      "required": ["snapshotId", "assetId"],
       "additionalProperties": false
     },
     "outputSchema": {
@@ -503,32 +419,17 @@
           "format": "uuid"
         },
         "kind": {
-          "enum": [
-            "video",
-            "audio",
-            "image"
-          ]
+          "enum": ["video", "audio", "image"]
         },
         "durationFrames": {
-          "type": [
-            "integer",
-            "null"
-          ],
+          "type": ["integer", "null"],
           "minimum": 0
         },
         "hasAudio": {
-          "type": [
-            "boolean",
-            "null"
-          ]
+          "type": ["boolean", "null"]
         }
       },
-      "required": [
-        "assetId",
-        "kind",
-        "durationFrames",
-        "hasAudio"
-      ],
+      "required": ["assetId", "kind", "durationFrames", "hasAudio"],
       "additionalProperties": false
     },
     "annotations": {
@@ -551,10 +452,7 @@
           "format": "uuid"
         }
       },
-      "required": [
-        "snapshotId",
-        "operationId"
-      ],
+      "required": ["snapshotId", "operationId"],
       "additionalProperties": false
     },
     "outputSchema": {
@@ -572,13 +470,7 @@
           "format": "uuid"
         },
         "status": {
-          "enum": [
-            "running",
-            "succeeded",
-            "failed",
-            "cancelled",
-            "cancelling"
-          ]
+          "enum": ["running", "succeeded", "failed", "cancelled", "cancelling"]
         },
         "reason": {
           "const": "transcription_failed"
@@ -588,12 +480,7 @@
           "format": "uuid"
         }
       },
-      "required": [
-        "name",
-        "jobId",
-        "operationId",
-        "status"
-      ],
+      "required": ["name", "jobId", "operationId", "status"],
       "additionalProperties": false,
       "allOf": [
         {
@@ -605,17 +492,13 @@
             }
           },
           "then": {
-            "required": [
-              "reason"
-            ]
+            "required": ["reason"]
           },
           "else": {
             "not": {
               "anyOf": [
                 {
-                  "required": [
-                    "reason"
-                  ]
+                  "required": ["reason"]
                 }
               ]
             }
@@ -630,17 +513,13 @@
             }
           },
           "then": {
-            "required": [
-              "transcriptId"
-            ]
+            "required": ["transcriptId"]
           },
           "else": {
             "not": {
               "anyOf": [
                 {
-                  "required": [
-                    "transcriptId"
-                  ]
+                  "required": ["transcriptId"]
                 }
               ]
             }
@@ -677,10 +556,7 @@
           "maximum": 50
         }
       },
-      "required": [
-        "snapshotId",
-        "transcriptId"
-      ],
+      "required": ["snapshotId", "transcriptId"],
       "additionalProperties": false
     },
     "outputSchema": {
@@ -707,10 +583,7 @@
                 "minimum": 0
               },
               "level": {
-                "enum": [
-                  "token",
-                  "segment"
-                ]
+                "enum": ["token", "segment"]
               },
               "captionId": {
                 "type": "string",
@@ -722,18 +595,10 @@
                 "maxLength": 500
               },
               "protected": {
-                "enum": [
-                  "amount",
-                  "negation"
-                ]
+                "enum": ["amount", "negation"]
               }
             },
-            "required": [
-              "wordId",
-              "startFrame",
-              "endFrame",
-              "level"
-            ],
+            "required": ["wordId", "startFrame", "endFrame", "level"],
             "additionalProperties": false
           },
           "maxItems": 50,
@@ -744,19 +609,11 @@
           "minimum": 0
         },
         "nextOffset": {
-          "type": [
-            "integer",
-            "null"
-          ],
+          "type": ["integer", "null"],
           "minimum": 0
         }
       },
-      "required": [
-        "status",
-        "items",
-        "total",
-        "nextOffset"
-      ],
+      "required": ["status", "items", "total", "nextOffset"],
       "additionalProperties": false
     },
     "annotations": {
@@ -789,9 +646,7 @@
           "maximum": 50
         }
       },
-      "required": [
-        "snapshotId"
-      ],
+      "required": ["snapshotId"],
       "additionalProperties": false
     },
     "outputSchema": {
@@ -818,11 +673,7 @@
                 "format": "uuid"
               }
             },
-            "required": [
-              "startFrame",
-              "endFrame",
-              "pauseId"
-            ],
+            "required": ["startFrame", "endFrame", "pauseId"],
             "additionalProperties": false
           },
           "maxItems": 50,
@@ -833,19 +684,11 @@
           "minimum": 0
         },
         "nextOffset": {
-          "type": [
-            "integer",
-            "null"
-          ],
+          "type": ["integer", "null"],
           "minimum": 0
         }
       },
-      "required": [
-        "status",
-        "items",
-        "total",
-        "nextOffset"
-      ],
+      "required": ["status", "items", "total", "nextOffset"],
       "additionalProperties": false
     },
     "annotations": {
@@ -883,10 +726,7 @@
                 "format": "uuid"
               }
             },
-            "required": [
-              "type",
-              "pauseId"
-            ]
+            "required": ["type", "pauseId"]
           }
         },
         "keepMs": {
@@ -895,11 +735,7 @@
           "maximum": 3000
         }
       },
-      "required": [
-        "snapshotId",
-        "operationId",
-        "operations"
-      ],
+      "required": ["snapshotId", "operationId", "operations"],
       "additionalProperties": false
     },
     "outputSchema": {
@@ -917,13 +753,7 @@
           "format": "uuid"
         },
         "status": {
-          "enum": [
-            "running",
-            "succeeded",
-            "failed",
-            "cancelled",
-            "cancelling"
-          ]
+          "enum": ["running", "succeeded", "failed", "cancelled", "cancelling"]
         },
         "reason": {
           "const": "preview_failed"
@@ -941,12 +771,7 @@
           "minimum": 0
         }
       },
-      "required": [
-        "name",
-        "jobId",
-        "operationId",
-        "status"
-      ],
+      "required": ["name", "jobId", "operationId", "status"],
       "additionalProperties": false,
       "allOf": [
         {
@@ -958,17 +783,13 @@
             }
           },
           "then": {
-            "required": [
-              "reason"
-            ]
+            "required": ["reason"]
           },
           "else": {
             "not": {
               "anyOf": [
                 {
-                  "required": [
-                    "reason"
-                  ]
+                  "required": ["reason"]
                 }
               ]
             }
@@ -983,29 +804,19 @@
             }
           },
           "then": {
-            "required": [
-              "candidateId",
-              "frames",
-              "preserved"
-            ]
+            "required": ["candidateId", "frames", "preserved"]
           },
           "else": {
             "not": {
               "anyOf": [
                 {
-                  "required": [
-                    "candidateId"
-                  ]
+                  "required": ["candidateId"]
                 },
                 {
-                  "required": [
-                    "frames"
-                  ]
+                  "required": ["frames"]
                 },
                 {
-                  "required": [
-                    "preserved"
-                  ]
+                  "required": ["preserved"]
                 }
               ]
             }
@@ -1038,10 +849,7 @@
           "maximum": 3000
         }
       },
-      "required": [
-        "snapshotId",
-        "operationId"
-      ],
+      "required": ["snapshotId", "operationId"],
       "additionalProperties": false
     },
     "outputSchema": {
@@ -1059,13 +867,7 @@
           "format": "uuid"
         },
         "status": {
-          "enum": [
-            "running",
-            "succeeded",
-            "failed",
-            "cancelled",
-            "cancelling"
-          ]
+          "enum": ["running", "succeeded", "failed", "cancelled", "cancelling"]
         },
         "reason": {
           "const": "preview_failed"
@@ -1083,12 +885,7 @@
           "minimum": 0
         }
       },
-      "required": [
-        "name",
-        "jobId",
-        "operationId",
-        "status"
-      ],
+      "required": ["name", "jobId", "operationId", "status"],
       "additionalProperties": false,
       "allOf": [
         {
@@ -1100,17 +897,13 @@
             }
           },
           "then": {
-            "required": [
-              "reason"
-            ]
+            "required": ["reason"]
           },
           "else": {
             "not": {
               "anyOf": [
                 {
-                  "required": [
-                    "reason"
-                  ]
+                  "required": ["reason"]
                 }
               ]
             }
@@ -1125,29 +918,19 @@
             }
           },
           "then": {
-            "required": [
-              "candidateId",
-              "frames",
-              "preserved"
-            ]
+            "required": ["candidateId", "frames", "preserved"]
           },
           "else": {
             "not": {
               "anyOf": [
                 {
-                  "required": [
-                    "candidateId"
-                  ]
+                  "required": ["candidateId"]
                 },
                 {
-                  "required": [
-                    "frames"
-                  ]
+                  "required": ["frames"]
                 },
                 {
-                  "required": [
-                    "preserved"
-                  ]
+                  "required": ["preserved"]
                 }
               ]
             }
@@ -1184,10 +967,7 @@
           "maximum": 50
         }
       },
-      "required": [
-        "snapshotId",
-        "candidateId"
-      ],
+      "required": ["snapshotId", "candidateId"],
       "additionalProperties": false
     },
     "outputSchema": {
@@ -1209,11 +989,7 @@
                     "minimum": 0
                   },
                   "status": {
-                    "enum": [
-                      "passed",
-                      "repaired",
-                      "preserved"
-                    ]
+                    "enum": ["passed", "repaired", "preserved"]
                   },
                   "start": {
                     "type": "integer",
@@ -1228,12 +1004,7 @@
                     "minimum": 0
                   },
                   "reason": {
-                    "enum": [
-                      "unverified",
-                      "audio_content",
-                      "short_pause",
-                      "clipped"
-                    ]
+                    "enum": ["unverified", "audio_content", "short_pause", "clipped"]
                   },
                   "attempts": {
                     "type": "array",
@@ -1249,40 +1020,20 @@
                           "minimum": 0
                         },
                         "tail": {
-                          "enum": [
-                            "unknown",
-                            "clear",
-                            "clipped"
-                          ]
+                          "enum": ["unknown", "clear", "clipped"]
                         },
                         "head": {
-                          "enum": [
-                            "unknown",
-                            "clear",
-                            "clipped"
-                          ]
+                          "enum": ["unknown", "clear", "clipped"]
                         }
                       },
-                      "required": [
-                        "start",
-                        "end",
-                        "tail",
-                        "head"
-                      ],
+                      "required": ["start", "end", "tail", "head"],
                       "additionalProperties": false
                     },
                     "maxItems": 2,
                     "minItems": 1
                   }
                 },
-                "required": [
-                  "index",
-                  "status",
-                  "start",
-                  "end",
-                  "outputFrame",
-                  "attempts"
-                ],
+                "required": ["index", "status", "start", "end", "outputFrame", "attempts"],
                 "additionalProperties": false,
                 "allOf": [
                   {
@@ -1292,20 +1043,14 @@
                           "const": "preserved"
                         }
                       },
-                      "required": [
-                        "status"
-                      ]
+                      "required": ["status"]
                     },
                     "then": {
-                      "required": [
-                        "reason"
-                      ]
+                      "required": ["reason"]
                     },
                     "else": {
                       "not": {
-                        "required": [
-                          "reason"
-                        ]
+                        "required": ["reason"]
                       }
                     }
                   }
@@ -1319,10 +1064,7 @@
               "minimum": 0
             },
             "nextOffset": {
-              "type": [
-                "integer",
-                "null"
-              ],
+              "type": ["integer", "null"],
               "minimum": 0
             },
             "candidateId": {
@@ -1352,12 +1094,7 @@
               "minimum": 0
             },
             "music": {
-              "enum": [
-                "absent",
-                "continuous",
-                "gaps",
-                "unchecked"
-              ]
+              "enum": ["absent", "continuous", "gaps", "unchecked"]
             },
             "expiresAt": {
               "type": "string",
@@ -1393,25 +1130,14 @@
                 "type": "object",
                 "properties": {
                   "kind": {
-                    "enum": [
-                      "caption",
-                      "cut",
-                      "overlay",
-                      "volume",
-                      "split",
-                      "caption_style",
-                      "transcript"
-                    ]
+                    "enum": ["caption", "cut", "overlay", "volume", "split", "caption_style", "transcript"]
                   },
                   "frame": {
                     "type": "integer",
                     "minimum": 0
                   }
                 },
-                "required": [
-                  "kind",
-                  "frame"
-                ],
+                "required": ["kind", "frame"],
                 "additionalProperties": false
               },
               "maxItems": 50,
@@ -1422,10 +1148,7 @@
               "minimum": 0
             },
             "nextOffset": {
-              "type": [
-                "integer",
-                "null"
-              ],
+              "type": ["integer", "null"],
               "minimum": 0
             },
             "candidateId": {
@@ -1487,9 +1210,7 @@
           "maximum": 50
         }
       },
-      "required": [
-        "snapshotId"
-      ],
+      "required": ["snapshotId"],
       "additionalProperties": false
     },
     "outputSchema": {
@@ -1509,6 +1230,8 @@
                   "missing_asset",
                   "possible_repeat",
                   "possible_filler",
+                  "possible_retake",
+                  "possible_tangent",
                   "overlap",
                   "no_captions",
                   "no_speech",
@@ -1531,10 +1254,7 @@
                 "minimum": 0
               }
             },
-            "required": [
-              "kind",
-              "startFrame"
-            ],
+            "required": ["kind", "startFrame"],
             "additionalProperties": false
           },
           "maxItems": 50,
@@ -1545,10 +1265,7 @@
           "minimum": 0
         },
         "nextOffset": {
-          "type": [
-            "integer",
-            "null"
-          ],
+          "type": ["integer", "null"],
           "minimum": 0
         },
         "checks": {
@@ -1559,6 +1276,8 @@
               "missing_asset",
               "possible_repeat",
               "possible_filler",
+              "possible_retake",
+              "possible_tangent",
               "overlap",
               "no_captions",
               "no_speech",
@@ -1583,6 +1302,8 @@
               "missing_asset",
               "possible_repeat",
               "possible_filler",
+              "possible_retake",
+              "possible_tangent",
               "overlap",
               "no_captions",
               "no_speech",
@@ -1604,15 +1325,7 @@
           "minimum": 0
         }
       },
-      "required": [
-        "status",
-        "items",
-        "total",
-        "nextOffset",
-        "checks",
-        "unchecked",
-        "compared"
-      ],
+      "required": ["status", "items", "total", "nextOffset", "checks", "unchecked", "compared"],
       "additionalProperties": false
     },
     "annotations": {
@@ -1635,10 +1348,7 @@
           "format": "uuid"
         }
       },
-      "required": [
-        "snapshotId",
-        "jobId"
-      ],
+      "required": ["snapshotId", "jobId"],
       "additionalProperties": false
     },
     "outputSchema": {
@@ -1669,13 +1379,7 @@
               "type": "string"
             },
             "status": {
-              "enum": [
-                "running",
-                "succeeded",
-                "failed",
-                "cancelled",
-                "cancelling"
-              ]
+              "enum": ["running", "succeeded", "failed", "cancelled", "cancelling"]
             },
             "reason": {
               "const": "preview_failed"
@@ -1693,13 +1397,7 @@
               "minimum": 0
             }
           },
-          "required": [
-            "name",
-            "jobId",
-            "operationId",
-            "stage",
-            "status"
-          ],
+          "required": ["name", "jobId", "operationId", "stage", "status"],
           "additionalProperties": false,
           "allOf": [
             {
@@ -1711,17 +1409,13 @@
                 }
               },
               "then": {
-                "required": [
-                  "reason"
-                ]
+                "required": ["reason"]
               },
               "else": {
                 "not": {
                   "anyOf": [
                     {
-                      "required": [
-                        "reason"
-                      ]
+                      "required": ["reason"]
                     }
                   ]
                 }
@@ -1736,29 +1430,19 @@
                 }
               },
               "then": {
-                "required": [
-                  "candidateId",
-                  "frames",
-                  "preserved"
-                ]
+                "required": ["candidateId", "frames", "preserved"]
               },
               "else": {
                 "not": {
                   "anyOf": [
                     {
-                      "required": [
-                        "candidateId"
-                      ]
+                      "required": ["candidateId"]
                     },
                     {
-                      "required": [
-                        "frames"
-                      ]
+                      "required": ["frames"]
                     },
                     {
-                      "required": [
-                        "preserved"
-                      ]
+                      "required": ["preserved"]
                     }
                   ]
                 }
@@ -1775,11 +1459,7 @@
               "then": {
                 "properties": {
                   "name": {
-                    "enum": [
-                      "auto_edit",
-                      "preview_edits",
-                      "transcribe_media"
-                    ]
+                    "enum": ["auto_edit", "preview_edits", "transcribe_media"]
                   }
                 }
               }
@@ -1804,13 +1484,7 @@
               "type": "string"
             },
             "status": {
-              "enum": [
-                "running",
-                "succeeded",
-                "failed",
-                "cancelled",
-                "cancelling"
-              ]
+              "enum": ["running", "succeeded", "failed", "cancelled", "cancelling"]
             },
             "reason": {
               "const": "transcription_failed"
@@ -1820,13 +1494,7 @@
               "format": "uuid"
             }
           },
-          "required": [
-            "name",
-            "jobId",
-            "operationId",
-            "stage",
-            "status"
-          ],
+          "required": ["name", "jobId", "operationId", "stage", "status"],
           "additionalProperties": false,
           "allOf": [
             {
@@ -1838,17 +1506,13 @@
                 }
               },
               "then": {
-                "required": [
-                  "reason"
-                ]
+                "required": ["reason"]
               },
               "else": {
                 "not": {
                   "anyOf": [
                     {
-                      "required": [
-                        "reason"
-                      ]
+                      "required": ["reason"]
                     }
                   ]
                 }
@@ -1863,17 +1527,13 @@
                 }
               },
               "then": {
-                "required": [
-                  "transcriptId"
-                ]
+                "required": ["transcriptId"]
               },
               "else": {
                 "not": {
                   "anyOf": [
                     {
-                      "required": [
-                        "transcriptId"
-                      ]
+                      "required": ["transcriptId"]
                     }
                   ]
                 }
@@ -1899,25 +1559,13 @@
               "type": "string"
             },
             "status": {
-              "enum": [
-                "running",
-                "succeeded",
-                "failed",
-                "cancelled",
-                "awaiting_confirmation"
-              ]
+              "enum": ["running", "succeeded", "failed", "cancelled", "awaiting_confirmation"]
             },
             "reason": {
               "const": "apply_unconfirmed"
             }
           },
-          "required": [
-            "name",
-            "jobId",
-            "operationId",
-            "stage",
-            "status"
-          ],
+          "required": ["name", "jobId", "operationId", "stage", "status"],
           "additionalProperties": false,
           "allOf": [
             {
@@ -1929,17 +1577,13 @@
                 }
               },
               "then": {
-                "required": [
-                  "reason"
-                ]
+                "required": ["reason"]
               },
               "else": {
                 "not": {
                   "anyOf": [
                     {
-                      "required": [
-                        "reason"
-                      ]
+                      "required": ["reason"]
                     }
                   ]
                 }
@@ -1965,13 +1609,7 @@
               "type": "string"
             },
             "status": {
-              "enum": [
-                "running",
-                "succeeded",
-                "failed",
-                "cancelled",
-                "awaiting_confirmation"
-              ]
+              "enum": ["running", "succeeded", "failed", "cancelled", "awaiting_confirmation"]
             },
             "reason": {
               "const": "export_unconfirmed"
@@ -1981,13 +1619,7 @@
               "format": "uuid"
             }
           },
-          "required": [
-            "name",
-            "jobId",
-            "operationId",
-            "stage",
-            "status"
-          ],
+          "required": ["name", "jobId", "operationId", "stage", "status"],
           "additionalProperties": false,
           "allOf": [
             {
@@ -1999,17 +1631,13 @@
                 }
               },
               "then": {
-                "required": [
-                  "reason"
-                ]
+                "required": ["reason"]
               },
               "else": {
                 "not": {
                   "anyOf": [
                     {
-                      "required": [
-                        "reason"
-                      ]
+                      "required": ["reason"]
                     }
                   ]
                 }
@@ -2024,17 +1652,13 @@
                 }
               },
               "then": {
-                "required": [
-                  "outputId"
-                ]
+                "required": ["outputId"]
               },
               "else": {
                 "not": {
                   "anyOf": [
                     {
-                      "required": [
-                        "outputId"
-                      ]
+                      "required": ["outputId"]
                     }
                   ]
                 }
@@ -2060,12 +1684,7 @@
               "type": "string"
             },
             "status": {
-              "enum": [
-                "running",
-                "succeeded",
-                "failed",
-                "cancelled"
-              ]
+              "enum": ["running", "succeeded", "failed", "cancelled"]
             },
             "reason": {
               "const": "verification_failed"
@@ -2087,15 +1706,88 @@
             },
             "fullDecode": {
               "const": true
+            },
+            "quality": {
+              "type": "object",
+              "properties": {
+                "version": {
+                  "const": 1
+                },
+                "score": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 100
+                },
+                "frames": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 864000
+                },
+                "fps": {
+                  "const": 30
+                },
+                "offset": {
+                  "const": 0
+                },
+                "checks": {
+                  "type": "array",
+                  "maxItems": 8,
+                  "uniqueItems": true,
+                  "items": {
+                    "enum": ["picture", "audio", "sync", "captions", "cuts", "mix", "crop", "repeat"]
+                  }
+                },
+                "issues": {
+                  "type": "array",
+                  "maxItems": 8,
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "enum": [
+                          "black_frames",
+                          "static_picture",
+                          "repeat_picture",
+                          "short_frame",
+                          "audio_peak",
+                          "audio_drop",
+                          "long_silence",
+                          "av_offset",
+                          "caption_bounds",
+                          "caption_overlap",
+                          "caption_silence",
+                          "cut_speech",
+                          "music_mask",
+                          "crop_risk"
+                        ]
+                      },
+                      "startFrame": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 863999
+                      },
+                      "endFrame": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 864000
+                      },
+                      "severity": {
+                        "enum": ["warning", "review"]
+                      }
+                    },
+                    "required": ["kind", "startFrame", "endFrame", "severity"],
+                    "additionalProperties": false
+                  }
+                },
+                "truncated": {
+                  "type": "boolean"
+                }
+              },
+              "required": ["version", "score", "frames", "fps", "offset", "checks", "issues", "truncated"],
+              "additionalProperties": false
             }
           },
-          "required": [
-            "name",
-            "jobId",
-            "operationId",
-            "stage",
-            "status"
-          ],
+          "required": ["name", "jobId", "operationId", "stage", "status"],
           "additionalProperties": false,
           "allOf": [
             {
@@ -2107,17 +1799,13 @@
                 }
               },
               "then": {
-                "required": [
-                  "reason"
-                ]
+                "required": ["reason"]
               },
               "else": {
                 "not": {
                   "anyOf": [
                     {
-                      "required": [
-                        "reason"
-                      ]
+                      "required": ["reason"]
                     }
                   ]
                 }
@@ -2132,41 +1820,28 @@
                 }
               },
               "then": {
-                "required": [
-                  "frames",
-                  "outputId",
-                  "audioSamples",
-                  "subtitles",
-                  "fullDecode"
-                ]
+                "required": ["frames", "outputId", "audioSamples", "subtitles", "fullDecode"]
               },
               "else": {
                 "not": {
                   "anyOf": [
                     {
-                      "required": [
-                        "frames"
-                      ]
+                      "required": ["frames"]
                     },
                     {
-                      "required": [
-                        "outputId"
-                      ]
+                      "required": ["outputId"]
                     },
                     {
-                      "required": [
-                        "audioSamples"
-                      ]
+                      "required": ["audioSamples"]
                     },
                     {
-                      "required": [
-                        "subtitles"
-                      ]
+                      "required": ["subtitles"]
                     },
                     {
-                      "required": [
-                        "fullDecode"
-                      ]
+                      "required": ["fullDecode"]
+                    },
+                    {
+                      "required": ["quality"]
                     }
                   ]
                 }
@@ -2192,25 +1867,13 @@
               "type": "string"
             },
             "status": {
-              "enum": [
-                "running",
-                "succeeded",
-                "failed",
-                "cancelled",
-                "awaiting_confirmation"
-              ]
+              "enum": ["running", "succeeded", "failed", "cancelled", "awaiting_confirmation"]
             },
             "reason": {
               "const": "import_unconfirmed"
             }
           },
-          "required": [
-            "name",
-            "jobId",
-            "operationId",
-            "stage",
-            "status"
-          ],
+          "required": ["name", "jobId", "operationId", "stage", "status"],
           "additionalProperties": false,
           "allOf": [
             {
@@ -2222,17 +1885,13 @@
                 }
               },
               "then": {
-                "required": [
-                  "reason"
-                ]
+                "required": ["reason"]
               },
               "else": {
                 "not": {
                   "anyOf": [
                     {
-                      "required": [
-                        "reason"
-                      ]
+                      "required": ["reason"]
                     }
                   ]
                 }
@@ -2258,25 +1917,13 @@
               "type": "string"
             },
             "status": {
-              "enum": [
-                "running",
-                "succeeded",
-                "failed",
-                "cancelled",
-                "awaiting_confirmation"
-              ]
+              "enum": ["running", "succeeded", "failed", "cancelled", "awaiting_confirmation"]
             },
             "reason": {
               "const": "save_unconfirmed"
             }
           },
-          "required": [
-            "name",
-            "jobId",
-            "operationId",
-            "stage",
-            "status"
-          ],
+          "required": ["name", "jobId", "operationId", "stage", "status"],
           "additionalProperties": false,
           "allOf": [
             {
@@ -2288,17 +1935,13 @@
                 }
               },
               "then": {
-                "required": [
-                  "reason"
-                ]
+                "required": ["reason"]
               },
               "else": {
                 "not": {
                   "anyOf": [
                     {
-                      "required": [
-                        "reason"
-                      ]
+                      "required": ["reason"]
                     }
                   ]
                 }
@@ -2321,13 +1964,7 @@
               "format": "uuid"
             },
             "status": {
-              "enum": [
-                "running",
-                "succeeded",
-                "failed",
-                "cancelled",
-                "awaiting_confirmation"
-              ]
+              "enum": ["running", "succeeded", "failed", "cancelled", "awaiting_confirmation"]
             },
             "reason": {
               "const": "project_action_unconfirmed"
@@ -2336,13 +1973,7 @@
               "type": "string"
             }
           },
-          "required": [
-            "name",
-            "jobId",
-            "operationId",
-            "status",
-            "stage"
-          ],
+          "required": ["name", "jobId", "operationId", "status", "stage"],
           "additionalProperties": false,
           "allOf": [
             {
@@ -2354,17 +1985,13 @@
                 }
               },
               "then": {
-                "required": [
-                  "reason"
-                ]
+                "required": ["reason"]
               },
               "else": {
                 "not": {
                   "anyOf": [
                     {
-                      "required": [
-                        "reason"
-                      ]
+                      "required": ["reason"]
                     }
                   ]
                 }
@@ -2387,19 +2014,10 @@
               "format": "uuid"
             },
             "status": {
-              "enum": [
-                "running",
-                "succeeded",
-                "failed",
-                "cancelled",
-                "awaiting_confirmation"
-              ]
+              "enum": ["running", "succeeded", "failed", "cancelled", "awaiting_confirmation"]
             },
             "reason": {
-              "enum": [
-                "import_unconfirmed",
-                "import_failed"
-              ]
+              "enum": ["import_unconfirmed", "import_failed"]
             },
             "summary": {
               "type": "object",
@@ -2425,25 +2043,14 @@
                   "maximum": 100
                 }
               },
-              "required": [
-                "added",
-                "duplicates",
-                "skipped",
-                "failed"
-              ],
+              "required": ["added", "duplicates", "skipped", "failed"],
               "additionalProperties": false
             },
             "stage": {
               "type": "string"
             }
           },
-          "required": [
-            "name",
-            "jobId",
-            "operationId",
-            "status",
-            "stage"
-          ],
+          "required": ["name", "jobId", "operationId", "status", "stage"],
           "additionalProperties": false,
           "allOf": [
             {
@@ -2455,17 +2062,13 @@
                 }
               },
               "then": {
-                "required": [
-                  "reason"
-                ]
+                "required": ["reason"]
               },
               "else": {
                 "not": {
                   "anyOf": [
                     {
-                      "required": [
-                        "reason"
-                      ]
+                      "required": ["reason"]
                     }
                   ]
                 }
@@ -2480,15 +2083,11 @@
                 }
               },
               "then": {
-                "required": [
-                  "summary"
-                ]
+                "required": ["summary"]
               },
               "else": {
                 "not": {
-                  "required": [
-                    "summary"
-                  ]
+                  "required": ["summary"]
                 }
               }
             }
@@ -2512,9 +2111,7 @@
           "format": "uuid"
         }
       },
-      "required": [
-        "operationId"
-      ],
+      "required": ["operationId"],
       "additionalProperties": false
     },
     "outputSchema": {
@@ -2540,19 +2137,10 @@
         },
         "status": {
           "type": "string",
-          "enum": [
-            "succeeded",
-            "cancelled",
-            "needs_reconciliation"
-          ]
+          "enum": ["succeeded", "cancelled", "needs_reconciliation"]
         }
       },
-      "required": [
-        "operationId",
-        "name",
-        "historical",
-        "status"
-      ],
+      "required": ["operationId", "name", "historical", "status"],
       "additionalProperties": false
     },
     "annotations": {
@@ -2575,10 +2163,7 @@
           "format": "uuid"
         }
       },
-      "required": [
-        "snapshotId",
-        "operationId"
-      ],
+      "required": ["snapshotId", "operationId"],
       "additionalProperties": false
     },
     "outputSchema": {
@@ -2606,13 +2191,7 @@
               "format": "uuid"
             },
             "status": {
-              "enum": [
-                "running",
-                "succeeded",
-                "failed",
-                "cancelled",
-                "cancelling"
-              ]
+              "enum": ["running", "succeeded", "failed", "cancelled", "cancelling"]
             },
             "reason": {
               "const": "preview_failed"
@@ -2630,12 +2209,7 @@
               "minimum": 0
             }
           },
-          "required": [
-            "name",
-            "jobId",
-            "operationId",
-            "status"
-          ],
+          "required": ["name", "jobId", "operationId", "status"],
           "additionalProperties": false,
           "allOf": [
             {
@@ -2647,17 +2221,13 @@
                 }
               },
               "then": {
-                "required": [
-                  "reason"
-                ]
+                "required": ["reason"]
               },
               "else": {
                 "not": {
                   "anyOf": [
                     {
-                      "required": [
-                        "reason"
-                      ]
+                      "required": ["reason"]
                     }
                   ]
                 }
@@ -2672,29 +2242,19 @@
                 }
               },
               "then": {
-                "required": [
-                  "candidateId",
-                  "frames",
-                  "preserved"
-                ]
+                "required": ["candidateId", "frames", "preserved"]
               },
               "else": {
                 "not": {
                   "anyOf": [
                     {
-                      "required": [
-                        "candidateId"
-                      ]
+                      "required": ["candidateId"]
                     },
                     {
-                      "required": [
-                        "frames"
-                      ]
+                      "required": ["frames"]
                     },
                     {
-                      "required": [
-                        "preserved"
-                      ]
+                      "required": ["preserved"]
                     }
                   ]
                 }
@@ -2711,11 +2271,7 @@
               "then": {
                 "properties": {
                   "name": {
-                    "enum": [
-                      "auto_edit",
-                      "preview_edits",
-                      "transcribe_media"
-                    ]
+                    "enum": ["auto_edit", "preview_edits", "transcribe_media"]
                   }
                 }
               }
@@ -2737,13 +2293,7 @@
               "format": "uuid"
             },
             "status": {
-              "enum": [
-                "running",
-                "succeeded",
-                "failed",
-                "cancelled",
-                "cancelling"
-              ]
+              "enum": ["running", "succeeded", "failed", "cancelled", "cancelling"]
             },
             "reason": {
               "const": "transcription_failed"
@@ -2753,12 +2303,7 @@
               "format": "uuid"
             }
           },
-          "required": [
-            "name",
-            "jobId",
-            "operationId",
-            "status"
-          ],
+          "required": ["name", "jobId", "operationId", "status"],
           "additionalProperties": false,
           "allOf": [
             {
@@ -2770,17 +2315,13 @@
                 }
               },
               "then": {
-                "required": [
-                  "reason"
-                ]
+                "required": ["reason"]
               },
               "else": {
                 "not": {
                   "anyOf": [
                     {
-                      "required": [
-                        "reason"
-                      ]
+                      "required": ["reason"]
                     }
                   ]
                 }
@@ -2795,17 +2336,13 @@
                 }
               },
               "then": {
-                "required": [
-                  "transcriptId"
-                ]
+                "required": ["transcriptId"]
               },
               "else": {
                 "not": {
                   "anyOf": [
                     {
-                      "required": [
-                        "transcriptId"
-                      ]
+                      "required": ["transcriptId"]
                     }
                   ]
                 }
@@ -2828,24 +2365,13 @@
               "format": "uuid"
             },
             "status": {
-              "enum": [
-                "running",
-                "succeeded",
-                "failed",
-                "cancelled",
-                "awaiting_confirmation"
-              ]
+              "enum": ["running", "succeeded", "failed", "cancelled", "awaiting_confirmation"]
             },
             "reason": {
               "const": "apply_unconfirmed"
             }
           },
-          "required": [
-            "name",
-            "jobId",
-            "operationId",
-            "status"
-          ],
+          "required": ["name", "jobId", "operationId", "status"],
           "additionalProperties": false,
           "allOf": [
             {
@@ -2857,17 +2383,13 @@
                 }
               },
               "then": {
-                "required": [
-                  "reason"
-                ]
+                "required": ["reason"]
               },
               "else": {
                 "not": {
                   "anyOf": [
                     {
-                      "required": [
-                        "reason"
-                      ]
+                      "required": ["reason"]
                     }
                   ]
                 }
@@ -2890,13 +2412,7 @@
               "format": "uuid"
             },
             "status": {
-              "enum": [
-                "running",
-                "succeeded",
-                "failed",
-                "cancelled",
-                "awaiting_confirmation"
-              ]
+              "enum": ["running", "succeeded", "failed", "cancelled", "awaiting_confirmation"]
             },
             "reason": {
               "const": "export_unconfirmed"
@@ -2906,12 +2422,7 @@
               "format": "uuid"
             }
           },
-          "required": [
-            "name",
-            "jobId",
-            "operationId",
-            "status"
-          ],
+          "required": ["name", "jobId", "operationId", "status"],
           "additionalProperties": false,
           "allOf": [
             {
@@ -2923,17 +2434,13 @@
                 }
               },
               "then": {
-                "required": [
-                  "reason"
-                ]
+                "required": ["reason"]
               },
               "else": {
                 "not": {
                   "anyOf": [
                     {
-                      "required": [
-                        "reason"
-                      ]
+                      "required": ["reason"]
                     }
                   ]
                 }
@@ -2948,17 +2455,13 @@
                 }
               },
               "then": {
-                "required": [
-                  "outputId"
-                ]
+                "required": ["outputId"]
               },
               "else": {
                 "not": {
                   "anyOf": [
                     {
-                      "required": [
-                        "outputId"
-                      ]
+                      "required": ["outputId"]
                     }
                   ]
                 }
@@ -2981,12 +2484,7 @@
               "format": "uuid"
             },
             "status": {
-              "enum": [
-                "running",
-                "succeeded",
-                "failed",
-                "cancelled"
-              ]
+              "enum": ["running", "succeeded", "failed", "cancelled"]
             },
             "reason": {
               "const": "verification_failed"
@@ -3008,14 +2506,88 @@
             },
             "fullDecode": {
               "const": true
+            },
+            "quality": {
+              "type": "object",
+              "properties": {
+                "version": {
+                  "const": 1
+                },
+                "score": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 100
+                },
+                "frames": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 864000
+                },
+                "fps": {
+                  "const": 30
+                },
+                "offset": {
+                  "const": 0
+                },
+                "checks": {
+                  "type": "array",
+                  "maxItems": 8,
+                  "uniqueItems": true,
+                  "items": {
+                    "enum": ["picture", "audio", "sync", "captions", "cuts", "mix", "crop", "repeat"]
+                  }
+                },
+                "issues": {
+                  "type": "array",
+                  "maxItems": 8,
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "enum": [
+                          "black_frames",
+                          "static_picture",
+                          "repeat_picture",
+                          "short_frame",
+                          "audio_peak",
+                          "audio_drop",
+                          "long_silence",
+                          "av_offset",
+                          "caption_bounds",
+                          "caption_overlap",
+                          "caption_silence",
+                          "cut_speech",
+                          "music_mask",
+                          "crop_risk"
+                        ]
+                      },
+                      "startFrame": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 863999
+                      },
+                      "endFrame": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 864000
+                      },
+                      "severity": {
+                        "enum": ["warning", "review"]
+                      }
+                    },
+                    "required": ["kind", "startFrame", "endFrame", "severity"],
+                    "additionalProperties": false
+                  }
+                },
+                "truncated": {
+                  "type": "boolean"
+                }
+              },
+              "required": ["version", "score", "frames", "fps", "offset", "checks", "issues", "truncated"],
+              "additionalProperties": false
             }
           },
-          "required": [
-            "name",
-            "jobId",
-            "operationId",
-            "status"
-          ],
+          "required": ["name", "jobId", "operationId", "status"],
           "additionalProperties": false,
           "allOf": [
             {
@@ -3027,17 +2599,13 @@
                 }
               },
               "then": {
-                "required": [
-                  "reason"
-                ]
+                "required": ["reason"]
               },
               "else": {
                 "not": {
                   "anyOf": [
                     {
-                      "required": [
-                        "reason"
-                      ]
+                      "required": ["reason"]
                     }
                   ]
                 }
@@ -3052,41 +2620,28 @@
                 }
               },
               "then": {
-                "required": [
-                  "frames",
-                  "outputId",
-                  "audioSamples",
-                  "subtitles",
-                  "fullDecode"
-                ]
+                "required": ["frames", "outputId", "audioSamples", "subtitles", "fullDecode"]
               },
               "else": {
                 "not": {
                   "anyOf": [
                     {
-                      "required": [
-                        "frames"
-                      ]
+                      "required": ["frames"]
                     },
                     {
-                      "required": [
-                        "outputId"
-                      ]
+                      "required": ["outputId"]
                     },
                     {
-                      "required": [
-                        "audioSamples"
-                      ]
+                      "required": ["audioSamples"]
                     },
                     {
-                      "required": [
-                        "subtitles"
-                      ]
+                      "required": ["subtitles"]
                     },
                     {
-                      "required": [
-                        "fullDecode"
-                      ]
+                      "required": ["fullDecode"]
+                    },
+                    {
+                      "required": ["quality"]
                     }
                   ]
                 }
@@ -3115,19 +2670,10 @@
               ]
             },
             "status": {
-              "enum": [
-                "succeeded",
-                "cancelled",
-                "needs_reconciliation"
-              ]
+              "enum": ["succeeded", "cancelled", "needs_reconciliation"]
             }
           },
-          "required": [
-            "historical",
-            "operationId",
-            "name",
-            "status"
-          ],
+          "required": ["historical", "operationId", "name", "status"],
           "additionalProperties": false
         },
         {
@@ -3145,24 +2691,13 @@
               "format": "uuid"
             },
             "status": {
-              "enum": [
-                "running",
-                "succeeded",
-                "failed",
-                "cancelled",
-                "awaiting_confirmation"
-              ]
+              "enum": ["running", "succeeded", "failed", "cancelled", "awaiting_confirmation"]
             },
             "reason": {
               "const": "import_unconfirmed"
             }
           },
-          "required": [
-            "name",
-            "jobId",
-            "operationId",
-            "status"
-          ],
+          "required": ["name", "jobId", "operationId", "status"],
           "additionalProperties": false,
           "allOf": [
             {
@@ -3174,17 +2709,13 @@
                 }
               },
               "then": {
-                "required": [
-                  "reason"
-                ]
+                "required": ["reason"]
               },
               "else": {
                 "not": {
                   "anyOf": [
                     {
-                      "required": [
-                        "reason"
-                      ]
+                      "required": ["reason"]
                     }
                   ]
                 }
@@ -3207,24 +2738,13 @@
               "format": "uuid"
             },
             "status": {
-              "enum": [
-                "running",
-                "succeeded",
-                "failed",
-                "cancelled",
-                "awaiting_confirmation"
-              ]
+              "enum": ["running", "succeeded", "failed", "cancelled", "awaiting_confirmation"]
             },
             "reason": {
               "const": "save_unconfirmed"
             }
           },
-          "required": [
-            "name",
-            "jobId",
-            "operationId",
-            "status"
-          ],
+          "required": ["name", "jobId", "operationId", "status"],
           "additionalProperties": false,
           "allOf": [
             {
@@ -3236,17 +2756,13 @@
                 }
               },
               "then": {
-                "required": [
-                  "reason"
-                ]
+                "required": ["reason"]
               },
               "else": {
                 "not": {
                   "anyOf": [
                     {
-                      "required": [
-                        "reason"
-                      ]
+                      "required": ["reason"]
                     }
                   ]
                 }
@@ -3269,24 +2785,13 @@
               "format": "uuid"
             },
             "status": {
-              "enum": [
-                "running",
-                "succeeded",
-                "failed",
-                "cancelled",
-                "awaiting_confirmation"
-              ]
+              "enum": ["running", "succeeded", "failed", "cancelled", "awaiting_confirmation"]
             },
             "reason": {
               "const": "project_action_unconfirmed"
             }
           },
-          "required": [
-            "name",
-            "jobId",
-            "operationId",
-            "status"
-          ],
+          "required": ["name", "jobId", "operationId", "status"],
           "additionalProperties": false,
           "allOf": [
             {
@@ -3298,17 +2803,13 @@
                 }
               },
               "then": {
-                "required": [
-                  "reason"
-                ]
+                "required": ["reason"]
               },
               "else": {
                 "not": {
                   "anyOf": [
                     {
-                      "required": [
-                        "reason"
-                      ]
+                      "required": ["reason"]
                     }
                   ]
                 }
@@ -3331,19 +2832,10 @@
               "format": "uuid"
             },
             "status": {
-              "enum": [
-                "running",
-                "succeeded",
-                "failed",
-                "cancelled",
-                "awaiting_confirmation"
-              ]
+              "enum": ["running", "succeeded", "failed", "cancelled", "awaiting_confirmation"]
             },
             "reason": {
-              "enum": [
-                "import_unconfirmed",
-                "import_failed"
-              ]
+              "enum": ["import_unconfirmed", "import_failed"]
             },
             "summary": {
               "type": "object",
@@ -3369,21 +2861,11 @@
                   "maximum": 100
                 }
               },
-              "required": [
-                "added",
-                "duplicates",
-                "skipped",
-                "failed"
-              ],
+              "required": ["added", "duplicates", "skipped", "failed"],
               "additionalProperties": false
             }
           },
-          "required": [
-            "name",
-            "jobId",
-            "operationId",
-            "status"
-          ],
+          "required": ["name", "jobId", "operationId", "status"],
           "additionalProperties": false,
           "allOf": [
             {
@@ -3395,17 +2877,13 @@
                 }
               },
               "then": {
-                "required": [
-                  "reason"
-                ]
+                "required": ["reason"]
               },
               "else": {
                 "not": {
                   "anyOf": [
                     {
-                      "required": [
-                        "reason"
-                      ]
+                      "required": ["reason"]
                     }
                   ]
                 }
@@ -3420,15 +2898,11 @@
                 }
               },
               "then": {
-                "required": [
-                  "summary"
-                ]
+                "required": ["summary"]
               },
               "else": {
                 "not": {
-                  "required": [
-                    "summary"
-                  ]
+                  "required": ["summary"]
                 }
               }
             }
@@ -3461,9 +2935,7 @@
           "maximum": 50
         }
       },
-      "required": [
-        "snapshotId"
-      ],
+      "required": ["snapshotId"],
       "additionalProperties": false
     },
     "outputSchema": {
@@ -3499,13 +2971,7 @@
                     "format": "uuid"
                   },
                   "status": {
-                    "enum": [
-                      "running",
-                      "succeeded",
-                      "failed",
-                      "cancelled",
-                      "cancelling"
-                    ]
+                    "enum": ["running", "succeeded", "failed", "cancelled", "cancelling"]
                   },
                   "reason": {
                     "const": "preview_failed"
@@ -3523,12 +2989,7 @@
                     "minimum": 0
                   }
                 },
-                "required": [
-                  "name",
-                  "jobId",
-                  "operationId",
-                  "status"
-                ],
+                "required": ["name", "jobId", "operationId", "status"],
                 "additionalProperties": false,
                 "allOf": [
                   {
@@ -3540,17 +3001,13 @@
                       }
                     },
                     "then": {
-                      "required": [
-                        "reason"
-                      ]
+                      "required": ["reason"]
                     },
                     "else": {
                       "not": {
                         "anyOf": [
                           {
-                            "required": [
-                              "reason"
-                            ]
+                            "required": ["reason"]
                           }
                         ]
                       }
@@ -3565,29 +3022,19 @@
                       }
                     },
                     "then": {
-                      "required": [
-                        "candidateId",
-                        "frames",
-                        "preserved"
-                      ]
+                      "required": ["candidateId", "frames", "preserved"]
                     },
                     "else": {
                       "not": {
                         "anyOf": [
                           {
-                            "required": [
-                              "candidateId"
-                            ]
+                            "required": ["candidateId"]
                           },
                           {
-                            "required": [
-                              "frames"
-                            ]
+                            "required": ["frames"]
                           },
                           {
-                            "required": [
-                              "preserved"
-                            ]
+                            "required": ["preserved"]
                           }
                         ]
                       }
@@ -3604,11 +3051,7 @@
                     "then": {
                       "properties": {
                         "name": {
-                          "enum": [
-                            "auto_edit",
-                            "preview_edits",
-                            "transcribe_media"
-                          ]
+                          "enum": ["auto_edit", "preview_edits", "transcribe_media"]
                         }
                       }
                     }
@@ -3630,13 +3073,7 @@
                     "format": "uuid"
                   },
                   "status": {
-                    "enum": [
-                      "running",
-                      "succeeded",
-                      "failed",
-                      "cancelled",
-                      "cancelling"
-                    ]
+                    "enum": ["running", "succeeded", "failed", "cancelled", "cancelling"]
                   },
                   "reason": {
                     "const": "transcription_failed"
@@ -3646,12 +3083,7 @@
                     "format": "uuid"
                   }
                 },
-                "required": [
-                  "name",
-                  "jobId",
-                  "operationId",
-                  "status"
-                ],
+                "required": ["name", "jobId", "operationId", "status"],
                 "additionalProperties": false,
                 "allOf": [
                   {
@@ -3663,17 +3095,13 @@
                       }
                     },
                     "then": {
-                      "required": [
-                        "reason"
-                      ]
+                      "required": ["reason"]
                     },
                     "else": {
                       "not": {
                         "anyOf": [
                           {
-                            "required": [
-                              "reason"
-                            ]
+                            "required": ["reason"]
                           }
                         ]
                       }
@@ -3688,17 +3116,13 @@
                       }
                     },
                     "then": {
-                      "required": [
-                        "transcriptId"
-                      ]
+                      "required": ["transcriptId"]
                     },
                     "else": {
                       "not": {
                         "anyOf": [
                           {
-                            "required": [
-                              "transcriptId"
-                            ]
+                            "required": ["transcriptId"]
                           }
                         ]
                       }
@@ -3721,24 +3145,13 @@
                     "format": "uuid"
                   },
                   "status": {
-                    "enum": [
-                      "running",
-                      "succeeded",
-                      "failed",
-                      "cancelled",
-                      "awaiting_confirmation"
-                    ]
+                    "enum": ["running", "succeeded", "failed", "cancelled", "awaiting_confirmation"]
                   },
                   "reason": {
                     "const": "apply_unconfirmed"
                   }
                 },
-                "required": [
-                  "name",
-                  "jobId",
-                  "operationId",
-                  "status"
-                ],
+                "required": ["name", "jobId", "operationId", "status"],
                 "additionalProperties": false,
                 "allOf": [
                   {
@@ -3750,17 +3163,13 @@
                       }
                     },
                     "then": {
-                      "required": [
-                        "reason"
-                      ]
+                      "required": ["reason"]
                     },
                     "else": {
                       "not": {
                         "anyOf": [
                           {
-                            "required": [
-                              "reason"
-                            ]
+                            "required": ["reason"]
                           }
                         ]
                       }
@@ -3783,13 +3192,7 @@
                     "format": "uuid"
                   },
                   "status": {
-                    "enum": [
-                      "running",
-                      "succeeded",
-                      "failed",
-                      "cancelled",
-                      "awaiting_confirmation"
-                    ]
+                    "enum": ["running", "succeeded", "failed", "cancelled", "awaiting_confirmation"]
                   },
                   "reason": {
                     "const": "export_unconfirmed"
@@ -3799,12 +3202,7 @@
                     "format": "uuid"
                   }
                 },
-                "required": [
-                  "name",
-                  "jobId",
-                  "operationId",
-                  "status"
-                ],
+                "required": ["name", "jobId", "operationId", "status"],
                 "additionalProperties": false,
                 "allOf": [
                   {
@@ -3816,17 +3214,13 @@
                       }
                     },
                     "then": {
-                      "required": [
-                        "reason"
-                      ]
+                      "required": ["reason"]
                     },
                     "else": {
                       "not": {
                         "anyOf": [
                           {
-                            "required": [
-                              "reason"
-                            ]
+                            "required": ["reason"]
                           }
                         ]
                       }
@@ -3841,17 +3235,13 @@
                       }
                     },
                     "then": {
-                      "required": [
-                        "outputId"
-                      ]
+                      "required": ["outputId"]
                     },
                     "else": {
                       "not": {
                         "anyOf": [
                           {
-                            "required": [
-                              "outputId"
-                            ]
+                            "required": ["outputId"]
                           }
                         ]
                       }
@@ -3874,12 +3264,7 @@
                     "format": "uuid"
                   },
                   "status": {
-                    "enum": [
-                      "running",
-                      "succeeded",
-                      "failed",
-                      "cancelled"
-                    ]
+                    "enum": ["running", "succeeded", "failed", "cancelled"]
                   },
                   "reason": {
                     "const": "verification_failed"
@@ -3901,14 +3286,97 @@
                   },
                   "fullDecode": {
                     "const": true
+                  },
+                  "quality": {
+                    "type": "object",
+                    "properties": {
+                      "version": {
+                        "const": 1
+                      },
+                      "score": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 100
+                      },
+                      "frames": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 864000
+                      },
+                      "fps": {
+                        "const": 30
+                      },
+                      "offset": {
+                        "const": 0
+                      },
+                      "checks": {
+                        "type": "array",
+                        "maxItems": 8,
+                        "uniqueItems": true,
+                        "items": {
+                          "enum": ["picture", "audio", "sync", "captions", "cuts", "mix", "crop", "repeat"]
+                        }
+                      },
+                      "issues": {
+                        "type": "array",
+                        "maxItems": 8,
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "enum": [
+                                "black_frames",
+                                "static_picture",
+                                "repeat_picture",
+                                "short_frame",
+                                "audio_peak",
+                                "audio_drop",
+                                "long_silence",
+                                "av_offset",
+                                "caption_bounds",
+                                "caption_overlap",
+                                "caption_silence",
+                                "cut_speech",
+                                "music_mask",
+                                "crop_risk"
+                              ]
+                            },
+                            "startFrame": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 863999
+                            },
+                            "endFrame": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 864000
+                            },
+                            "severity": {
+                              "enum": ["warning", "review"]
+                            }
+                          },
+                          "required": ["kind", "startFrame", "endFrame", "severity"],
+                          "additionalProperties": false
+                        }
+                      },
+                      "truncated": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "version",
+                      "score",
+                      "frames",
+                      "fps",
+                      "offset",
+                      "checks",
+                      "issues",
+                      "truncated"
+                    ],
+                    "additionalProperties": false
                   }
                 },
-                "required": [
-                  "name",
-                  "jobId",
-                  "operationId",
-                  "status"
-                ],
+                "required": ["name", "jobId", "operationId", "status"],
                 "additionalProperties": false,
                 "allOf": [
                   {
@@ -3920,17 +3388,13 @@
                       }
                     },
                     "then": {
-                      "required": [
-                        "reason"
-                      ]
+                      "required": ["reason"]
                     },
                     "else": {
                       "not": {
                         "anyOf": [
                           {
-                            "required": [
-                              "reason"
-                            ]
+                            "required": ["reason"]
                           }
                         ]
                       }
@@ -3945,41 +3409,28 @@
                       }
                     },
                     "then": {
-                      "required": [
-                        "frames",
-                        "outputId",
-                        "audioSamples",
-                        "subtitles",
-                        "fullDecode"
-                      ]
+                      "required": ["frames", "outputId", "audioSamples", "subtitles", "fullDecode"]
                     },
                     "else": {
                       "not": {
                         "anyOf": [
                           {
-                            "required": [
-                              "frames"
-                            ]
+                            "required": ["frames"]
                           },
                           {
-                            "required": [
-                              "outputId"
-                            ]
+                            "required": ["outputId"]
                           },
                           {
-                            "required": [
-                              "audioSamples"
-                            ]
+                            "required": ["audioSamples"]
                           },
                           {
-                            "required": [
-                              "subtitles"
-                            ]
+                            "required": ["subtitles"]
                           },
                           {
-                            "required": [
-                              "fullDecode"
-                            ]
+                            "required": ["fullDecode"]
+                          },
+                          {
+                            "required": ["quality"]
                           }
                         ]
                       }
@@ -4002,24 +3453,13 @@
                     "format": "uuid"
                   },
                   "status": {
-                    "enum": [
-                      "running",
-                      "succeeded",
-                      "failed",
-                      "cancelled",
-                      "awaiting_confirmation"
-                    ]
+                    "enum": ["running", "succeeded", "failed", "cancelled", "awaiting_confirmation"]
                   },
                   "reason": {
                     "const": "import_unconfirmed"
                   }
                 },
-                "required": [
-                  "name",
-                  "jobId",
-                  "operationId",
-                  "status"
-                ],
+                "required": ["name", "jobId", "operationId", "status"],
                 "additionalProperties": false,
                 "allOf": [
                   {
@@ -4031,17 +3471,13 @@
                       }
                     },
                     "then": {
-                      "required": [
-                        "reason"
-                      ]
+                      "required": ["reason"]
                     },
                     "else": {
                       "not": {
                         "anyOf": [
                           {
-                            "required": [
-                              "reason"
-                            ]
+                            "required": ["reason"]
                           }
                         ]
                       }
@@ -4064,24 +3500,13 @@
                     "format": "uuid"
                   },
                   "status": {
-                    "enum": [
-                      "running",
-                      "succeeded",
-                      "failed",
-                      "cancelled",
-                      "awaiting_confirmation"
-                    ]
+                    "enum": ["running", "succeeded", "failed", "cancelled", "awaiting_confirmation"]
                   },
                   "reason": {
                     "const": "save_unconfirmed"
                   }
                 },
-                "required": [
-                  "name",
-                  "jobId",
-                  "operationId",
-                  "status"
-                ],
+                "required": ["name", "jobId", "operationId", "status"],
                 "additionalProperties": false,
                 "allOf": [
                   {
@@ -4093,17 +3518,13 @@
                       }
                     },
                     "then": {
-                      "required": [
-                        "reason"
-                      ]
+                      "required": ["reason"]
                     },
                     "else": {
                       "not": {
                         "anyOf": [
                           {
-                            "required": [
-                              "reason"
-                            ]
+                            "required": ["reason"]
                           }
                         ]
                       }
@@ -4126,24 +3547,13 @@
                     "format": "uuid"
                   },
                   "status": {
-                    "enum": [
-                      "running",
-                      "succeeded",
-                      "failed",
-                      "cancelled",
-                      "awaiting_confirmation"
-                    ]
+                    "enum": ["running", "succeeded", "failed", "cancelled", "awaiting_confirmation"]
                   },
                   "reason": {
                     "const": "project_action_unconfirmed"
                   }
                 },
-                "required": [
-                  "name",
-                  "jobId",
-                  "operationId",
-                  "status"
-                ],
+                "required": ["name", "jobId", "operationId", "status"],
                 "additionalProperties": false,
                 "allOf": [
                   {
@@ -4155,17 +3565,13 @@
                       }
                     },
                     "then": {
-                      "required": [
-                        "reason"
-                      ]
+                      "required": ["reason"]
                     },
                     "else": {
                       "not": {
                         "anyOf": [
                           {
-                            "required": [
-                              "reason"
-                            ]
+                            "required": ["reason"]
                           }
                         ]
                       }
@@ -4188,19 +3594,10 @@
                     "format": "uuid"
                   },
                   "status": {
-                    "enum": [
-                      "running",
-                      "succeeded",
-                      "failed",
-                      "cancelled",
-                      "awaiting_confirmation"
-                    ]
+                    "enum": ["running", "succeeded", "failed", "cancelled", "awaiting_confirmation"]
                   },
                   "reason": {
-                    "enum": [
-                      "import_unconfirmed",
-                      "import_failed"
-                    ]
+                    "enum": ["import_unconfirmed", "import_failed"]
                   },
                   "summary": {
                     "type": "object",
@@ -4226,21 +3623,11 @@
                         "maximum": 100
                       }
                     },
-                    "required": [
-                      "added",
-                      "duplicates",
-                      "skipped",
-                      "failed"
-                    ],
+                    "required": ["added", "duplicates", "skipped", "failed"],
                     "additionalProperties": false
                   }
                 },
-                "required": [
-                  "name",
-                  "jobId",
-                  "operationId",
-                  "status"
-                ],
+                "required": ["name", "jobId", "operationId", "status"],
                 "additionalProperties": false,
                 "allOf": [
                   {
@@ -4252,17 +3639,13 @@
                       }
                     },
                     "then": {
-                      "required": [
-                        "reason"
-                      ]
+                      "required": ["reason"]
                     },
                     "else": {
                       "not": {
                         "anyOf": [
                           {
-                            "required": [
-                              "reason"
-                            ]
+                            "required": ["reason"]
                           }
                         ]
                       }
@@ -4277,15 +3660,11 @@
                       }
                     },
                     "then": {
-                      "required": [
-                        "summary"
-                      ]
+                      "required": ["summary"]
                     },
                     "else": {
                       "not": {
-                        "required": [
-                          "summary"
-                        ]
+                        "required": ["summary"]
                       }
                     }
                   }
@@ -4301,19 +3680,11 @@
           "minimum": 0
         },
         "nextOffset": {
-          "type": [
-            "integer",
-            "null"
-          ],
+          "type": ["integer", "null"],
           "minimum": 0
         }
       },
-      "required": [
-        "status",
-        "items",
-        "total",
-        "nextOffset"
-      ],
+      "required": ["status", "items", "total", "nextOffset"],
       "additionalProperties": false
     },
     "annotations": {
@@ -4336,21 +3707,14 @@
           "format": "uuid"
         }
       },
-      "required": [
-        "snapshotId",
-        "jobId"
-      ],
+      "required": ["snapshotId", "jobId"],
       "additionalProperties": false
     },
     "outputSchema": {
       "type": "object",
       "properties": {
         "name": {
-          "enum": [
-            "auto_edit",
-            "preview_edits",
-            "transcribe_media"
-          ]
+          "enum": ["auto_edit", "preview_edits", "transcribe_media"]
         },
         "jobId": {
           "type": "string",
@@ -4367,13 +3731,7 @@
           "type": "string"
         }
       },
-      "required": [
-        "name",
-        "jobId",
-        "operationId",
-        "status",
-        "stage"
-      ],
+      "required": ["name", "jobId", "operationId", "status", "stage"],
       "additionalProperties": false
     },
     "annotations": {
@@ -4400,11 +3758,7 @@
           "format": "uuid"
         }
       },
-      "required": [
-        "snapshotId",
-        "operationId",
-        "candidateId"
-      ],
+      "required": ["snapshotId", "operationId", "candidateId"],
       "additionalProperties": false
     },
     "outputSchema": {
@@ -4422,24 +3776,13 @@
           "format": "uuid"
         },
         "status": {
-          "enum": [
-            "running",
-            "succeeded",
-            "failed",
-            "cancelled",
-            "awaiting_confirmation"
-          ]
+          "enum": ["running", "succeeded", "failed", "cancelled", "awaiting_confirmation"]
         },
         "reason": {
           "const": "apply_unconfirmed"
         }
       },
-      "required": [
-        "name",
-        "jobId",
-        "operationId",
-        "status"
-      ],
+      "required": ["name", "jobId", "operationId", "status"],
       "additionalProperties": false,
       "allOf": [
         {
@@ -4451,17 +3794,13 @@
             }
           },
           "then": {
-            "required": [
-              "reason"
-            ]
+            "required": ["reason"]
           },
           "else": {
             "not": {
               "anyOf": [
                 {
-                  "required": [
-                    "reason"
-                  ]
+                  "required": ["reason"]
                 }
               ]
             }
@@ -4494,10 +3833,7 @@
           "description": "本机 Agent 可选的绝对或工作区路径。"
         }
       },
-      "required": [
-        "snapshotId",
-        "operationId"
-      ],
+      "required": ["snapshotId", "operationId"],
       "additionalProperties": false
     },
     "outputSchema": {
@@ -4515,13 +3851,7 @@
           "format": "uuid"
         },
         "status": {
-          "enum": [
-            "running",
-            "succeeded",
-            "failed",
-            "cancelled",
-            "awaiting_confirmation"
-          ]
+          "enum": ["running", "succeeded", "failed", "cancelled", "awaiting_confirmation"]
         },
         "reason": {
           "const": "export_unconfirmed"
@@ -4531,12 +3861,7 @@
           "format": "uuid"
         }
       },
-      "required": [
-        "name",
-        "jobId",
-        "operationId",
-        "status"
-      ],
+      "required": ["name", "jobId", "operationId", "status"],
       "additionalProperties": false,
       "allOf": [
         {
@@ -4548,17 +3873,13 @@
             }
           },
           "then": {
-            "required": [
-              "reason"
-            ]
+            "required": ["reason"]
           },
           "else": {
             "not": {
               "anyOf": [
                 {
-                  "required": [
-                    "reason"
-                  ]
+                  "required": ["reason"]
                 }
               ]
             }
@@ -4573,17 +3894,13 @@
             }
           },
           "then": {
-            "required": [
-              "outputId"
-            ]
+            "required": ["outputId"]
           },
           "else": {
             "not": {
               "anyOf": [
                 {
-                  "required": [
-                    "outputId"
-                  ]
+                  "required": ["outputId"]
                 }
               ]
             }
@@ -4598,7 +3915,7 @@
   },
   {
     "name": "verify_export",
-    "description": "重新读取本次导出的文件并比对 SHA-256。用 get_job 核对验证状态、整片解码帧数、音频采样数和字幕合成结果。未领取超时返回 not_ready，结果未知返回 operation_unconfirmed，按原 operationId 查 get_operation，勿重发。",
+    "description": "重新读取本次导出的文件并比对 SHA-256。用 get_job 核对验证状态、整片解码帧数、音频采样数和字幕合成结果。未领取超时返回 not_ready，结果未知返回 operation_unconfirmed，按原 operationId 查 get_operation，勿重发。 成功回执可含授权范围内的 quality 质检摘要，最多 8 条成片疑点，仅供复核。缺少报告不代表通过质检。",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -4615,11 +3932,7 @@
           "format": "uuid"
         }
       },
-      "required": [
-        "snapshotId",
-        "outputId",
-        "operationId"
-      ],
+      "required": ["snapshotId", "outputId", "operationId"],
       "additionalProperties": false
     },
     "outputSchema": {
@@ -4637,12 +3950,7 @@
           "format": "uuid"
         },
         "status": {
-          "enum": [
-            "running",
-            "succeeded",
-            "failed",
-            "cancelled"
-          ]
+          "enum": ["running", "succeeded", "failed", "cancelled"]
         },
         "reason": {
           "const": "verification_failed"
@@ -4664,14 +3972,88 @@
         },
         "fullDecode": {
           "const": true
+        },
+        "quality": {
+          "type": "object",
+          "properties": {
+            "version": {
+              "const": 1
+            },
+            "score": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100
+            },
+            "frames": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 864000
+            },
+            "fps": {
+              "const": 30
+            },
+            "offset": {
+              "const": 0
+            },
+            "checks": {
+              "type": "array",
+              "maxItems": 8,
+              "uniqueItems": true,
+              "items": {
+                "enum": ["picture", "audio", "sync", "captions", "cuts", "mix", "crop", "repeat"]
+              }
+            },
+            "issues": {
+              "type": "array",
+              "maxItems": 8,
+              "items": {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "enum": [
+                      "black_frames",
+                      "static_picture",
+                      "repeat_picture",
+                      "short_frame",
+                      "audio_peak",
+                      "audio_drop",
+                      "long_silence",
+                      "av_offset",
+                      "caption_bounds",
+                      "caption_overlap",
+                      "caption_silence",
+                      "cut_speech",
+                      "music_mask",
+                      "crop_risk"
+                    ]
+                  },
+                  "startFrame": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 863999
+                  },
+                  "endFrame": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 864000
+                  },
+                  "severity": {
+                    "enum": ["warning", "review"]
+                  }
+                },
+                "required": ["kind", "startFrame", "endFrame", "severity"],
+                "additionalProperties": false
+              }
+            },
+            "truncated": {
+              "type": "boolean"
+            }
+          },
+          "required": ["version", "score", "frames", "fps", "offset", "checks", "issues", "truncated"],
+          "additionalProperties": false
         }
       },
-      "required": [
-        "name",
-        "jobId",
-        "operationId",
-        "status"
-      ],
+      "required": ["name", "jobId", "operationId", "status"],
       "additionalProperties": false,
       "allOf": [
         {
@@ -4683,17 +4065,13 @@
             }
           },
           "then": {
-            "required": [
-              "reason"
-            ]
+            "required": ["reason"]
           },
           "else": {
             "not": {
               "anyOf": [
                 {
-                  "required": [
-                    "reason"
-                  ]
+                  "required": ["reason"]
                 }
               ]
             }
@@ -4708,41 +4086,28 @@
             }
           },
           "then": {
-            "required": [
-              "frames",
-              "outputId",
-              "audioSamples",
-              "subtitles",
-              "fullDecode"
-            ]
+            "required": ["frames", "outputId", "audioSamples", "subtitles", "fullDecode"]
           },
           "else": {
             "not": {
               "anyOf": [
                 {
-                  "required": [
-                    "frames"
-                  ]
+                  "required": ["frames"]
                 },
                 {
-                  "required": [
-                    "outputId"
-                  ]
+                  "required": ["outputId"]
                 },
                 {
-                  "required": [
-                    "audioSamples"
-                  ]
+                  "required": ["audioSamples"]
                 },
                 {
-                  "required": [
-                    "subtitles"
-                  ]
+                  "required": ["subtitles"]
                 },
                 {
-                  "required": [
-                    "fullDecode"
-                  ]
+                  "required": ["fullDecode"]
+                },
+                {
+                  "required": ["quality"]
                 }
               ]
             }
@@ -4779,10 +4144,7 @@
           "maximum": 50
         }
       },
-      "required": [
-        "snapshotId",
-        "candidateId"
-      ],
+      "required": ["snapshotId", "candidateId"],
       "additionalProperties": false
     },
     "outputSchema": {
@@ -4797,13 +4159,7 @@
             "type": "object",
             "properties": {
               "kind": {
-                "enum": [
-                  "black_frames",
-                  "static_picture",
-                  "scene_change",
-                  "cut_jump",
-                  "short_frame"
-                ]
+                "enum": ["black_frames", "static_picture", "scene_change", "cut_jump", "short_frame"]
               },
               "startFrame": {
                 "type": "integer",
@@ -4814,11 +4170,7 @@
                 "minimum": 0
               }
             },
-            "required": [
-              "kind",
-              "startFrame",
-              "endFrame"
-            ],
+            "required": ["kind", "startFrame", "endFrame"],
             "additionalProperties": false
           },
           "maxItems": 50,
@@ -4829,10 +4181,7 @@
           "minimum": 0
         },
         "nextOffset": {
-          "type": [
-            "integer",
-            "null"
-          ],
+          "type": ["integer", "null"],
           "minimum": 0
         },
         "candidateId": {
@@ -4847,15 +4196,7 @@
           "type": "boolean"
         }
       },
-      "required": [
-        "status",
-        "items",
-        "total",
-        "nextOffset",
-        "candidateId",
-        "frames",
-        "limitReached"
-      ],
+      "required": ["status", "items", "total", "nextOffset", "candidateId", "frames", "limitReached"],
       "additionalProperties": false
     },
     "annotations": {
@@ -4883,9 +4224,7 @@
           "maximum": 5
         }
       },
-      "required": [
-        "snapshotId"
-      ],
+      "required": ["snapshotId"],
       "additionalProperties": false
     },
     "outputSchema": {
@@ -4917,12 +4256,7 @@
                 "maxLength": 2000
               }
             },
-            "required": [
-              "captionId",
-              "startFrame",
-              "endFrame",
-              "text"
-            ],
+            "required": ["captionId", "startFrame", "endFrame", "text"],
             "additionalProperties": false
           },
           "maxItems": 5,
@@ -4933,19 +4267,11 @@
           "minimum": 0
         },
         "nextOffset": {
-          "type": [
-            "integer",
-            "null"
-          ],
+          "type": ["integer", "null"],
           "minimum": 0
         }
       },
-      "required": [
-        "status",
-        "items",
-        "total",
-        "nextOffset"
-      ],
+      "required": ["status", "items", "total", "nextOffset"],
       "additionalProperties": false
     },
     "annotations": {
@@ -4989,11 +4315,7 @@
                     "maxLength": 500
                   }
                 },
-                "required": [
-                  "type",
-                  "captionId",
-                  "text"
-                ],
+                "required": ["type", "captionId", "text"],
                 "additionalProperties": false
               },
               {
@@ -5007,10 +4329,7 @@
                     "pattern": "^s[1-9][0-9]{0,3}$"
                   }
                 },
-                "required": [
-                  "type",
-                  "captionId"
-                ],
+                "required": ["type", "captionId"],
                 "additionalProperties": false
               },
               {
@@ -5028,11 +4347,7 @@
                     "format": "uuid"
                   }
                 },
-                "required": [
-                  "type",
-                  "captionId",
-                  "clipId"
-                ],
+                "required": ["type", "captionId", "clipId"],
                 "additionalProperties": false
               },
               {
@@ -5051,11 +4366,7 @@
                     "maximum": 12
                   }
                 },
-                "required": [
-                  "type",
-                  "clipId",
-                  "volumeDb"
-                ],
+                "required": ["type", "clipId", "volumeDb"],
                 "additionalProperties": false
               },
               {
@@ -5069,12 +4380,7 @@
                     "format": "uuid"
                   },
                   "reason": {
-                    "enum": [
-                      "filler",
-                      "retake",
-                      "repetition",
-                      "tangent"
-                    ]
+                    "enum": ["filler", "retake", "repetition", "tangent"]
                   },
                   "wordIds": {
                     "type": "array",
@@ -5086,23 +4392,14 @@
                     }
                   }
                 },
-                "required": [
-                  "type",
-                  "transcriptId",
-                  "reason",
-                  "wordIds"
-                ],
+                "required": ["type", "transcriptId", "reason", "wordIds"],
                 "additionalProperties": false
               }
             ]
           }
         }
       },
-      "required": [
-        "snapshotId",
-        "operationId",
-        "changes"
-      ],
+      "required": ["snapshotId", "operationId", "changes"],
       "additionalProperties": false
     },
     "outputSchema": {
@@ -5120,12 +4417,7 @@
           "format": "uuid"
         },
         "status": {
-          "enum": [
-            "running",
-            "succeeded",
-            "failed",
-            "cancelled"
-          ]
+          "enum": ["running", "succeeded", "failed", "cancelled"]
         },
         "reason": {
           "const": "preview_failed"
@@ -5143,12 +4435,7 @@
           "minimum": 0
         }
       },
-      "required": [
-        "name",
-        "jobId",
-        "operationId",
-        "status"
-      ],
+      "required": ["name", "jobId", "operationId", "status"],
       "additionalProperties": false,
       "allOf": [
         {
@@ -5160,17 +4447,13 @@
             }
           },
           "then": {
-            "required": [
-              "reason"
-            ]
+            "required": ["reason"]
           },
           "else": {
             "not": {
               "anyOf": [
                 {
-                  "required": [
-                    "reason"
-                  ]
+                  "required": ["reason"]
                 }
               ]
             }
@@ -5185,29 +4468,19 @@
             }
           },
           "then": {
-            "required": [
-              "candidateId",
-              "frames",
-              "preserved"
-            ]
+            "required": ["candidateId", "frames", "preserved"]
           },
           "else": {
             "not": {
               "anyOf": [
                 {
-                  "required": [
-                    "candidateId"
-                  ]
+                  "required": ["candidateId"]
                 },
                 {
-                  "required": [
-                    "frames"
-                  ]
+                  "required": ["frames"]
                 },
                 {
-                  "required": [
-                    "preserved"
-                  ]
+                  "required": ["preserved"]
                 }
               ]
             }
@@ -5236,10 +4509,7 @@
           "format": "uuid"
         }
       },
-      "required": [
-        "snapshotId",
-        "clipId"
-      ]
+      "required": ["snapshotId", "clipId"]
     },
     "outputSchema": {
       "type": "object",
@@ -5330,10 +4600,7 @@
           "maximum": 50
         }
       },
-      "required": [
-        "snapshotId",
-        "query"
-      ]
+      "required": ["snapshotId", "query"]
     },
     "outputSchema": {
       "type": "object",
@@ -5359,11 +4626,7 @@
                 "minimum": 0
               }
             },
-            "required": [
-              "captionId",
-              "startFrame",
-              "endFrame"
-            ],
+            "required": ["captionId", "startFrame", "endFrame"],
             "additionalProperties": false
           },
           "maxItems": 50,
@@ -5374,19 +4637,11 @@
           "minimum": 0
         },
         "nextOffset": {
-          "type": [
-            "integer",
-            "null"
-          ],
+          "type": ["integer", "null"],
           "minimum": 0
         }
       },
-      "required": [
-        "status",
-        "items",
-        "total",
-        "nextOffset"
-      ],
+      "required": ["status", "items", "total", "nextOffset"],
       "additionalProperties": false
     },
     "annotations": {
@@ -5425,12 +4680,7 @@
           }
         }
       },
-      "required": [
-        "snapshotId",
-        "operationId",
-        "clipId",
-        "frames"
-      ]
+      "required": ["snapshotId", "operationId", "clipId", "frames"]
     },
     "outputSchema": {
       "type": "object",
@@ -5447,12 +4697,7 @@
           "format": "uuid"
         },
         "status": {
-          "enum": [
-            "running",
-            "succeeded",
-            "failed",
-            "cancelled"
-          ]
+          "enum": ["running", "succeeded", "failed", "cancelled"]
         },
         "reason": {
           "const": "preview_failed"
@@ -5470,12 +4715,7 @@
           "minimum": 0
         }
       },
-      "required": [
-        "name",
-        "jobId",
-        "operationId",
-        "status"
-      ],
+      "required": ["name", "jobId", "operationId", "status"],
       "additionalProperties": false,
       "allOf": [
         {
@@ -5487,17 +4727,13 @@
             }
           },
           "then": {
-            "required": [
-              "reason"
-            ]
+            "required": ["reason"]
           },
           "else": {
             "not": {
               "anyOf": [
                 {
-                  "required": [
-                    "reason"
-                  ]
+                  "required": ["reason"]
                 }
               ]
             }
@@ -5512,29 +4748,19 @@
             }
           },
           "then": {
-            "required": [
-              "candidateId",
-              "frames",
-              "preserved"
-            ]
+            "required": ["candidateId", "frames", "preserved"]
           },
           "else": {
             "not": {
               "anyOf": [
                 {
-                  "required": [
-                    "candidateId"
-                  ]
+                  "required": ["candidateId"]
                 },
                 {
-                  "required": [
-                    "frames"
-                  ]
+                  "required": ["frames"]
                 },
                 {
-                  "required": [
-                    "preserved"
-                  ]
+                  "required": ["preserved"]
                 }
               ]
             }
@@ -5558,9 +4784,7 @@
           "format": "uuid"
         }
       },
-      "required": [
-        "snapshotId"
-      ],
+      "required": ["snapshotId"],
       "additionalProperties": false
     },
     "outputSchema": {
@@ -5612,24 +4836,11 @@
               "type": "boolean"
             }
           },
-          "required": [
-            "fontSize",
-            "color",
-            "x",
-            "y",
-            "outlineWidth",
-            "outlineColor",
-            "background"
-          ],
+          "required": ["fontSize", "color", "x", "y", "outlineWidth", "outlineColor", "background"],
           "additionalProperties": false
         }
       },
-      "required": [
-        "status",
-        "visible",
-        "captionCount",
-        "style"
-      ],
+      "required": ["status", "visible", "captionCount", "style"],
       "additionalProperties": false
     },
     "annotations": {
@@ -5695,20 +4906,13 @@
       },
       "anyOf": [
         {
-          "required": [
-            "visible"
-          ]
+          "required": ["visible"]
         },
         {
-          "required": [
-            "style"
-          ]
+          "required": ["style"]
         }
       ],
-      "required": [
-        "snapshotId",
-        "operationId"
-      ],
+      "required": ["snapshotId", "operationId"],
       "additionalProperties": false
     },
     "outputSchema": {
@@ -5726,12 +4930,7 @@
           "format": "uuid"
         },
         "status": {
-          "enum": [
-            "running",
-            "succeeded",
-            "failed",
-            "cancelled"
-          ]
+          "enum": ["running", "succeeded", "failed", "cancelled"]
         },
         "reason": {
           "const": "preview_failed"
@@ -5749,12 +4948,7 @@
           "minimum": 0
         }
       },
-      "required": [
-        "name",
-        "jobId",
-        "operationId",
-        "status"
-      ],
+      "required": ["name", "jobId", "operationId", "status"],
       "additionalProperties": false,
       "allOf": [
         {
@@ -5766,17 +4960,13 @@
             }
           },
           "then": {
-            "required": [
-              "reason"
-            ]
+            "required": ["reason"]
           },
           "else": {
             "not": {
               "anyOf": [
                 {
-                  "required": [
-                    "reason"
-                  ]
+                  "required": ["reason"]
                 }
               ]
             }
@@ -5791,29 +4981,19 @@
             }
           },
           "then": {
-            "required": [
-              "candidateId",
-              "frames",
-              "preserved"
-            ]
+            "required": ["candidateId", "frames", "preserved"]
           },
           "else": {
             "not": {
               "anyOf": [
                 {
-                  "required": [
-                    "candidateId"
-                  ]
+                  "required": ["candidateId"]
                 },
                 {
-                  "required": [
-                    "frames"
-                  ]
+                  "required": ["frames"]
                 },
                 {
-                  "required": [
-                    "preserved"
-                  ]
+                  "required": ["preserved"]
                 }
               ]
             }
@@ -5883,11 +5063,7 @@
           "additionalProperties": false
         }
       },
-      "required": [
-        "snapshotId",
-        "operationId",
-        "transcriptId"
-      ],
+      "required": ["snapshotId", "operationId", "transcriptId"],
       "additionalProperties": false
     },
     "outputSchema": {
@@ -5905,12 +5081,7 @@
           "format": "uuid"
         },
         "status": {
-          "enum": [
-            "running",
-            "succeeded",
-            "failed",
-            "cancelled"
-          ]
+          "enum": ["running", "succeeded", "failed", "cancelled"]
         },
         "reason": {
           "const": "preview_failed"
@@ -5928,12 +5099,7 @@
           "minimum": 0
         }
       },
-      "required": [
-        "name",
-        "jobId",
-        "operationId",
-        "status"
-      ],
+      "required": ["name", "jobId", "operationId", "status"],
       "additionalProperties": false,
       "allOf": [
         {
@@ -5945,17 +5111,13 @@
             }
           },
           "then": {
-            "required": [
-              "reason"
-            ]
+            "required": ["reason"]
           },
           "else": {
             "not": {
               "anyOf": [
                 {
-                  "required": [
-                    "reason"
-                  ]
+                  "required": ["reason"]
                 }
               ]
             }
@@ -5970,29 +5132,19 @@
             }
           },
           "then": {
-            "required": [
-              "candidateId",
-              "frames",
-              "preserved"
-            ]
+            "required": ["candidateId", "frames", "preserved"]
           },
           "else": {
             "not": {
               "anyOf": [
                 {
-                  "required": [
-                    "candidateId"
-                  ]
+                  "required": ["candidateId"]
                 },
                 {
-                  "required": [
-                    "frames"
-                  ]
+                  "required": ["frames"]
                 },
                 {
-                  "required": [
-                    "preserved"
-                  ]
+                  "required": ["preserved"]
                 }
               ]
             }
@@ -6030,10 +5182,7 @@
           "description": "本机 Agent 直接导入的本机媒体文件路径。"
         }
       },
-      "required": [
-        "snapshotId",
-        "operationId"
-      ],
+      "required": ["snapshotId", "operationId"],
       "additionalProperties": false
     },
     "outputSchema": {
@@ -6051,24 +5200,13 @@
           "format": "uuid"
         },
         "status": {
-          "enum": [
-            "running",
-            "succeeded",
-            "failed",
-            "cancelled",
-            "awaiting_confirmation"
-          ]
+          "enum": ["running", "succeeded", "failed", "cancelled", "awaiting_confirmation"]
         },
         "reason": {
           "const": "import_unconfirmed"
         }
       },
-      "required": [
-        "name",
-        "jobId",
-        "operationId",
-        "status"
-      ],
+      "required": ["name", "jobId", "operationId", "status"],
       "additionalProperties": false,
       "allOf": [
         {
@@ -6080,17 +5218,13 @@
             }
           },
           "then": {
-            "required": [
-              "reason"
-            ]
+            "required": ["reason"]
           },
           "else": {
             "not": {
               "anyOf": [
                 {
-                  "required": [
-                    "reason"
-                  ]
+                  "required": ["reason"]
                 }
               ]
             }
@@ -6125,19 +5259,11 @@
           "maxItems": 3,
           "uniqueItems": true,
           "items": {
-            "enum": [
-              "video",
-              "image",
-              "audio"
-            ]
+            "enum": ["video", "image", "audio"]
           }
         }
       },
-      "required": [
-        "snapshotId",
-        "operationId",
-        "kinds"
-      ],
+      "required": ["snapshotId", "operationId", "kinds"],
       "additionalProperties": false
     },
     "outputSchema": {
@@ -6155,19 +5281,10 @@
           "format": "uuid"
         },
         "status": {
-          "enum": [
-            "running",
-            "succeeded",
-            "failed",
-            "cancelled",
-            "awaiting_confirmation"
-          ]
+          "enum": ["running", "succeeded", "failed", "cancelled", "awaiting_confirmation"]
         },
         "reason": {
-          "enum": [
-            "import_unconfirmed",
-            "import_failed"
-          ]
+          "enum": ["import_unconfirmed", "import_failed"]
         },
         "summary": {
           "type": "object",
@@ -6193,21 +5310,11 @@
               "maximum": 100
             }
           },
-          "required": [
-            "added",
-            "duplicates",
-            "skipped",
-            "failed"
-          ],
+          "required": ["added", "duplicates", "skipped", "failed"],
           "additionalProperties": false
         }
       },
-      "required": [
-        "name",
-        "jobId",
-        "operationId",
-        "status"
-      ],
+      "required": ["name", "jobId", "operationId", "status"],
       "additionalProperties": false,
       "allOf": [
         {
@@ -6219,17 +5326,13 @@
             }
           },
           "then": {
-            "required": [
-              "reason"
-            ]
+            "required": ["reason"]
           },
           "else": {
             "not": {
               "anyOf": [
                 {
-                  "required": [
-                    "reason"
-                  ]
+                  "required": ["reason"]
                 }
               ]
             }
@@ -6244,15 +5347,11 @@
             }
           },
           "then": {
-            "required": [
-              "summary"
-            ]
+            "required": ["summary"]
           },
           "else": {
             "not": {
-              "required": [
-                "summary"
-              ]
+              "required": ["summary"]
             }
           }
         }
@@ -6278,10 +5377,7 @@
           "format": "uuid"
         }
       },
-      "required": [
-        "snapshotId",
-        "operationId"
-      ],
+      "required": ["snapshotId", "operationId"],
       "additionalProperties": false
     },
     "outputSchema": {
@@ -6299,24 +5395,13 @@
           "format": "uuid"
         },
         "status": {
-          "enum": [
-            "running",
-            "succeeded",
-            "failed",
-            "cancelled",
-            "awaiting_confirmation"
-          ]
+          "enum": ["running", "succeeded", "failed", "cancelled", "awaiting_confirmation"]
         },
         "reason": {
           "const": "save_unconfirmed"
         }
       },
-      "required": [
-        "name",
-        "jobId",
-        "operationId",
-        "status"
-      ],
+      "required": ["name", "jobId", "operationId", "status"],
       "additionalProperties": false,
       "allOf": [
         {
@@ -6328,17 +5413,13 @@
             }
           },
           "then": {
-            "required": [
-              "reason"
-            ]
+            "required": ["reason"]
           },
           "else": {
             "not": {
               "anyOf": [
                 {
-                  "required": [
-                    "reason"
-                  ]
+                  "required": ["reason"]
                 }
               ]
             }
@@ -6362,9 +5443,7 @@
           "format": "uuid"
         }
       },
-      "required": [
-        "snapshotId"
-      ],
+      "required": ["snapshotId"],
       "additionalProperties": false
     },
     "outputSchema": {
@@ -6374,25 +5453,14 @@
           "type": "boolean"
         },
         "saveState": {
-          "enum": [
-            "unsaved",
-            "modified",
-            "saved"
-          ]
+          "enum": ["unsaved", "modified", "saved"]
         },
         "activeJobId": {
-          "type": [
-            "string",
-            "null"
-          ],
+          "type": ["string", "null"],
           "format": "uuid"
         }
       },
-      "required": [
-        "timelineEmpty",
-        "saveState",
-        "activeJobId"
-      ],
+      "required": ["timelineEmpty", "saveState", "activeJobId"],
       "additionalProperties": false
     },
     "annotations": {
@@ -6415,18 +5483,10 @@
           "format": "uuid"
         },
         "action": {
-          "enum": [
-            "create",
-            "open",
-            "save_copy"
-          ]
+          "enum": ["create", "open", "save_copy"]
         }
       },
-      "required": [
-        "snapshotId",
-        "operationId",
-        "action"
-      ],
+      "required": ["snapshotId", "operationId", "action"],
       "additionalProperties": false
     },
     "outputSchema": {
@@ -6444,24 +5504,13 @@
           "format": "uuid"
         },
         "status": {
-          "enum": [
-            "running",
-            "succeeded",
-            "failed",
-            "cancelled",
-            "awaiting_confirmation"
-          ]
+          "enum": ["running", "succeeded", "failed", "cancelled", "awaiting_confirmation"]
         },
         "reason": {
           "const": "project_action_unconfirmed"
         }
       },
-      "required": [
-        "name",
-        "jobId",
-        "operationId",
-        "status"
-      ],
+      "required": ["name", "jobId", "operationId", "status"],
       "additionalProperties": false,
       "allOf": [
         {
@@ -6473,17 +5522,13 @@
             }
           },
           "then": {
-            "required": [
-              "reason"
-            ]
+            "required": ["reason"]
           },
           "else": {
             "not": {
               "anyOf": [
                 {
-                  "required": [
-                    "reason"
-                  ]
+                  "required": ["reason"]
                 }
               ]
             }
@@ -6507,9 +5552,7 @@
           "format": "uuid"
         }
       },
-      "required": [
-        "snapshotId"
-      ],
+      "required": ["snapshotId"],
       "additionalProperties": false
     },
     "outputSchema": {
@@ -6544,21 +5587,12 @@
                 }
               }
             },
-            "required": [
-              "id",
-              "label",
-              "description",
-              "requiredContext",
-              "actions"
-            ],
+            "required": ["id", "label", "description", "requiredContext", "actions"],
             "additionalProperties": false
           }
         }
       },
-      "required": [
-        "snapshotId",
-        "items"
-      ],
+      "required": ["snapshotId", "items"],
       "additionalProperties": false
     },
     "annotations": {
@@ -6582,10 +5616,7 @@
           "format": "uuid"
         }
       },
-      "required": [
-        "snapshotId",
-        "candidateId"
-      ],
+      "required": ["snapshotId", "candidateId"],
       "additionalProperties": false
     },
     "outputSchema": {

@@ -5,6 +5,7 @@ import type { Ref } from 'react';
 import type { EditorController, ProjectActionRequest } from '@/pages/smartEdit/lib/editorController';
 import type { EditorProjectList, EditorProjectSummary } from '@/hooks/useEditorProject';
 import { isDesktop } from '@/native';
+import ProjectArchive from '@/components/EditorProjectBar/components/ProjectArchive';
 import { useMediaOwner } from '@/mediaTasks';
 import { safeMessage } from '@/api';
 import { BusyButton, SkeletonList } from '@/components/Loading';
@@ -65,11 +66,16 @@ export default function EditorProjectBar({
   compact?: boolean;
 }) {
   const project = app.editorProject;
+  const offline = Object.values(app.assets).some((asset) => asset.missing);
   const trigger = useRef<HTMLButtonElement>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [dialog, setDialog] = useState(false);
   const [loading, setLoading] = useState(false);
   const [list, setList] = useState<EditorProjectList | null>(null);
+  const [backups, setBackups] = useState(false);
+  const [archiveOpen, setArchiveOpen] = useState(false);
+  const [restoring, setRestoring] = useState(false);
+  const [recovery, setRecovery] = useState('');
   const [error, setError] = useState('');
   const [removal, setRemoval] = useState<EditorProjectSummary>();
   const [deleting, setDeleting] = useState(false);
@@ -81,25 +87,22 @@ export default function EditorProjectBar({
   const [versionNote, setVersionNote] = useState('');
   const confirm = useConfirm();
   const mediaOwner = useMediaOwner();
-  const locked = disabled || app.busy || app.storage.changing || deleting;
+  const locked = disabled || app.busy || app.storage.changing || deleting || restoring;
   const mediaBlocked = blocksProjectReplacement(mediaOwner, app.renderMode);
   const versionRoot = project.id ? readVersionRoot(project.id) : '';
   // 同一工程的输入、拖动和批量导入只保存操作结束时的草稿。写入中又有编辑时，
   // 等新修订回填后再处理最新内容，避免首次保存创建两个工程。
-  const paused =
-    disabled ||
-    pauseSave ||
-    dialog ||
-    deleting ||
-    app.localFilesBusy ||
+  const activityBlocked =
     app.storage.changing ||
     app.analysisActivity.active ||
     app.transcribing ||
     app.renderMode === 'export' ||
     Boolean(app.mcpActivity && app.mcpActivity !== 'connected');
-  const latest = useRef({ app, locked, mediaBlocked, mediaOwner, paused });
+  const paused = disabled || pauseSave || dialog || deleting || app.localFilesBusy || activityBlocked;
+  const controls = { app, locked, mediaBlocked, mediaOwner, paused, activityBlocked, pauseSave };
+  const latest = useRef(controls);
   useLayoutEffect(() => {
-    latest.current = { app, locked, mediaBlocked, mediaOwner, paused };
+    latest.current = controls;
   });
   const needsSave =
     isDesktop && project.dirty && !project.saving && !project.saveError && Boolean(project.name.trim());
@@ -127,6 +130,23 @@ export default function EditorProjectBar({
     setVersions(project.id ? readProjectVersions(readVersionRoot(project.id)) : []);
   }, [project.id]);
   const pick = useRef<((id?: string) => void) | undefined>(undefined);
+  const session = useRef<AbortController | undefined>(undefined);
+  useLayoutEffect(() => {
+    const controller = new AbortController();
+    session.current = controller;
+    if (dialog) showDialog(false);
+    setArchiveOpen(false);
+    setLoading(false);
+    setList(null);
+    setBackups(false);
+    setRestoring(false);
+    setRecovery('');
+    setRemoval(undefined);
+    return () => {
+      controller.abort();
+      pick.current?.();
+    };
+  }, [project.workspaceId, project.generation]);
   function showDialog(open: boolean) {
     setDialog(open);
     onDialogChange?.(open);
@@ -174,7 +194,7 @@ export default function EditorProjectBar({
     if (!(await confirm(`打开「${record.name}」？当前工程会切换到这个版本。`))) return;
     if (!(await replace())) return;
     await stopPreview();
-    const missing = await app.withLocalFiles(() => project.open(record.id));
+    const missing = await app.withLocalFiles(() => project.open(record.id, undefined, record.revision));
     app.setNotice(missing.length ? '版本已打开，部分素材需要重新关联。' : '版本已打开，可以继续编辑。');
   }
   async function deleteVersion(record: ProjectVersionRecord) {
@@ -193,23 +213,30 @@ export default function EditorProjectBar({
     setVersions(next);
     app.setNotice('保存的版本已删除。');
   }
-  async function loadList() {
+  async function loadList(history = false) {
     const waiting = pick.current;
+    if (history && waiting) return;
+    const signal = session.current?.signal;
+    const active = () => !signal?.aborted && pick.current === waiting;
     showDialog(true);
     setLoading(true);
     setError('');
+    setRecovery('');
+    setBackups(history);
     setList(null);
     try {
-      if (!waiting) {
+      if (!waiting && !dialog) {
         await stopPreview();
+        if (!active()) return;
         if (isDesktop && project.dirty && !project.saveError && project.name.trim()) await project.flush();
       }
-      const result = await app.withLocalFiles(project.list);
-      if (pick.current === waiting) setList(result);
+      if (!active()) return;
+      const result = await app.withLocalFiles(history ? project.listBackups : project.list);
+      if (active()) setList(result);
     } catch (e) {
-      if (pick.current === waiting) setError(safeMessage(e));
+      if (active()) setError(history ? '读取自动备份失败，请检查工作目录后刷新。' : safeMessage(e));
     } finally {
-      if (pick.current === waiting) setLoading(false);
+      if (active()) setLoading(false);
     }
   }
   async function replace() {
@@ -233,6 +260,131 @@ export default function EditorProjectBar({
     app.analysisActivity.active ||
     app.renderMode === 'export' ||
     app.mcpActivity === 'running';
+  const relinkBlocked =
+    !isDesktop ||
+    removalBlocked ||
+    !project.id ||
+    !project.revision ||
+    project.dirty ||
+    paused ||
+    app.editAssistantDirty ||
+    !offline;
+  function canContinue() {
+    const current = latest.current.app.editorProject;
+    return (
+      !latest.current.activityBlocked &&
+      !latest.current.mediaBlocked &&
+      !pick.current &&
+      current.workspaceId === project.workspaceId &&
+      current.generation === project.generation &&
+      current.id === project.id &&
+      current.revision === project.revision &&
+      latest.current.app.assets === app.assets &&
+      current.draftFingerprint === project.draftFingerprint &&
+      current.speechSources === project.speechSources &&
+      !current.saving
+    );
+  }
+  async function relinkAssets() {
+    const signal = session.current?.signal;
+    if (relinkBlocked || pick.current || !signal || signal.aborted) return;
+    await app.run(async () => {
+      await app.withLocalFiles(async () => {
+        await stopPreview();
+        if (signal.aborted || !canContinue()) return;
+        try {
+          const report = await project.relinkAssets((assets) => {
+            if (
+              signal.aborted ||
+              !canContinue() ||
+              latest.current.pauseSave ||
+              latest.current.app.editAssistantDirty
+            )
+              throw Error('工程已变化，未应用重连结果。');
+            app.setAssets(assets);
+          });
+          if (!report || signal.aborted) return;
+          const { found, missing, ambiguous, failed } = report;
+          if (!found && !missing && !ambiguous && !failed) {
+            app.setNotice('没有可重连的离线素材。请重新打开工程核对素材状态。');
+            return;
+          }
+          app.setNotice(
+            (found ? `已找回 ${found} 个素材，` : '没有匹配成功的素材。') +
+              `未找到 ${missing} 个，多个匹配 ${ambiguous} 个，校验失败 ${failed} 个。` +
+              (missing || ambiguous || failed ? '未匹配的素材保持离线。' : '')
+          );
+        } catch (reason) {
+          if (!signal.aborted) app.setError(safeMessage(reason));
+        }
+      });
+    });
+  }
+  async function restoreBackup(item: EditorProjectSummary) {
+    const signal = session.current?.signal;
+    if (
+      !isDesktop ||
+      !backups ||
+      pick.current ||
+      removalBlocked ||
+      activityBlocked ||
+      project.saving ||
+      !signal ||
+      signal.aborted
+    )
+      return;
+    const canOpen = !protectCurrent && !pauseSave;
+    setRestoring(true);
+    let created = false;
+    try {
+      const approved = await confirm(
+        `将「${item.name}」在 ${new Date(item.updated_at).toLocaleString()} 的自动备份恢复为新副本？原工程和备份不会被覆盖。` +
+          (canOpen ? '恢复成功后打开副本。' : '当前仍有未完成的编辑，恢复后将保留当前工程。'),
+        undefined,
+        signal
+      );
+      if (!approved || signal.aborted) return;
+      if (!canContinue()) {
+        setError('当前工程已变化，请重新选择备份。');
+        return;
+      }
+      await app.withLocalFiles(async () => {
+        const saved = await project.restoreBackup(item);
+        created = true;
+        if (signal.aborted) return;
+        const safeToOpen = () =>
+          !signal.aborted &&
+          canContinue() &&
+          !latest.current.app.editorProject.dirty &&
+          !latest.current.app.editAssistantDirty &&
+          !latest.current.pauseSave;
+        if (!canOpen || !safeToOpen()) {
+          setRecovery('已恢复为新副本，当前编辑已保留。请返回工程列表查看副本。');
+          return;
+        }
+        const missing = await project.open(
+          saved.id,
+          () => {
+            if (!safeToOpen()) throw Error('当前工程已变化。');
+          },
+          saved.revision
+        );
+        showDialog(false);
+        app.setNotice(
+          missing.length ? '恢复副本已打开，部分素材需要重新关联。' : '已打开恢复副本，原工程保持不变。'
+        );
+      });
+    } catch {
+      if (!signal.aborted)
+        setError(
+          created
+            ? '已创建恢复副本，但未能安全打开。当前编辑已保留，请返回工程列表核对。'
+            : '未能确认恢复结果，请返回工程列表核对是否已有副本。'
+        );
+    } finally {
+      if (!signal.aborted) setRestoring(false);
+    }
+  }
   async function deleteProject() {
     if (!removal || removalBlocked || pick.current || !isDesktop) return;
     const isCurrent = removal.id === project.id;
@@ -371,6 +523,16 @@ export default function EditorProjectBar({
   }));
   const menu = (
     <Toolbar className="button-row">
+      {offline && (
+        <BusyButton
+          className="button small ghost"
+          disabled={relinkBlocked}
+          title={project.dirty || !project.id ? '请先保存工程' : '选择文件夹，只找回内容唯一匹配的离线素材'}
+          onClick={relinkAssets}
+        >
+          批量找回离线素材
+        </BusyButton>
+      )}
       {project.saveError && (
         <BusyButton
           className="button small secondary"
@@ -404,7 +566,7 @@ export default function EditorProjectBar({
       <BusyButton
         className="button small ghost"
         disabled={!isDesktop || locked || mediaBlocked}
-        onClick={loadList}
+        onClick={() => loadList()}
       >
         打开工程
       </BusyButton>
@@ -415,6 +577,13 @@ export default function EditorProjectBar({
       >
         保存版本
       </BusyButton>
+      <Button
+        className="button small ghost"
+        disabled={!isDesktop || removalBlocked || activityBlocked || pauseSave || !!pick.current}
+        onClick={() => setArchiveOpen(true)}
+      >
+        工程归档与迁移
+      </Button>
       <Button
         className="button small ghost"
         disabled={!project.id || !versions.length}
@@ -463,8 +632,8 @@ export default function EditorProjectBar({
               size="sm"
               variant="ghost"
               label="工程菜单"
-              title="工程菜单"
-              icon={<Icon name="chevD" size={14} />}
+              title={offline ? '工程菜单 · 有离线素材，可批量找回' : '工程菜单'}
+              icon={<Icon name={offline ? 'alert' : 'chevD'} size={14} />}
               aria-expanded={menuOpen}
               onClick={() => setMenuOpen(!menuOpen)}
             />
@@ -503,9 +672,24 @@ export default function EditorProjectBar({
           menu
         )}
       </div>
-      {Object.values(app.assets).some((asset) => asset.missing) && (
-        <div className="notice warn editor-missing" role="alert">
-          工程中有缺失或校验失败的素材，请在对应素材槽重新导入。预览与导出暂不可用。
+      {archiveOpen && (
+        <ProjectArchive
+          app={app}
+          disabled={removalBlocked || activityBlocked || pauseSave || project.saving}
+          offline={offline}
+          canOpen={() =>
+            canContinue() &&
+            !latest.current.pauseSave &&
+            !latest.current.app.editorProject.dirty &&
+            !latest.current.app.editAssistantDirty
+          }
+          stopPreview={stopPreview}
+          onClose={() => setArchiveOpen(false)}
+        />
+      )}
+      {offline && (
+        <div className={compact ? 'ui-sr-only' : 'notice warn editor-missing'} role="alert">
+          有素材缺失或校验失败。可选择文件夹批量找回，或在对应素材槽重新导入。
         </div>
       )}
       {app.localFilesBusy && (
@@ -515,7 +699,8 @@ export default function EditorProjectBar({
       )}
       {dialog && (
         <FormDialog
-          title={selectingForMcp ? '选择要打开的剪辑工程' : '打开剪辑工程'}
+          title={selectingForMcp ? '选择要打开的剪辑工程' : backups ? '工程自动备份' : '打开剪辑工程'}
+          viewKey={backups ? 'backups' : 'projects'}
           closeDisabled={!selectingForMcp && (locked || loading)}
           onClose={() => {
             if (pick.current) pick.current();
@@ -525,23 +710,28 @@ export default function EditorProjectBar({
             <>
               {selectingForMcp ? (
                 <Button label="取消" onClick={() => pick.current?.()} />
+              ) : backups ? (
+                <Button label="返回工程列表" disabled={locked || loading} onClick={() => void loadList()} />
               ) : (
-                <BusyButton
-                  className="button secondary"
-                  disabled={locked || loading || mediaBlocked}
-                  onClick={() => app.run(importLegacy)}
-                >
-                  导入旧版工程
-                </BusyButton>
+                <>
+                  <Button label="自动备份" disabled={locked || loading} onClick={() => void loadList(true)} />
+                  <BusyButton
+                    className="button secondary"
+                    disabled={locked || loading || mediaBlocked}
+                    onClick={() => app.run(importLegacy)}
+                  >
+                    导入旧版工程
+                  </BusyButton>
+                </>
               )}
               <BusyButton
                 className="button secondary"
                 disabled={locked || loading}
                 onClick={() => {
-                  if (!selectingForMcp || pick.current) void loadList();
+                  if (!selectingForMcp || pick.current) void loadList(backups);
                 }}
               >
-                刷新列表
+                {backups ? '刷新备份' : '刷新列表'}
               </BusyButton>
             </>
           }
@@ -549,7 +739,9 @@ export default function EditorProjectBar({
           <p className="helper">
             {selectingForMcp
               ? '外部客户端请求打开工程。请在本机选择。旧共享会结束，工程列表不会发给客户端。'
-              : '这里只显示当前工作区的工程。旧版工程可手动导入为副本，原素材需重新关联。'}
+              : backups
+                ? '按保存时间列出当前工作区的滚动备份。原工程损坏或丢失时也可恢复为独立副本。'
+                : '这里只显示当前工作区的工程。旧版工程可手动导入为副本，原素材需重新关联。'}
           </p>
           {loading ? (
             <SkeletonList loading />
@@ -557,18 +749,45 @@ export default function EditorProjectBar({
             <p className="notice err" role="alert">
               {error}
             </p>
+          ) : recovery ? (
+            <p role="status" className="notice">
+              {recovery}
+            </p>
           ) : (
             <>
               {Boolean(list?.unavailable_roots || list?.unreadable_files) && (
                 <p className="notice warn">
-                  {list?.unavailable_roots || 0} 个目录不可用，{list?.unreadable_files || 0}{' '}
-                  个工程无法读取。请检查原磁盘连接或工程文件。
+                  {list?.unavailable_roots || 0} 个目录不可用，{list?.unreadable_files || 0} 个
+                  {backups ? '备份' : '工程'}无法读取。请检查原磁盘连接或工程文件。
+                  {!backups && !selectingForMcp && '也可以从「自动备份」中恢复副本。'}
                 </p>
               )}
               {!list?.items.length ? (
                 <div className="empty-state">
-                  <h3>还没有可打开的剪辑工程</h3>
-                  <p>编辑后会自动保存，下次可从这里继续。</p>
+                  <h3>{backups ? '暂无可恢复的自动备份' : '还没有可打开的剪辑工程'}</h3>
+                  <p>
+                    {backups ? '工程保存后，近期备份会显示在这里。' : '编辑后会自动保存，下次可从这里继续。'}
+                  </p>
+                </div>
+              ) : backups && !selectingForMcp ? (
+                <div className="editor-project-list" aria-label="自动备份列表">
+                  {list.items.map((item) => (
+                    <div className="editor-project-row editor-backup-row" key={item.id + item.revision}>
+                      <div className="summary-copy">
+                        <strong title={item.name}>{item.name}</strong>
+                        <small>
+                          {new Date(item.updated_at).toLocaleString()} · 修订 {item.revision.slice(0, 10)}
+                        </small>
+                      </div>
+                      <BusyButton
+                        className="button small secondary"
+                        disabled={removalBlocked || activityBlocked || project.saving}
+                        onClick={() => restoreBackup(item)}
+                      >
+                        恢复为新副本
+                      </BusyButton>
+                    </div>
+                  ))}
                 </div>
               ) : (
                 <div className="editor-project-list">
@@ -589,11 +808,13 @@ export default function EditorProjectBar({
                             return app.run(async () => {
                               if (!(await replace())) return;
                               await stopPreview();
-                              const missing = await app.withLocalFiles(() => project.open(item.id));
+                              const missing = await app.withLocalFiles(() =>
+                                project.open(item.id, undefined, item.revision)
+                              );
                               showDialog(false);
                               app.setNotice(
                                 missing.length
-                                  ? '工程已打开，部分素材缺失或校验失败，请重新导入对应素材。'
+                                  ? '工程已打开，部分素材离线。请在工程菜单中选择「批量找回离线素材」。'
                                   : '工程已打开，可继续编辑。'
                               );
                             });

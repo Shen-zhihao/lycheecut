@@ -1,0 +1,68 @@
+.graphic-viewport {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 3;
+  overflow: hidden;
+}
+.graphic-safe-area {
+  position: absolute;
+  inset: 5%;
+  border: 1px dashed color-mix(in srgb, var(--monitor-text) 60%, transparent);
+}
+.graphic-axis {
+  position: absolute;
+  background: var(--primary);
+}
+.graphic-axis.horizontal {
+  width: 100%;
+  top: 50%;
+  height: 1px;
+}
+.graphic-axis.vertical {
+  height: 100%;
+  left: 50%;
+  width: 1px;
+}
+.graphic-viewport button {
+  position: absolute;
+  min-height: 0;
+  min-width: 0;
+  transform: translate(-50%, -50%);
+  pointer-events: auto;
+  padding: 0;
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--monitor-ink);
+  border: 1px solid var(--primary);
+  cursor: move;
+  touch-action: none;
+}
+.graphic-viewport button::before,
+.graphic-viewport button::after {
+  content: '';
+  position: absolute;
+  height: 6px;
+  width: 6px;
+  background: var(--monitor-text);
+  border: 1px solid var(--primary);
+}
+.graphic-viewport button::before {
+  left: -4px;
+  top: -4px;
+}
+.graphic-viewport button::after {
+  right: -4px;
+  bottom: -4px;
+}
+.graphic-position-hint {
+  position: absolute;
+  bottom: var(--space-1);
+  left: 50%;
+  transform: translateX(-50%);
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-control);
+  background: var(--monitor-control);
+  color: var(--monitor-text);
+  white-space: nowrap;
+  font-size: var(--font-caption);
+}

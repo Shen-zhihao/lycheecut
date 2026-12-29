@@ -9,13 +9,14 @@ const { timelineProgress } = require('./timelineProgress.cjs');
 const { timelineProjection, timelineXML, sequenceLayout } = require('./timeline.cjs');
 const { probeMediaDuration } = require('./runtime/mediaDuration.js');
 const { verifyAssets } = require('./job.cjs');
-const { normalizeEditing, remapCaptions } = require('./runtime/editing.js');
-const { createTimeMap } = require('./runtime/automation.js');
+const { normalizeEditing } = require('./runtime/editing.js');
+const { captionRows, hasVisibleCaptions, visibleCaptionTracks } = require('./runtime/caption-layer.js');
 const { analysisProfile } = require('./analysis-profile.cjs');
 const { mediaFailure, runMediaTool } = require('./media-process.cjs');
-const { cachedMedia } = require('./media-cache.cjs');
-const { timelineCacheSpec, serveCached } = require('./timeline-cache.cjs');
-const { mltOptions, budget, encodeWithFallback, videoArgs } = require('./media-encoding.cjs');
+const { planRange, finalMedia } = require('./timelineExport.cjs');
+const { serveCached } = require('./timeline-cache.cjs');
+const { previewSettings, createPreviewSession, snapshotPreviewSources } = require('./previewProxy.cjs');
+const { mltOptions, budget, encodeWithFallback } = require('./media-encoding.cjs');
 function encodingOptions({ preview = false, analysis = false, duration, width, height, plan }) {
   if (preview && analysis) throw Error('分析编码不能使用交互预览模式');
   const allocation = budget({ width, height }),
@@ -48,7 +49,7 @@ async function inspectAssets(assets, signal, finalExport) {
     if (a.kind !== 'image') {
       const entries =
         finalExport && a.kind === 'video'
-          ? 'format=duration,start_time:stream=codec_type,codec_name,duration,width,height,pix_fmt,sample_aspect_ratio,field_order,color_space,color_range,color_primaries,color_transfer,avg_frame_rate,r_frame_rate,start_time,sample_rate,channels:stream_side_data=rotation:stream_tags=rotate'
+          ? 'format=duration,start_time:stream=codec_type,codec_name,duration,width,height,nb_frames,pix_fmt,sample_aspect_ratio,field_order,color_space,color_range,color_primaries,color_transfer,avg_frame_rate,r_frame_rate,start_time,sample_rate,channels:stream_side_data=rotation:stream_tags=rotate'
           : 'format=duration,start_time:stream=codec_type,duration,start_time,width,height';
       const data = await new Promise((resolve, reject) => {
         const p = spawn(
@@ -106,48 +107,164 @@ async function requireCaptionRenderer(signal) {
   }
 }
 
-async function runTimeline(job, { preview, analysis = false, cacheBase = true, signal, emit, workDir }) {
+async function servePreviewCache(req, res, url, status, session, total, work) {
+  const send = (code, value) => {
+    if (res.destroyed) return;
+    res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8' });
+    res.end(JSON.stringify(value));
+  };
+  if (req.headers.origin && req.headers.origin !== 'http://127.0.0.1:' + req.socket.localPort)
+    return send(403, { code: 'invalid_origin' });
+  const query = url.searchParams;
+  const whole = status && query.size === 0;
+  const readFrame = (name) => {
+    const value = query.get(name);
+    return value !== null && /^\d+$/.test(value) ? Number(value) : NaN;
+  };
+  const start = whole ? 0 : readFrame('frame');
+  const end = whole ? total : readFrame('endFrame');
+  if (
+    (!whole && query.size !== 2) ||
+    !Number.isSafeInteger(start) ||
+    !Number.isSafeInteger(end) ||
+    start < 0 ||
+    end <= start ||
+    end > total ||
+    req.headers['transfer-encoding'] ||
+    Number(req.headers['content-length'] ?? 0) !== 0
+  )
+    return send(400, { code: 'invalid_range' });
+
+  const controller = new AbortController();
+  const cancel = () => controller.abort();
+  res.once('close', cancel);
+  try {
+    const result = status
+      ? session.cacheStatus(start, end)
+      : await session.prerender(start, work, controller.signal);
+    send(200, result);
+  } catch (error) {
+    if (error.code === 'busy' || error.code === 'source_changed') send(409, { code: error.code });
+    else send(503, { code: 'cache_unavailable' });
+  } finally {
+    res.off('close', cancel);
+  }
+}
+
+async function runTimeline(
+  job,
+  { preview, analysis = false, cacheBase = true, signal, emit, workDir, inspectMovie }
+) {
   job = { ...job, editing: normalizeEditing(job.editing) };
+  const settings = preview === true ? previewSettings(job.previewSettings) : undefined;
+  if (settings) job.assets = structuredClone(job.assets);
   const finalExport = !preview && !analysis && cacheBase;
   const report = (value) => emit('progress', value);
   if (finalExport) report({ stage: 'prepare' });
-  if (!preview && job.subtitles === true && job.editing.captions.length) await requireCaptionRenderer(signal);
-  const probes = await inspectAssets(job.assets, signal, finalExport);
-  const { total, sourceTotal, map } = timelineProjection(job.timeline, job.assets, job.editing, { analysis }),
-    work = path.resolve(workDir || process.env.LIKEAI_WORK_DIR);
+  const qualityOffset = job.delivery?.start ?? 0;
+  const detailed = job.delivery != null && Object.hasOwn(job.delivery, 'profile');
+  if (detailed && (!finalExport || job.verifyMovie || job.kind !== 'timeline'))
+    throw Error('自定义格式只适用于本机多轨导出。');
+  const captionTracks =
+    !preview && (!detailed || job.delivery.profile?.kind === 'video') && job.subtitles === true
+      ? visibleCaptionTracks(job.editing)
+      : [];
+  if (captionTracks.length) await requireCaptionRenderer(signal);
+  const originals = settings && snapshotPreviewSources(job);
+  let probes = await inspectAssets(job.assets, signal, finalExport || !!job.delivery || preview === true);
+  let projection = timelineProjection(job.timeline, job.assets, job.editing, { analysis });
+  // 选区可能裁掉整条主轨或最长的一句。先按目标画幅分配全片行位，仅保存本次渲染的排版，
+  // 不把选区外的文字和时码带进切片。普通导出和视频预设共用这一份行位。
+  if (
+    captionTracks.length > 1 &&
+    job.delivery &&
+    (job.delivery.start || job.delivery.end !== projection.total)
+  ) {
+    const rows = captionRows(captionTracks, job.delivery.width, job.delivery.height);
+    job.editing.captionRowLayout = new Map(
+      rows.map(({ id, style, height, offset }) => [id, { style, height, offset }])
+    );
+  }
+  // 非 30 帧序列沿用显式编码通道，避免旧版分段拼接/直出假定每帧 1600 个采样。
+  if (!detailed && finalExport && projection.fps !== 30 && !job.verifyMovie) {
+    const { width, height } = job.timeline;
+    const delivery = job.delivery ?? { width, height, start: 0, end: projection.total, x: 0.5, y: 0.5 };
+    job = {
+      ...job,
+      delivery: {
+        ...delivery,
+        profile: {
+          kind: 'video',
+          codec: 'h264',
+          container: 'mp4',
+          fps: projection.fps,
+          audio: 'aac',
+          audioKbps: 192,
+          encoder: 'auto',
+        },
+      },
+    };
+    return require('./profileDelivery.cjs').exportProfile(job, { projection, probes, signal, emit, report });
+  }
+  if (detailed)
+    return require('./profileDelivery.cjs').exportProfile(job, { projection, probes, signal, emit, report });
   if (job.delivery) {
     if (preview || analysis || job.verifyMovie) throw Error('专用导出预设不能用于工程核验或媒体分析。');
-    require('./delivery.cjs').deliveryFilters(job.delivery, total);
+    const selected = planRange(job, probes, projection.total, report);
+    if (selected !== job) {
+      job = selected;
+      projection = timelineProjection(job.timeline, job.assets, job.editing);
+    }
   }
-  const runtime = timelineBackend(job.timeline);
+  const { total, sourceTotal, map } = projection;
+  const burnCaptions = job.subtitles === true && hasVisibleCaptions(job.editing);
+  const work = path.resolve(workDir || process.env.LIKEAI_WORK_DIR);
+  const frames = job.delivery ? job.delivery.end - job.delivery.start : total;
+  const session =
+    settings && createPreviewSession(job, probes, { settings, total, work, signal, report, originals });
+  const runtime = timelineBackend(job.timeline, {
+    preferFfmpeg: session?.windowed || job.preferFfmpeg === true,
+  });
   const effects = runtime.tool === 'ffmpeg';
   const sequence =
-    !effects && finalExport && job.verifyMovie === true
+    !effects && finalExport && (job.verifyMovie === true || !!job.delivery)
       ? sequenceLayout(job.timeline, job.editing, probes)
       : null;
   fs.mkdirSync(work, { recursive: true });
   const file = path.join(work, 'timeline.mlt');
-  if (!effects)
-    fs.writeFileSync(
-      file,
-      timelineXML(job.timeline, job.assets, { preview, analysis, editing: job.editing, sequence })
-    );
   const effectWork = effects ? fs.mkdtempSync(path.join(work, 'effects-')) : undefined;
   try {
-    const prepared = effects
-      ? await require('./reverseMedia.cjs').reverseMedia(job, probes, effectWork, signal)
-      : undefined;
-    const render = effects
-      ? makeRender(job, probes, map, total, { work: effectWork, preview, analysis, prepared })
-      : null;
+    const maxSide = settings?.maxSide;
+    if (session && !session.windowed) ({ job, probes } = await session.prepare());
+    if (!effects)
+      fs.writeFileSync(
+        file,
+        timelineXML(job.timeline, job.assets, { preview, analysis, editing: job.editing, sequence, maxSide })
+      );
+    const prepared =
+      effects && !session?.windowed
+        ? await require('./reverseMedia.cjs').reverseMedia(job, probes, effectWork, signal)
+        : undefined;
+    const render =
+      effects && !session?.windowed
+        ? makeRender(job, probes, map, total, { work: effectWork, preview, analysis, prepared, maxSide })
+        : null;
     let child;
     async function stop() {
+      if (session?.windowed) return session.stop();
       const process = child;
       if (!process) return;
       // 请求中止和下一次定位可能同时停止同一个进程，等到 close 才允许启动下一路。
       await new Promise((resolve) => {
         process.once('close', resolve);
-        if (!process.killed && process.exitCode === null && process.signalCode === null) process.kill();
+        // 暂停或跳转后，播放器不再消费旧的片段流。先解除背压，防止写满管道的
+        // 编码器一直等待读取，导致后续 seek 卡在 stop。预览没有待发布的成片。
+        if (preview) {
+          process.stdout.unpipe();
+          process.stdout.resume();
+        }
+        if (!process.killed && process.exitCode === null && process.signalCode === null)
+          process.kill(preview ? 'SIGKILL' : 'SIGTERM');
       });
     }
     function start(frame, target, plan) {
@@ -182,7 +299,12 @@ async function runTimeline(job, { preview, analysis = false, cacheBase = true, s
       });
       child = p;
       const update = finalExport
-        ? timelineProgress(sequence ? 'sequence-encode' : 'mlt-encode', total, job.timeline.fps, report)
+        ? timelineProgress(
+            sequence ? 'sequence-encode' : effects ? 'ffmpeg-encode' : 'mlt-encode',
+            total,
+            job.timeline.fps,
+            (event) => report({ ...event, backend: plan.backend })
+          )
         : null;
       p.mediaStderr = '';
       let carry = '',
@@ -280,108 +402,75 @@ async function runTimeline(job, { preview, analysis = false, cacheBase = true, s
               },
             };
           };
-          if (!finalExport) await produceBase(partial);
-          else {
-            const spec = await timelineCacheSpec(job, map, work, signal, report, runtime);
-            if (sequence) spec.identity.purpose = 'timeline-sequence-base-v2';
-            cachedBase = await cachedMedia({ ...spec, produce: produceBase });
-            report({ stage: 'copy-base' });
-            signal.throwIfAborted();
-            fs.copyFileSync(cachedBase.file, partial, fs.constants.COPYFILE_EXCL);
-            usedPlan = { backend: cachedBase.diagnostics.backend };
-          }
-          if (!fs.existsSync(partial) || fs.statSync(partial).size === 0) throw Error('本机未生成视频');
-          if (job.delivery) {
-            captioned = path.join(path.dirname(out), `.likeai-${crypto.randomUUID()}.delivery.mp4`);
-            const result = await require('./delivery.cjs').renderDelivery(job, {
-              work,
-              total,
-              sourceTotal,
-              input: partial,
-              target: captioned,
-              signal,
-              report,
-            });
-            usedPlan = result.plan;
-          } else if (job.subtitles === true && job.editing.captions.length) {
-            fs.writeFileSync(
-              path.join(work, 'captions.ass'),
-              require('./caption-ass.cjs').captionASS(
-                job.editing,
-                sourceTotal / 30,
-                job.timeline.width,
-                job.timeline.height
-              )
-            );
-            fs.mkdirSync(path.join(work, 'fonts'), { recursive: true });
-            fs.copyFileSync(captionFont, path.join(work, 'fonts/NotoSansSC.ttf'));
-            captioned = path.join(path.dirname(out), `.likeai-${crypto.randomUUID()}.captions.mp4`);
-            // libass 按整数毫秒取帧。先将 MP4 时基舍入毫秒，避免整毫秒边界被浮点截断到上一毫秒，烧录后恢复 30 fps。
-            const burn = 'settb=1/1000,ass=captions.ass:fontsdir=fonts,settb=1/30';
-            await encodeWithFallback(
-              {
-                tool: 'ffmpeg',
-                purpose: 'final',
+          if (!finalExport) {
+            await produceBase(partial);
+            if (job.delivery || burnCaptions) {
+              captioned = path.join(path.dirname(out), '.likeai-' + crypto.randomUUID() + '.captions.mp4');
+              const delivery = job.delivery ?? {
                 width: job.timeline.width,
                 height: job.timeline.height,
-                fps: 30,
-                workDir: work,
+                start: 0,
+                end: total,
+                x: 0.5,
+                y: 0.5,
+              };
+              await require('./delivery.cjs').renderDelivery(
+                { ...job, delivery },
+                { work, sourceTotal, total, input: partial, target: captioned, signal, report }
+              );
+            }
+          } else {
+            cachedBase = await finalMedia(
+              {
+                job,
+                work: effectWork ?? work,
+                probes,
                 signal,
                 report,
+                runtime,
+                sequence,
+                sourceTotal,
+                map,
+                total,
+                prepared,
               },
-              (plan) => {
-                const update = timelineProgress('caption-encode', total, job.timeline.fps, report);
-                return runMediaTool(
-                  process.env.LIKEAI_FFMPEG || 'ffmpeg',
-                  [
-                    '-y',
-                    '-v',
-                    'error',
-                    '-protocol_whitelist',
-                    'file,pipe',
-                    '-i',
-                    partial,
-                    '-vf',
-                    burn,
-                    ...videoArgs(plan.backend, {
-                      purpose: 'final',
-                      width: job.timeline.width,
-                      height: job.timeline.height,
-                      fps: 30,
-                      threads: plan.threads,
-                    }),
-                    '-c:a',
-                    'copy',
-                    '-movflags',
-                    '+faststart',
-                    '-stats_period',
-                    '2',
-                    '-progress',
-                    'pipe:1',
-                    '-nostats',
-                    captioned,
-                  ],
-                  {
-                    cwd: work,
-                    signal,
-                    label: '字幕合成',
-                    duration: total / job.timeline.fps,
-                    report: (percent) => update((percent * total) / 100),
-                  }
-                );
-              }
+              produceBase
+            );
+            usedPlan = cachedBase.diagnostics;
+            report({ stage: 'copy-base', backend: usedPlan.backend });
+            signal.throwIfAborted();
+            await fs.promises.copyFile(
+              cachedBase.file,
+              partial,
+              fs.constants.COPYFILE_EXCL | fs.constants.COPYFILE_FICLONE
             );
           }
+          if (!fs.existsSync(partial) || fs.statSync(partial).size === 0) throw Error('本机未生成视频');
           let verification;
-          if (job.verifyMovie === true) {
+          if (finalExport || job.delivery || job.verifyMovie === true) {
             const file = captioned || partial;
             report({ stage: 'verify-probe' });
             const measurement = await require('./wholeReview.cjs').measureMovie(
               file,
-              job.timeline,
-              total,
+              job.delivery ?? job.timeline,
+              frames,
               signal,
-              report
+              report,
+              {
+                collectQuality: finalExport,
+                audio:
+                  job.verifyMovie === true ||
+                  cachedBase?.hasAudio === true ||
+                  (!job.timeline.master?.muted &&
+                    job.timeline.clips.some(
+                      (clip) =>
+                        !clip.disabled &&
+                        !clip.audioMuted &&
+                        !clip.audioDetached &&
+                        probes.get(clip.asset)?.some((stream) => stream.codec_type === 'audio') &&
+                        job.timeline.tracks.some((track) => track.id === clip.track && !track.muted)
+                    )),
+              }
             );
             const hash = crypto.createHash('sha256');
             const update = timelineProgress('verify-hash', fs.statSync(file).size, null, report);
@@ -391,8 +480,20 @@ async function runTimeline(job, { preview, analysis = false, cacheBase = true, s
               bytes += chunk.length;
               update(bytes);
             }
+            // 仅进程内的审片回调可使用解码数据。回执中没有逐帧电平和灰度信息。
+            inspectMovie?.(measurement);
             verification = {
-              verifiedFrames: total,
+              ...(measurement.signals && {
+                quality: require('./movieQuality.cjs').movieQuality(
+                  job,
+                  sourceTotal,
+                  measurement.signals,
+                  frames,
+                  projection.fps,
+                  qualityOffset
+                ),
+              }),
+              verifiedFrames: frames,
               audioSamples: measurement.samples,
               verifiedSha256: hash.digest('hex'),
             };
@@ -406,8 +507,15 @@ async function runTimeline(job, { preview, analysis = false, cacheBase = true, s
             bytes: fs.statSync(out).size,
             backend: usedPlan.backend,
             execution: require('./media-encoding.cjs').executionLocation(),
-            path: effects ? 'ffmpeg-effects' : 'mlt-timeline',
-            subtitle_pass: job.subtitles === true && job.editing.captions.length > 0,
+            path: usedPlan.path?.startsWith('mlt-')
+              ? 'mlt-timeline'
+              : (usedPlan.path ?? (effects ? 'ffmpeg-effects' : 'mlt-timeline')),
+            ...(usedPlan.total_chunks && {
+              total_chunks: usedPlan.total_chunks,
+              completed_chunks: usedPlan.total_chunks,
+              reused_chunks: cachedBase.cacheHit ? usedPlan.total_chunks : usedPlan.reused_chunks,
+            }),
+            subtitle_pass: burnCaptions,
           });
         } finally {
           if (fs.existsSync(partial)) fs.unlinkSync(partial);
@@ -420,7 +528,8 @@ async function runTimeline(job, { preview, analysis = false, cacheBase = true, s
         latestStream = 0;
       server = http.createServer((req, res) => {
         const url = new URL(req.url, 'http://127.0.0.1');
-        if (req.method !== 'GET' || !url.pathname.startsWith(prefix)) {
+        const warming = session && url.pathname === prefix + 'prerender' && req.method === 'POST';
+        if ((!warming && req.method !== 'GET') || !url.pathname.startsWith(prefix)) {
           res.writeHead(404);
           res.end();
           return;
@@ -443,12 +552,20 @@ async function runTimeline(job, { preview, analysis = false, cacheBase = true, s
         }
         res.setHeader('Cache-Control', 'no-store');
         res.setHeader('X-Content-Type-Options', 'nosniff');
+        if (warming || (session && url.pathname === prefix + 'cache-status')) {
+          void servePreviewCache(req, res, url, !warming, session, total, effectWork);
+          return;
+        }
         if (url.pathname === prefix) {
           const data = {
             static_media: cachedBase ? prefix + 'cached.mp4' : null,
             automation: job.editing.automation,
-            sourceDuration: sourceTotal / 30,
-            captions: remapCaptions(job.editing.captions, createTimeMap(undefined, sourceTotal / 30), map),
+            fps: projection.fps,
+            sourceDuration: sourceTotal / projection.fps,
+            // 与后续字幕消息相同，传入源时码，由预览页一次性映射所有可见轨。
+            captions: job.editing.captions,
+            caption_primary_enabled: job.editing.caption_primary_enabled,
+            caption_tracks: job.editing.caption_tracks,
             style: job.editing.caption_style,
             enabled: job.subtitles === true,
             width: job.timeline.width,
@@ -464,7 +581,7 @@ async function runTimeline(job, { preview, analysis = false, cacheBase = true, s
               .readFileSync(path.join(__dirname, 'timeline-preview.html'), 'utf8')
               .replace('__DURATION__', String(total))
               .replace('__PREFIX__', prefix)
-              .replace('__EDITING__', JSON.stringify(data).replace(/</g, '\\u003c'))
+              .replace('__EDITING__', () => JSON.stringify(data).replace(/</g, '\\u003c'))
           );
           return;
         }
@@ -492,6 +609,11 @@ async function runTimeline(job, { preview, analysis = false, cacheBase = true, s
               return;
             }
             res.setHeader('Content-Type', 'video/mp4');
+            if (session?.windowed) {
+              session.stream(frame, res, effectWork);
+              return;
+            }
+            session?.checkSources();
             const p = start(frame, 'pipe:1');
             p.stdout.pipe(res);
             res.once('close', () => {
@@ -523,6 +645,7 @@ async function runTimeline(job, { preview, analysis = false, cacheBase = true, s
       cachedBase?.cleanup();
     }
   } finally {
+    session?.cleanup();
     if (effectWork) fs.rmSync(effectWork, { recursive: true, force: true });
   }
 }

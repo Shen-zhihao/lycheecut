@@ -1,6 +1,8 @@
 // 管理当前账号的剪辑工程，保存与打开均携带本次工作区标识。
 import { readTimeline, readTimelineBook, type TimelineBook } from '@/domain/timelineBook';
-import { bindTimelineAssets } from '@/domain/timeline';
+import { readMediaCatalog, type MediaCatalog } from '@/domain/mediaCatalog';
+import { isProjectAsset, readRelinkReport } from '@/components/EditorProjectBar/lib/relinkAssets';
+import { bindTimelineAssets, timelineLimits } from '@/domain/timeline';
 import type { MultitrackTimeline } from '@/domain/multitrack';
 import { readOriginals } from '@/domain/editReview';
 import { restoredSpeech, type SourceSpeech } from '@/domain/timelineSpeech';
@@ -22,6 +24,7 @@ export interface EditorSnapshot {
   timelineBook?: TimelineBook;
   template?: TemplateSelection;
   assets: Record<string, LocalAsset>;
+  mediaCatalog?: MediaCatalog;
   transcript: string;
   paramsText: string;
   subtitles: boolean;
@@ -40,6 +43,46 @@ export interface EditorProjectList {
   unreadable_files: number;
 }
 type SavedProject = { id: string; revision: string; updated_at: number; speech_incomplete: boolean };
+function record(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === 'object' && !Array.isArray(value);
+}
+function projectRecord(
+  value: unknown
+): value is Record<string, unknown> & Pick<SavedProject, 'id' | 'revision' | 'updated_at'> {
+  return (
+    record(value) &&
+    typeof value.id === 'string' &&
+    !!value.id.trim() &&
+    typeof value.revision === 'string' &&
+    !!value.revision.trim() &&
+    typeof value.updated_at === 'number' &&
+    Number.isSafeInteger(value.updated_at) &&
+    value.updated_at >= 0 &&
+    value.updated_at <= 8640000000000000
+  );
+}
+function savedProject(value: unknown): value is SavedProject {
+  return projectRecord(value) && typeof value.speech_incomplete === 'boolean';
+}
+function readProjectList(value: unknown): EditorProjectList {
+  const invalid = Error('无法读取完整的工程列表，请刷新后重试。');
+  if (
+    !record(value) ||
+    !Array.isArray(value.items) ||
+    typeof value.unavailable_roots !== 'number' ||
+    !Number.isSafeInteger(value.unavailable_roots) ||
+    value.unavailable_roots < 0 ||
+    typeof value.unreadable_files !== 'number' ||
+    !Number.isSafeInteger(value.unreadable_files) ||
+    value.unreadable_files < 0
+  )
+    throw invalid;
+  const items = value.items.map((item: unknown) => {
+    if (!projectRecord(item) || typeof item.name !== 'string' || !item.name.trim()) throw invalid;
+    return { id: item.id, revision: item.revision, updated_at: item.updated_at, name: item.name };
+  });
+  return { items, unavailable_roots: value.unavailable_roots, unreadable_files: value.unreadable_files };
+}
 type McpSaveScope = { sessionId: string; snapshotId: string };
 export type EditorProjectCloudSync = (value: {
   id: string;
@@ -48,7 +91,12 @@ export type EditorProjectCloudSync = (value: {
   localUpdatedAt: number;
 }) => Promise<void>;
 function draftOf(snapshot: EditorSnapshot, name: string) {
+  const catalog = snapshot.mediaCatalog;
   return {
+    media_catalog:
+      catalog && (catalog.bins.length || catalog.collections.length || Object.keys(catalog.entries).length)
+        ? catalog
+        : undefined,
     editing: normalizeEditing(snapshot.editing),
     template_chosen: snapshot.templateChosen ?? true,
     template_states: snapshot.templateDrafts ?? {},
@@ -160,7 +208,7 @@ export function useEditorProject(
     const speech =
       speechSources &&
       Object.fromEntries([...speechSources].filter(([digest]) => /^[a-f0-9]{64}$/.test(digest)));
-    const saved = await invoke<SavedProject>('save_editor_project', {
+    const saved = await invoke<unknown>('save_editor_project', {
       workspaceId,
       id: independent ? null : target.id,
       revision: independent ? null : target.revision,
@@ -170,14 +218,8 @@ export function useEditorProject(
       saveCopy,
     });
     if (
-      !saved ||
-      typeof saved.id !== 'string' ||
-      !saved.id ||
-      (independent ? saved.id === target.id : !saveCopy && target.id && saved.id !== target.id) ||
-      typeof saved.revision !== 'string' ||
-      !saved.revision ||
-      typeof saved.speech_incomplete !== 'boolean' ||
-      !Number.isSafeInteger(saved.updated_at)
+      !savedProject(saved) ||
+      (independent ? saved.id === target.id : !saveCopy && target.id && saved.id !== target.id)
     )
       throw Error('无法确认工程保存结果，请在工程列表中核对。');
     return saved;
@@ -260,6 +302,20 @@ export function useEditorProject(
     beforeApply?: () => void | Promise<void>,
     expectedRevision?: string
   ) {
+    const target = version.current;
+    const speech = speechRevision.current;
+    function checkCurrent() {
+      if (
+        version.current !== target ||
+        target.workspaceId !== workspaceId ||
+        target.generation !== generation ||
+        latestDraft.current !== current ||
+        speechRevision.current !== speech ||
+        writing.current
+      )
+        throw Error('当前工程或未保存的修改已变化，请重新选择。');
+    }
+    checkCurrent();
     const result = await invoke<{
       id: string;
       revision: string;
@@ -270,11 +326,39 @@ export function useEditorProject(
       speech?: unknown;
       speech_incomplete?: boolean;
     }>('open_editor_project', { workspaceId, id: projectId });
-    if (result.id !== projectId || (expectedRevision !== undefined && result.revision !== expectedRevision)) {
+    checkCurrent();
+    if (
+      !result ||
+      result.id !== projectId ||
+      typeof result.revision !== 'string' ||
+      !result.revision ||
+      (expectedRevision !== undefined && result.revision !== expectedRevision)
+    ) {
       throw Error('工程版本已变化，请重新选择。');
     }
+    if (
+      !result.draft ||
+      typeof result.draft.name !== 'string' ||
+      !result.draft.name.trim() ||
+      typeof result.draft.transcript !== 'string' ||
+      typeof result.draft.params_text !== 'string' ||
+      typeof result.draft.subtitles !== 'boolean' ||
+      !['light', 'balanced', 'fast'].includes(result.draft.profile) ||
+      !Array.isArray(result.missing_slots) ||
+      !record(result.assets)
+    )
+      throw Error('工程存档不完整，请选择其他版本。');
+    const missing = new Set(result.missing_slots);
+    const files = Object.entries(result.assets);
+    if (
+      files.length > timelineLimits.assets ||
+      missing.size !== result.missing_slots.length ||
+      result.missing_slots.some((slot) => typeof slot !== 'string' || !Object.hasOwn(result.assets, slot)) ||
+      files.some(([slot, file]) => !isProjectAsset(file) || Boolean(file.missing) !== missing.has(slot))
+    )
+      throw Error('工程的素材列表不完整或超出限制，请选择其他版本。');
     const next: EditorSnapshot = {
-      editing: result.draft.editing ?? undefined,
+      editing: normalizeEditing(result.draft.editing ?? undefined),
       timelineActive: result.draft.timeline_active ?? Boolean(result.draft.timeline),
       timeline: result.draft.timeline == null ? undefined : readTimeline(result.draft.timeline),
       timelineBook: readTimelineBook(result.draft.timeline_book),
@@ -288,6 +372,10 @@ export function useEditorProject(
           ? defaultTemplate()
           : undefined,
       assets: result.assets,
+      mediaCatalog: readMediaCatalog(
+        result.draft.media_catalog,
+        files.map(([, file]) => file.asset_id)
+      ),
       transcript: result.draft.transcript,
       paramsText: result.draft.params_text,
       subtitles: result.draft.subtitles,
@@ -307,13 +395,18 @@ export function useEditorProject(
       next.assets = assets;
     }
     const restored = restoredSpeech(result.speech, result.assets);
-    if (beforeApply) await beforeApply();
+    // 所有可能拒绝存档的解析均先于切换和外部请求的最终确认。
+    const restoredDraft = fingerprint(next, result.draft.name);
+    const evidence = readSavedMovie(result.saved_movie);
+    if (beforeApply) {
+      await beforeApply();
+      checkCurrent();
+    }
     apply(next);
     const sources = restored.sources.size ? restored.sources : undefined;
     rememberSpeech(sources, restored.incomplete || result.speech_incomplete);
     setSpeechChanged(false);
     setAccepted(undefined);
-    const evidence = readSavedMovie(result.saved_movie);
     setPreviousMovie(
       evidence && !result.missing_slots.length
         ? { revision: result.revision, evidence, checked: false }
@@ -322,7 +415,7 @@ export function useEditorProject(
     setId(result.id);
     setRevision(result.revision);
     setName(result.draft.name);
-    setBaseline(fingerprint(next, result.draft.name));
+    setBaseline(restoredDraft);
     setGeneration((value) => value + 1);
     return result.missing_slots;
   }
@@ -348,9 +441,61 @@ export function useEditorProject(
     setGeneration((value) => value + 1);
   }
   const list = useCallback(
-    () => invoke<EditorProjectList>('list_editor_projects', { workspaceId }),
+    () => invoke<unknown>('list_editor_projects', { workspaceId }).then(readProjectList),
     [workspaceId]
   );
+  const listBackups = useCallback(
+    () => invoke<unknown>('list_editor_project_backups', { workspaceId }).then(readProjectList),
+    [workspaceId]
+  );
+  async function restoreBackup(item: EditorProjectSummary) {
+    if (
+      version.current.workspaceId !== workspaceId ||
+      version.current.generation !== generation ||
+      writing.current
+    )
+      throw Error('工程已切换或正在保存，请重新选择备份。');
+    const saved = await invoke<unknown>('restore_editor_project_backup', {
+      workspaceId,
+      id: item.id,
+      revision: item.revision,
+    });
+    if (!savedProject(saved) || saved.id === item.id || saved.id === id)
+      throw Error('无法确认恢复副本，请刷新工程列表核对。');
+    return saved;
+  }
+  async function relinkAssets(update: (assets: Record<string, LocalAsset>) => void) {
+    const target = version.current;
+    if (
+      !id ||
+      !revision ||
+      target.workspaceId !== workspaceId ||
+      target.generation !== generation ||
+      target.id !== id ||
+      target.revision !== revision ||
+      writing.current ||
+      current !== baseline ||
+      latestDraft.current !== current ||
+      speechChanged
+    )
+      throw Error('请先保存当前工程，再找回离线素材。');
+    let result: unknown;
+    try {
+      result = await invoke<unknown>('relink_editor_project_assets', { workspaceId, id, revision });
+    } catch {
+      throw Error('未能完成素材重连，请核对工程版本、文件夹和工作磁盘空间。');
+    }
+    if (result === null) return;
+    if (target !== version.current || writing.current || latestDraft.current !== current)
+      throw Error('工程已变化，未应用重连结果。');
+    const report = readRelinkReport(result, snapshot.assets, snapshot.aiSource);
+    if (report.found) {
+      update(report.assets);
+      // 相同摘要只改变运行时路径。沿用自动保存流程，写回旧工程解除离线标记后的版本。
+      setBaseline('');
+    }
+    return report;
+  }
   async function remove(item: EditorProjectSummary) {
     if (id === item.id && (revision !== item.revision || current !== baseline || speechChanged)) {
       throw Error('当前工程已更改，请先保存修改并刷新列表。');
@@ -401,6 +546,9 @@ export function useEditorProject(
     workspaceId,
     receiptProject,
     list,
+    listBackups,
+    restoreBackup,
+    relinkAssets,
     remove,
     importLegacy,
     revision,

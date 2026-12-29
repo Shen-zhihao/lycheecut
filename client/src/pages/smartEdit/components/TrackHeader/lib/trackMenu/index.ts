@@ -57,13 +57,16 @@ export function trackMenu({
   const action = video
     ? item(track.hidden ? '显示画面' : '隐藏画面', () => editing.toggle(id, 'hidden'))
     : mute;
-  const items = [lock, action];
+  const sync = item(track.syncLocked ? '关闭同步锁' : '开启同步锁', () => editing.toggle(id, 'syncLocked'));
+  const items = [lock, action, sync];
+  if (track.syncLocked !== undefined)
+    items.push(item('恢复自动随动', () => editing.updateTrack(id, { syncLocked: undefined })));
   if (video) items.push(mute);
   if (!video || track.solo) items.push(solo);
   if (linked) items.push(item('定位对应画面轨', locate, ''));
   if (onMixer) items.push(item('在调音台中打开', () => onMixer(id), readOnly));
   if (!video) items.push(item('轨道增益与自动压低…', () => configure('sound')));
-  if (linked) return { lock, action, solo, items, blocked };
+  if (linked) return { lock, action, solo, sync, items, blocked };
 
   if (kind === 'audio' && onVoiceover) items.push(item('录旁白…', () => onVoiceover(id)));
   const type = video ? '视频' : '音频';
@@ -79,7 +82,7 @@ export function trackMenu({
     ),
     item('轨道高度与色标…', () => configure('appearance'))
   );
-  const addReason = blocked || (t.tracks.length >= 8 ? '最多 8 条轨道' : '');
+  const addReason = blocked || (t.tracks.length >= 24 ? '最多 24 条轨道' : '');
   for (const placement of ['above', 'below'] as const) {
     items.push(
       item(
@@ -106,7 +109,7 @@ export function trackMenu({
       blocked || (occupied ? '轨道有片段' : t.tracks.length === 1 ? '需保留一轨' : '')
     )
   );
-  return { lock, action, solo, items, blocked };
+  return { lock, action, solo, sync, items, blocked };
 }
 
 export function hasTrackAudio(timeline: Timeline, { track, kind, items, linked }: TrackRow) {

@@ -6,6 +6,8 @@ import { useWorkspaceDocument } from './useWorkspaceDocument';
 
 interface PreviewCaptions {
   captions: Editing['captions'];
+  caption_tracks?: Editing['caption_tracks'];
+  caption_primary_enabled?: boolean;
   style: Editing['caption_style'];
   enabled: boolean;
 }
@@ -42,7 +44,8 @@ export function useEditorPlayback(
   guides = false,
   timing?: TimeMap,
   multitrack = false,
-  captions?: PreviewCaptions
+  captions?: PreviewCaptions,
+  projectFps = 30
 ) {
   const ownerWindow = useWorkspaceDocument().defaultView ?? window;
   const timingRef = useRef(timing);
@@ -123,10 +126,11 @@ export function useEditorPlayback(
         ? {
             ...initialPlayback,
             duration: map.duration,
+            fps: projectFps,
             sourceTime: time,
             frame: Math.max(
               0,
-              Math.min(Math.ceil(map.duration * 30) - 1, Math.round(map.toOutput(time) * 30))
+              Math.min(Math.ceil(map.duration * projectFps) - 1, Math.round(map.toOutput(time) * projectFps))
             ),
           }
         : initialPlayback
@@ -159,7 +163,7 @@ export function useEditorPlayback(
         return;
       if (
         multitrack &&
-        (d.fps !== 30 ||
+        (d.fps !== projectFps ||
           d.frame >= Math.ceil(d.duration * d.fps) ||
           (d.target !== null &&
             (!Number.isSafeInteger(d.target) || d.target < 0 || d.target >= Math.ceil(d.duration * d.fps))))
@@ -277,8 +281,8 @@ export function useEditorPlayback(
   }
   function resumeAtSourceFrame(frame: number) {
     if (!multitrack || !Number.isSafeInteger(frame) || frame < 0) return;
-    position.current = { scope, seconds: frame / 30 };
-    pinSource(frame / 30);
+    position.current = { scope, seconds: frame / projectFps };
+    pinSource(frame / projectFps);
   }
   const seek = (frame: number) =>
     command('seek', Math.max(0, Math.min(Math.ceil(state.duration * state.fps) - 1, Math.round(frame))));

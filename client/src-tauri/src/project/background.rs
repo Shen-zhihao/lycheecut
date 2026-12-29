@@ -18,9 +18,19 @@ impl Document {
         let timeline = self.project.draft.timeline.as_mut().ok_or(INVALID)?;
         timeline["width"] = json!(width);
         timeline["height"] = json!(height);
+        self.project.draft.follow_first_video = None;
         Ok(())
     }
 
+    pub fn fit_first_video(&mut self, size: Option<(u64, u64)>) -> Result<(), &'static str> {
+        if self.project.draft.follow_first_video != Some(true) {
+            return Ok(());
+        }
+        let (w, h) = size.filter(|(w, h)| *w > 0 && *h > 0).ok_or(INVALID)?;
+        let scale = (1920.0 / w.max(h) as f64).min(1.0);
+        let even = |x: u64| ((x as f64 * scale / 2.0).round() as u64 * 2).max(16);
+        self.set_canvas(even(w), even(h))
+    }
     pub fn id(&self) -> &str {
         &self.project.id
     }
@@ -58,7 +68,18 @@ impl Document {
     ) -> Result<Value, &'static str> {
         let timeline = self.timeline()?;
         let mut assets = serde_json::Map::new();
-        for clip in timeline["clips"].as_array().ok_or("not_ready")? {
+        for clip in timeline["clips"]
+            .as_array()
+            .ok_or("not_ready")?
+            .iter()
+            .chain(
+                timeline["graphics"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter(|item| item["kind"] == "image"),
+            )
+        {
             let slot = clip["asset"].as_str().ok_or("not_ready")?;
             if assets.contains_key(slot) {
                 continue;
@@ -104,9 +125,10 @@ impl Document {
     }
 
     pub fn blank_for_montage(&self) -> bool {
-        let Ok(blank) = Self::blank("", &self.project.draft.name) else {
+        let Ok(mut blank) = Self::blank("", &self.project.draft.name) else {
             return false;
         };
+        blank.project.draft.follow_first_video = self.project.draft.follow_first_video;
         self.project.unlinked_media.is_empty()
             && serde_json::to_value(&self.project.draft).is_ok_and(|draft| {
                 serde_json::to_value(&blank.project.draft).is_ok_and(|empty| empty == draft)
@@ -122,6 +144,7 @@ impl Document {
         }
         let mut next = self.clone();
         next.project.draft.timeline = Some(timeline);
+        next.project.draft.follow_first_video = None;
         next.project.draft.assets = assets;
         next.project.draft.editing = None;
         next.project.draft.subtitles = false;
@@ -130,8 +153,23 @@ impl Document {
         Ok(next)
     }
 
+    pub fn visible_caption_tracks(&self) -> bool {
+        let editing = self.project.draft.editing.as_ref();
+        (editing.is_none_or(|value| value["caption_primary_enabled"] != false)
+            && !self.captions().is_empty())
+            || editing
+                .and_then(|value| value["caption_tracks"].as_array())
+                .is_some_and(|tracks| {
+                    tracks.iter().any(|track| {
+                        track["enabled"] == true
+                            && track["captions"]
+                                .as_array()
+                                .is_some_and(|items| !items.is_empty())
+                    })
+                })
+    }
     pub fn burned_captions(&self) -> bool {
-        self.project.draft.subtitles && !self.captions().is_empty()
+        self.project.draft.subtitles && self.visible_caption_tracks()
     }
 
     pub fn verify_media(&self, config: &storage::StorageConfig) -> Result<(), &'static str> {
@@ -153,7 +191,7 @@ impl Document {
 
     pub fn blank(owner: &str, name: &str) -> Result<Self, &'static str> {
         let draft: ProjectDraft = serde_json::from_value(json!({
-            "template_chosen":false,"timeline_active":true,"name":name,"assets":{},
+            "template_chosen":false,"timeline_active":true,"follow_first_video":true,"name":name,"assets":{},
             "transcript":"","params_text":"{}","subtitles":false,"profile":"balanced",
             "timeline":{"version":1,"fps":30,"width":1080,"height":1440,"tracks":[
                 {"id":"a1","name":"音频 1","kind":"audio","muted":false,"hidden":false},
@@ -270,8 +308,8 @@ impl Document {
         if timeline["fps"] != 30
             || timeline["version"] != 1
             || tracks.is_empty()
-            || tracks.len() > 8
-            || clips.len() > 100
+            || tracks.len() > 24
+            || clips.len() > 1000
         {
             return Err("not_ready");
         }
@@ -308,7 +346,7 @@ impl Document {
                     .assets
                     .contains_key(clip["asset"].as_str().ok_or("not_ready")?)
                 || duration == 0
-                || start.saturating_add(duration) > 108000
+                || start.saturating_add(duration) > 216000
             {
                 return Err("not_ready");
             }
@@ -328,14 +366,14 @@ impl Document {
             .iter()
             .any(|(slot, asset)| slot.starts_with("lib_") && asset.asset_id == file.asset_id)
         {
-            if assets.len() >= 256
+            if assets.len() >= 1024
                 || (!assets.values().any(|asset| asset.asset_id == file.asset_id)
                     && assets
                         .values()
                         .map(|asset| &asset.asset_id)
                         .collect::<HashSet<_>>()
                         .len()
-                        >= 100)
+                        >= 1024)
             {
                 return Err("capacity_exceeded");
             }
@@ -401,7 +439,7 @@ impl Document {
         } else {
             (file.duration.ok_or(INVALID)? * 30.0 + 0.01).floor() as u64
         };
-        if clips.len() >= 100 || duration == 0 || start.saturating_add(duration) > 108000 {
+        if clips.len() >= 1000 || duration == 0 || start.saturating_add(duration) > 216000 {
             return Err("capacity_exceeded");
         }
         let assets = &mut self.project.draft.assets;
@@ -415,14 +453,14 @@ impl Document {
                 .map(|asset| &asset.asset_id)
                 .collect::<HashSet<_>>()
                 .len()
-                >= 100
+                >= 1024
         {
             return Err("capacity_exceeded");
         }
         let slot = match previous {
             Some(slot) if slot.starts_with("asset_") || slot.starts_with("lib_") => slot,
             _ => {
-                if assets.len() >= 256 {
+                if assets.len() >= 1024 {
                     return Err("capacity_exceeded");
                 }
                 let slot = format!("asset_{}", &Uuid::new_v4().simple().to_string()[..20]);

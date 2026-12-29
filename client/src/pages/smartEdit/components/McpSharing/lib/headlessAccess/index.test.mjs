@@ -53,6 +53,76 @@ test('不自动读写，显式检查不含授权参数，复制配置只有独�
   });
 });
 
+test('通用连接只在显式签发时返回凭据，配置通过 env 传递，复查和撤销不返回密钥', async () => {
+  const generation = crypto.randomUUID();
+  const token = crypto.randomUUID();
+  const initial = status({ generation, agentEnabled: false });
+  const issued = status({ generation: crypto.randomUUID(), agentEnabled: true });
+  const { session, states, set, calls } = bridge(initial);
+  await session.run();
+  set((args) => (args.checkKeychain ? initial : { ...issued, agentToken: token }));
+  await session.run('issueAgent');
+  assert.deepEqual(calls.at(-1), {
+    workspaceId: 'workspace',
+    enabled: true,
+    agentEnabled: true,
+    expectedGeneration: generation,
+  });
+  const result = states.at(-1);
+  assert.equal(result.agentToken, token);
+  assert.equal(JSON.stringify(result.access).includes(token), false);
+  assert.deepEqual(JSON.parse(configuration(command, token)).mcpServers['lycheecut-headless'], {
+    command,
+    args: ['--stdio', '--headless'],
+    env: { LYCHEECUT_MCP_TOKEN: token },
+  });
+  set(issued);
+  await session.run();
+  assert.equal(states.at(-1).agentToken, undefined);
+  assert.equal(states.at(-1).access.agentEnabled, true);
+  set((args) =>
+    args.checkKeychain ? issued : status({ generation: crypto.randomUUID(), agentEnabled: false })
+  );
+  await session.run('stopAgent');
+  assert.equal(calls.at(-1).agentEnabled, false);
+  assert.equal(states.at(-1).access.agentEnabled, false);
+  assert.equal(states.at(-1).agentToken, undefined);
+});
+
+test('授权代次变更不签发，缺少有效凭据时不展示成功配置', async () => {
+  const initial = status({ generation: crypto.randomUUID(), agentEnabled: false });
+  const { session, set, states, calls } = bridge(initial);
+  await session.run();
+  const refreshed = { ...initial, generation: crypto.randomUUID() };
+  set(refreshed);
+  await session.run('issueAgent');
+  assert.equal(calls.length, 2);
+  assert.equal(
+    calls.some((call) => 'enabled' in call),
+    false
+  );
+  set((args) => (args.checkKeychain ? refreshed : { ...initial, agentEnabled: true, agentToken: 'invalid' }));
+  await session.run('issueAgent');
+  assert.ok(states.at(-1).error);
+  assert.equal(states.at(-1).agentToken, undefined);
+  assert.throws(() => configuration(command, ''));
+});
+
+test('通用授权回执必须保留已确认的范围和新的授权代次', async () => {
+  const initial = status({ generation: crypto.randomUUID(), agentEnabled: true });
+  for (const invalid of [
+    { agentEnabled: false, generation: null },
+    { agentEnabled: false, generation: crypto.randomUUID(), edit: false },
+  ]) {
+    const { session, states, set } = bridge(initial);
+    await session.run();
+    set((args) => (args.checkKeychain ? initial : status(invalid)));
+    await session.run('stopAgent');
+    assert.ok(states.at(-1).error);
+    assert.equal(states.at(-1).agentToken, undefined);
+  }
+});
+
 test('拒绝授权层级越界、无效命令、非绝对目录，兼容不可用或旧版目录', () => {
   for (const value of [
     null,

@@ -1,4 +1,16 @@
 // 剪辑上下文只含本轮临时编号和可公开的元数据，方案只接受明确的编辑动作。
+import type { TimelineFps } from './timeline.ts';
+
+// AI 上下文仍按单轮可核对的规模限制，独立于本机手动时间线容量。
+export const timelineContextLimits = {
+  seconds: 3600,
+  tracks: 8,
+  clips: 100,
+  assets: 100,
+  captions: 100,
+  changes: 20,
+} as const;
+
 export type TimelineSkillId = 'proofread' | 'broll' | 'cleanup' | 'polish' | 'drama-trailer-montage';
 export type TimelineSkillRequest =
   | { id: 'drama-trailer-montage'; version: 1; options: Record<string, never> }
@@ -31,7 +43,7 @@ export interface TimelineContext {
   skill?: TimelineSkillRequest;
   kind: 'timeline';
   id: string;
-  fps: 30;
+  fps: TimelineFps;
   durationFrames: number;
   playheadFrame: number;
   clips: {
@@ -72,7 +84,7 @@ export function parseTimelineProposal(value: unknown): TimelineProposal | undefi
     !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value.contextId) ||
     !Array.isArray(value.changes) ||
     !value.changes.length ||
-    value.changes.length > 20
+    value.changes.length > timelineContextLimits.changes
   )
     return;
   const changes: TimelineChange[] = [];
@@ -132,7 +144,8 @@ export function parseTimelineSkills(value: unknown): TimelineSkillId[] {
       (item.id === 'proofread' ||
         item.id === 'broll' ||
         item.id === 'cleanup' ||
-        item.id === 'polish' || item.id === 'drama-trailer-montage') &&
+        item.id === 'polish' ||
+        item.id === 'drama-trailer-montage') &&
       item.version === 1
     )
       ids.add(item.id);
@@ -149,12 +162,13 @@ export function parseTimelineSkillProposal(value: unknown): TimelineSkillProposa
     (value.skillId !== 'proofread' &&
       value.skillId !== 'broll' &&
       value.skillId !== 'cleanup' &&
-      value.skillId !== 'polish' && value.skillId !== 'drama-trailer-montage') ||
+      value.skillId !== 'polish' &&
+      value.skillId !== 'drama-trailer-montage') ||
     typeof value.contextId !== 'string' ||
     !/^[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/i.test(value.contextId) ||
     !Array.isArray(value.decisions) ||
     value.decisions.length < 1 ||
-    value.decisions.length > 20
+    value.decisions.length > timelineContextLimits.changes
   )
     return;
   const decisions: SkillDecision[] = [];
@@ -172,9 +186,17 @@ export function parseTimelineSkillProposal(value: unknown): TimelineSkillProposa
     }
     const { type, captionId, text, reason, assetId } = item;
     if (value.skillId === 'drama-trailer-montage') {
-      if (Object.keys(item).length !== 3 || type !== 'select' || typeof captionId !== 'string' ||
-        !/^s(?:[1-9]\d{0,2}|1\d{3}|2000)$/.test(captionId) || used.has(captionId) ||
-        typeof reason !== 'string' || !reason.trim() || Array.from(reason).length > 80) return;
+      if (
+        Object.keys(item).length !== 3 ||
+        type !== 'select' ||
+        typeof captionId !== 'string' ||
+        !/^s(?:[1-9]\d{0,2}|1\d{3}|2000)$/.test(captionId) ||
+        used.has(captionId) ||
+        typeof reason !== 'string' ||
+        !reason.trim() ||
+        Array.from(reason).length > 80
+      )
+        return;
       used.add(captionId);
       decisions.push({ type, captionId, reason });
       continue;

@@ -6,6 +6,7 @@ import { useEffect, useLayoutEffect, useState } from 'react';
 import ConfirmProvider from '@/components/Confirm';
 import { BootScreen, Spinner } from '@/components/Loading';
 import SmartEdit from '@/pages/smartEdit';
+import AgentConnections from '@/pages/smartEdit/components/McpSharing/components/AgentConnections';
 import LoginDialog from '@/components/LoginDialog';
 import { Button, Toast, Icon } from '@/components/ui';
 import { defaultApi } from '@/api';
@@ -53,6 +54,7 @@ function EditorWorkspace({ login }: { login: ActiveLogin }) {
   const chrome = (
     <>
       <div className="studio-chrome-actions">
+        {!app.timelineActive && <AgentConnections app={app} blocked={app.busy} />}
         <Button
           size="sm"
           variant="ghost"

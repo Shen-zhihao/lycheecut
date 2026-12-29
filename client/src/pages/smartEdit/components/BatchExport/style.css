@@ -1,0 +1,107 @@
+/* 批量选择与导出确认分区，较长的时间线列表只在正文中滚动。 */
+.batch-export-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.8fr);
+  gap: var(--space-5);
+  font-size: var(--font-body);
+}
+.batch-export-body h3 {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-3);
+  font-size: var(--font-body);
+}
+.batch-export-tabs,
+.batch-export-presets {
+  display: grid;
+  gap: var(--space-2);
+  grid-template-columns: minmax(0, 1fr);
+}
+.batch-export-presets {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.batch-export-option {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  cursor: pointer;
+}
+.batch-export-option:has(:checked) {
+  border-color: var(--primary);
+  background: var(--accent-soft);
+}
+.batch-export-option:has(:disabled) {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+.batch-export-option:hover:has(:enabled) {
+  border-color: var(--primary);
+}
+.batch-export-option:has(:focus-visible) {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+.batch-export-option input {
+  margin: 0;
+}
+.batch-export-option > span {
+  display: grid;
+  min-width: 0;
+  gap: var(--space-1);
+  overflow-wrap: anywhere;
+}
+.batch-export-option small {
+  font-size: var(--font-caption);
+  margin-left: var(--space-2);
+  color: var(--primary);
+  white-space: nowrap;
+}
+.batch-export-option span span,
+.batch-export-body h3 span,
+.batch-export-body p,
+.batch-export-count {
+  color: var(--muted);
+  font-size: var(--font-small);
+  font-weight: 400;
+  line-height: 1.55;
+}
+.batch-export-body p {
+  margin: var(--space-3) 0 0;
+}
+.batch-export-count {
+  margin-right: auto;
+  font-variant-numeric: tabular-nums;
+}
+.batch-export-count strong {
+  color: var(--ink);
+  margin-left: var(--space-2);
+  white-space: nowrap;
+}
+.batch-export .ui-dialog-feedback {
+  overflow-wrap: anywhere;
+  max-height: 18dvh;
+  overflow: auto;
+}
+@media (max-width: 780px) {
+  .batch-export-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .batch-export-tabs {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 560px) {
+  .batch-export-count {
+    width: 100%;
+  }
+  .batch-export-tabs,
+  .batch-export-presets {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

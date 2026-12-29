@@ -1,5 +1,6 @@
 // 编辑字幕文字、时间和样式，不改变音视频剪辑点。
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useState } from 'react';
+import { CaptionTrackDialog } from '@/components/CaptionEditor/components/CaptionTrackDialog';
 import { withCaptionWords } from '@/components/CaptionEditor/lib/captionWords';
 import { BusyButton } from '@/components/Loading';
 import { TimeInput } from '@/components/TemplateItemProperties';
@@ -8,43 +9,81 @@ import { Button, Input, Selector, Textarea } from '@/components/ui';
 import { transcriptSource } from '@/domain/multitrack';
 import type { EditorPlayback } from '@/hooks/useEditorPlayback';
 import type { EditorController } from '@/pages/smartEdit/lib/editorController';
+import {
+  captionHighlightColor,
+  captionDisplayEnd,
+  maxLanguageCaptionTracks,
+  normalizeCaptionTracks,
+  extendedOutput,
+  normalizeCaptions,
+} from '@/pages/smartEdit/lib/timelineInteraction/runtime';
 import { timeText } from '@/templateEditing';
-import { extendedOutput } from '../../../../packages/renderer/runtime/automation.js';
-import { captionDisplayEnd } from '../../../../packages/renderer/runtime/caption-layer.js';
-import { captionHighlightColor, normalizeCaptions } from '../../../../packages/renderer/runtime/editing.js';
+import './style.css';
 
 export default function CaptionEditor({
   app,
   playback,
   locked,
   selectedId,
+  languageSelection,
   onSelected,
 }: {
   app: EditorController;
   playback: EditorPlayback;
   locked: boolean;
   selectedId?: string;
+  languageSelection?: { trackId: string; captionId: string };
   onSelected?: (id: string) => void;
 }) {
-  const [local, setLocal] = useState('');
+  const [primaryCaptionId, setPrimaryCaptionId] = useState('');
+  const [trackCaptionId, setTrackCaptionId] = useState('');
+  const [trackId, setTrackId] = useState('primary');
+  const [dialog, setDialog] = useState<'import' | 'edit'>();
   const [error, setError] = useState('');
   const [fontSizeDraft, setFontSizeDraft] = useState(() => String(app.editing.caption_style.font_size));
   const { editing, setEditing } = app;
+  const fps = app.timelineActive && app.timeline ? app.timeline.fps : playback.state.fps;
+  const tracks = editing.caption_tracks ?? [];
+  const track = tracks.find((item) => item.id === trackId);
+  const atLimit = tracks.length >= maxLanguageCaptionTracks;
+  const canImport = !locked && !atLimit && app.timeMap.duration > 0;
+  useLayoutEffect(() => {
+    setTrackId('primary');
+    setPrimaryCaptionId('');
+    setTrackCaptionId('');
+    setDialog(undefined);
+  }, [app.editorProject.generation, app.timelineBook.activeId, app.timelineActive, app.template.id]);
+  useEffect(() => {
+    if (locked || (dialog === 'import' && !canImport) || (dialog === 'edit' && !track)) setDialog(undefined);
+  }, [locked, canImport, dialog, track]);
+  useLayoutEffect(() => {
+    if (languageSelection) {
+      setTrackId(languageSelection.trackId);
+      setTrackCaptionId(languageSelection.captionId);
+    }
+  }, [languageSelection]);
+  useEffect(() => {
+    if (selectedId) setTrackId('primary');
+  }, [selectedId]);
   const style = editing.caption_style;
-  const mode = style.word_mode ?? 'sentence';
+  const mode = track ? 'sentence' : (style.word_mode ?? 'sentence');
   const speech = app.timelineActive && !app.captionProblem && !app.speechError ? app.speech : undefined;
-  const synced = useMemo(() => withCaptionWords(editing, speech), [editing, speech]);
+  const sourceCaptions = useMemo(
+    () => track?.captions ?? withCaptionWords(editing, speech).captions,
+    [track, editing, speech]
+  );
   // 保留超出新片尾的条目，方便用户在时间线缩短后重新定位。
   const captions = useMemo(
     () =>
-      synced.captions.map((caption) => ({
+      sourceCaptions.map((caption) => ({
         ...caption,
         start: extendedOutput(app.timeMap, caption.start),
         end: extendedOutput(app.timeMap, caption.end),
       })),
-    [synced.captions, app.timeMap]
+    [sourceCaptions, app.timeMap]
   );
-  const selected = captions.find((caption) => caption.id === (selectedId || local)) ?? captions[0];
+  const activeCaptionId = track ? trackCaptionId : selectedId || primaryCaptionId;
+  const selected = captions.find((caption) => caption.id === activeCaptionId) ?? captions[0];
   const timedCount = captions.filter((caption) => caption.word_timing).length;
   useEffect(() => {
     setFontSizeDraft(String(style.font_size));
@@ -53,27 +92,31 @@ export default function CaptionEditor({
   const outside = captions.find((caption) => caption.end > app.timeMap.duration + 0.000001);
   const source = app.timelineActive && app.timeline ? transcriptSource(app.timeline, app.assets) : undefined;
   function locate(id: string, start: number) {
-    setLocal(id);
-    onSelected?.(id);
+    if (track) setTrackCaptionId(id);
+    else {
+      setPrimaryCaptionId(id);
+      onSelected?.(id);
+    }
     playback.seek(
       Math.max(
         0,
         Math.min(
-          Math.round(start * playback.state.fps),
-          Math.ceil(app.timeMap.duration * playback.state.fps) - 1
+          track ? Math.ceil(start * fps - 1e-6) : Math.round(start * fps),
+          Math.ceil(app.timeMap.duration * fps) - 1
         )
       )
     );
   }
   const [draftText, setDraftText] = useState(selected?.text || '');
-  useEffect(() => {
+  useLayoutEffect(() => {
     setDraftText(selected?.text || '');
     setError('');
-  }, [selected?.id, selected?.text]);
+  }, [track?.id, selected?.id, selected?.text]);
   function patch(value: { text?: string; start?: number; end?: number }) {
     if (!selected) return;
     try {
       const next = { ...selected, ...value };
+      if (next.text.length > 2000) throw Error('本句超过 2000 个字符，请缩短后再保存。原文已保留。');
       if (
         next.end <= next.start ||
         next.start < 0 ||
@@ -83,7 +126,7 @@ export default function CaptionEditor({
         throw Error('字幕须有文字，起止时间须位于视频内，结束须晚于开始。');
       }
       const revised = normalizeCaptions(
-        editing.captions.map((caption) =>
+        (track?.captions ?? editing.captions).map((caption) =>
           caption.id === next.id
             ? {
                 ...caption,
@@ -94,7 +137,14 @@ export default function CaptionEditor({
             : caption
         )
       );
-      setEditing((old) => withCaptionWords({ ...old, captions: revised }, speech));
+      if (track) {
+        setEditing((old) => ({
+          ...old,
+          caption_tracks: old.caption_tracks?.map((item) =>
+            item.id === track.id ? { ...item, captions: revised } : item
+          ),
+        }));
+      } else setEditing((old) => withCaptionWords({ ...old, captions: revised }, speech));
       setError('');
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : '请核对字幕文字和时间。');
@@ -129,6 +179,48 @@ export default function CaptionEditor({
         {app.transcribing && app.render?.stage === 'download-model' && (
           <TranscriptionDownload percent={app.render.percent} />
         )}
+        <div className="caption-track-actions">
+          <Button size="sm" disabled={!canImport} onClick={() => setDialog('import')}>
+            导入 SRT
+          </Button>
+          <span>
+            {tracks.length} / {maxLanguageCaptionTracks} 条语言轨
+          </span>
+        </div>
+        {!canImport && !locked && (
+          <p className="helper">{atLimit ? '语言轨已满，请先移除一轨。' : '请先添加有时长的素材。'}</p>
+        )}
+        {!locked && dialog && (dialog === 'import' ? canImport : track) && (
+          <CaptionTrackDialog
+            track={dialog === 'edit' ? track : undefined}
+            timeMap={app.timeMap}
+            fps={fps}
+            onClose={() => setDialog(undefined)}
+            onSave={(updated) => {
+              const revised = normalizeCaptionTracks(
+                dialog === 'import'
+                  ? [...tracks, updated]
+                  : tracks.map((item) => (item.id === updated.id ? updated : item))
+              );
+              setEditing((current) => ({ ...current, caption_tracks: revised }));
+              if (dialog === 'import') {
+                setTrackId(updated.id);
+                setTrackCaptionId('');
+              }
+              setDialog(undefined);
+            }}
+            onRemove={() => {
+              if (!track) return;
+              setEditing((current) => ({
+                ...current,
+                caption_tracks: current.caption_tracks?.filter((item) => item.id !== track.id),
+              }));
+              setTrackId('primary');
+              setTrackCaptionId('');
+              setDialog(undefined);
+            }}
+          />
+        )}
         <label className="check">
           <Input
             type="checkbox"
@@ -137,22 +229,84 @@ export default function CaptionEditor({
           />
           显示字幕（预览与导出）
         </label>
-        <Selector
-          label="字幕显示方式"
-          size="sm"
-          value={mode}
-          disabled={locked}
-          options={[
-            { value: 'sentence', label: '整句' },
-            { value: 'highlight', label: '逐词点亮', description: '只高亮正在读的词' },
-            { value: 'reveal', label: '逐词显现', description: '读到哪个词，就显示到哪里' },
-          ]}
-          onChange={(value) => {
-            if (value === 'highlight')
-              paint({ word_mode: value, highlight_color: style.highlight_color ?? captionHighlightColor });
-            else if (value === 'sentence' || value === 'reveal') paint({ word_mode: value });
-          }}
-        />
+        {(tracks.length > 0 || editing.caption_primary_enabled !== undefined) && (
+          <>
+            <Selector
+              label="编辑字幕轨"
+              size="sm"
+              disabled={locked}
+              value={track?.id ?? 'primary'}
+              options={[
+                {
+                  value: 'primary',
+                  label: '主字幕',
+                  description:
+                    (editing.caption_primary_enabled === false ? '已隐藏' : '已显示') + ' · 文稿与逐词时码',
+                },
+                ...tracks.map((item) => ({
+                  value: item.id,
+                  label: item.label + ' · ' + item.language,
+                  description: (item.enabled ? '已显示' : '已隐藏') + ' · ' + item.captions.length + ' 句',
+                })),
+              ]}
+              onChange={(id) => {
+                setTrackId(id);
+                setTrackCaptionId('');
+              }}
+            />
+            <div className="caption-track-actions">
+              <label className="check">
+                <Input
+                  type="checkbox"
+                  checked={track ? track.enabled : editing.caption_primary_enabled !== false}
+                  onChange={(event) => {
+                    const enabled = event.currentTarget.checked;
+                    setEditing((current) =>
+                      track
+                        ? {
+                            ...current,
+                            caption_tracks: current.caption_tracks?.map((item) =>
+                              item.id === track.id ? { ...item, enabled } : item
+                            ),
+                          }
+                        : { ...current, caption_primary_enabled: enabled }
+                    );
+                  }}
+                />
+                显示本轨
+              </label>
+              {track && (
+                <Button size="sm" onClick={() => setDialog('edit')}>
+                  管理本轨
+                </Button>
+              )}
+            </div>
+            <p className="helper">
+              {app.subtitles
+                ? '开启多轨时，语言字幕在主字幕上方整句叠放。'
+                : '字幕总开关已关闭。开启后可预览所选轨道。'}
+              {track && '文稿、逐词时码和本地转写仅用于主字幕。'}
+            </p>
+          </>
+        )}
+        {!track && (
+          <Selector
+            label="字幕显示方式"
+            size="sm"
+            value={mode}
+            disabled={locked}
+            options={[
+              { value: 'sentence', label: '整句' },
+              { value: 'highlight', label: '逐词点亮', description: '只高亮正在读的词' },
+              { value: 'reveal', label: '逐词显现', description: '读到哪个词，就显示到哪里' },
+            ]}
+            onChange={(value) => {
+              if (value === 'highlight')
+                paint({ word_mode: value, highlight_color: style.highlight_color ?? captionHighlightColor });
+              else if (value === 'sentence' || value === 'reveal') paint({ word_mode: value });
+            }}
+          />
+        )}
         {mode === 'highlight' && (
           <label>
             高亮颜色
@@ -243,9 +397,9 @@ export default function CaptionEditor({
             </label>
           </div>
         </details>
-        {app.captionProblem && (
+        {(track ? outside : app.captionProblem) && (
           <div className="notice warn" role="alert">
-            {app.captionProblem}
+            {track ? '本轨有字幕超出片尾，请调整时间。' : app.captionProblem}
             {outside ? (
               <Button size="sm" onClick={() => locate(outside.id, outside.start)}>
                 定位越界字幕
@@ -272,13 +426,7 @@ export default function CaptionEditor({
           <Button
             size="sm"
             onClick={() => {
-              const start = Math.max(
-                0,
-                Math.min(
-                  playback.state.frame / playback.state.fps,
-                  app.timeMap.duration - 1 / playback.state.fps
-                )
-              );
+              const start = Math.max(0, Math.min(playback.state.frame / fps, app.timeMap.duration - 1 / fps));
               patch({ start, end: Math.min(app.timeMap.duration, start + selected.end - selected.start) });
             }}
           >
@@ -286,7 +434,9 @@ export default function CaptionEditor({
           </Button>
         )}
         {!captions.length ? (
-          <p className="helper">尚无完整字幕。可在本地转写有声素材，或从已有项目按分段带入。</p>
+          <p className="helper">
+            {track ? '本轨暂无字幕。' : '尚无完整字幕。可在本地转写有声素材，或导入 SRT 作为独立语言轨。'}
+          </p>
         ) : (
           <>
             <h3>字幕 · {captions.length} 句</h3>
@@ -319,7 +469,7 @@ export default function CaptionEditor({
               })}
             </div>
             {selected && (
-              <div className="caption-correction">
+              <div className="caption-correction" key={(track?.id ?? 'primary') + ':' + selected.id}>
                 <label>
                   本句文字
                   <Textarea
@@ -342,13 +492,13 @@ export default function CaptionEditor({
                   <TimeInput
                     label="字幕开始"
                     value={selected.start}
-                    fps={playback.state.fps}
+                    fps={fps}
                     change={(start) => patch({ start })}
                   />
                   <TimeInput
                     label="字幕结束"
                     value={selected.end}
-                    fps={playback.state.fps}
+                    fps={fps}
                     change={(end) => patch({ end })}
                   />
                 </div>

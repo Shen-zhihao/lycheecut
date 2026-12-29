@@ -180,7 +180,7 @@ export default function AudioMixer({
             setSelected(choice.id);
           }}
         />
-        <time aria-label="调音台时码">{frameTime(frame, 30)}</time>
+        <time aria-label="调音台时码">{frameTime(frame, t.fps)}</time>
         <IconButton
           label={playing ? '调音台暂停' : '调音台播放'}
           icon={<Icon name={playing ? 'pause' : 'play'} />}
@@ -199,6 +199,7 @@ export default function AudioMixer({
               channel={channel}
               selected={current.id === channel.id}
               frame={frame}
+              fps={t.fps}
               data={status.meters?.get(channel.id)}
               loading={measuring}
               disabled={readOnly || !!channel.track?.locked}

@@ -15,5 +15,17 @@ fn main() {
         );
         return;
     }
+    #[cfg(target_os = "macos")]
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
+        println!("cargo:rerun-if-changed=src/framing.m");
+        cc::Build::new()
+            .file("src/framing.m")
+            .flag("-fobjc-arc")
+            .compile("lycheecut_framing");
+        for framework in ["Foundation", "CoreGraphics", "Vision"] {
+            println!("cargo:rustc-link-lib=framework={framework}");
+        }
+        println!("cargo:rustc-link-lib=objc");
+    }
     tauri_build::build()
 }

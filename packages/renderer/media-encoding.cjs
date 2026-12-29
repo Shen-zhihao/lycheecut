@@ -124,7 +124,12 @@ function mltOptions(plan, spec = {}) {
   return out;
 }
 function backendFailure(error) {
-  if (error?.code === 'MEDIA_ABORTED' || error?.name === 'AbortError' || error?.name === 'TimeoutError')
+  if (
+    cancelled(error) ||
+    error?.name === 'TimeoutError' ||
+    error?.code === 'ETIMEDOUT' ||
+    error?.diagnostic?.signal
+  )
     return false;
   const text = String(error?.diagnostic?.stderr || '');
   if (
@@ -133,6 +138,12 @@ function backendFailure(error) {
     )
   )
     return false;
+  if (
+    /video codec .*unrecogni[sz]ed|falling back to (?:a )?software encod|(?:failed|unable) to open (?:the )?video codec/i.test(
+      text
+    )
+  )
+    return true;
   return /cannot load (?:libcuda|nvcuda)|no (?:nvenc|capable|qsv|amf) (?:capable )?devices?|driver.*(?:unsupported|not support|version)|(?:nvenc|qsv|amf|videotoolbox|mfx).*(?:initializ|not found|unsupported|failed|unavailable)|unknown encoder|error (?:while )?opening encoder|hardware.*(?:initializ|failed|unavailable)/i.test(
     text
   );
@@ -221,7 +232,55 @@ function mltRuntime({ optional = false } = {}) {
 function probeXML({ width, height, fps }) {
   return `<?xml version="1.0"?><mlt producer="probe"><profile frame_rate_num="${fps}" frame_rate_den="1" width="${width}" height="${height}" progressive="1" sample_aspect_num="1" sample_aspect_den="1" display_aspect_num="${width}" display_aspect_den="${height}" colorspace="709"/><producer id="probe" in="0" out="1"><property name="mlt_service">color</property><property name="resource">black</property></producer></mlt>`;
 }
+function cancelled(error) {
+  return error?.code === 'MEDIA_ABORTED' || error?.name === 'AbortError';
+}
+
+// 仅保留最近一个工具的编译能力。不同取消信号的任务不共享运行中的子进程。
+let encoderList;
+async function compiledEncoders(program, identity, run, signal) {
+  if (encoderList?.identity === identity && (encoderList.ready || encoderList.signal === signal))
+    return encoderList.result;
+  const query = {
+    identity,
+    signal,
+    result: run(program, ['-hide_banner', '-encoders'], {
+      signal,
+      label: '读取编码器能力',
+      timeoutMs: 2000,
+    }),
+  };
+  encoderList = query;
+  try {
+    const result = await query.result;
+    signal?.throwIfAborted();
+    query.ready = Boolean(result?.trim());
+    query.result = result;
+    return result;
+  } finally {
+    if (!query.ready && encoderList === query) encoderList = undefined;
+    query.signal = undefined;
+  }
+}
+
+// MLT 可能以 0 退出却没写出视频。两帧 Annex B 裸流至少应有 SPS、PPS 和 IDR。
+function hasKeyFrame(file) {
+  const data = fs.readFileSync(file);
+  const startCode = Buffer.from([0, 0, 1]);
+  let sps = false,
+    pps = false;
+  for (let offset = data.indexOf(startCode); offset >= 0; offset = data.indexOf(startCode, offset + 3)) {
+    if (offset + 4 >= data.length) break;
+    const type = data[offset + 3] & 0x1f;
+    if (type === 7) sps = true;
+    if (type === 8) pps = true;
+    if (type === 5 && sps && pps) return true;
+  }
+  return false;
+}
+
 async function selectEncoder(spec, deps = {}) {
+  spec.signal?.throwIfAborted();
   const run = deps.run || runMediaTool,
     tool = spec.tool || 'ffmpeg',
     runtime = tool === 'mlt' ? deps.runtime || mltRuntime() : null;
@@ -242,25 +301,14 @@ async function selectEncoder(spec, deps = {}) {
     root = plain(cacheRoot(spec.workDir)),
     folder = plain(path.join(root, 'capabilities'));
   fs.mkdirSync(folder, { recursive: true });
-  let compiled;
-  if (tool === 'ffmpeg') {
-    try {
-      compiled = await run(program, ['-hide_banner', '-encoders'], {
-        signal: spec.signal,
-        label: '读取编码器能力',
-        timeoutMs: 5000,
-      });
-    } catch (e) {
-      if (spec.signal?.aborted) throw e;
-      return { ...software, reason: 'capability-query-unavailable' };
-    }
-  }
+  let compiled,
+    attempted = false;
   for (const backend of deps.backends || candidates()) {
-    if (compiled && !new RegExp('\\b' + CODECS[backend] + '\\b').test(compiled)) continue;
     const key = crypto
       .createHash('sha256')
       .update(
         JSON.stringify([
+          'probe-v2',
           identity,
           tool,
           backend,
@@ -288,12 +336,25 @@ async function selectEncoder(spec, deps = {}) {
       if (saved.ok) return { ...plan, reason: 'cached-initialization' };
       continue;
     }
+    if (tool === 'ffmpeg') {
+      try {
+        compiled ??= await compiledEncoders(program, identity, run, spec.signal);
+        spec.signal?.throwIfAborted();
+      } catch (error) {
+        if (spec.signal?.aborted || cancelled(error)) throw error;
+        return { ...software, reason: 'capability-query-unavailable' };
+      }
+      if (!compiled?.trim()) return { ...software, reason: 'capability-query-unavailable' };
+      if (!new RegExp('^\\s*(?:V[.A-Z]{5}\\s+)?' + CODECS[backend] + '(?:\\s|$)', 'm').test(compiled))
+        continue;
+    }
+    attempted = true;
     spec.report?.({ stage: 'checking-encoder' });
+    spec.signal?.throwIfAborted();
     let temp,
       ok = false;
     try {
-      const args = videoArgs(backend, { ...spec, threads: allocation.threads });
-      if (tool === 'ffmpeg')
+      if (tool === 'ffmpeg') {
         await run(
           program,
           [
@@ -306,28 +367,37 @@ async function selectEncoder(spec, deps = {}) {
             `color=c=black:s=${spec.width}x${spec.height}:r=${spec.fps}`,
             '-frames:v',
             '2',
+            '-abort_on',
+            'empty_output',
             '-an',
-            ...args,
+            ...videoArgs(backend, { ...spec, threads: allocation.threads }),
             '-f',
             'null',
             '-',
           ],
-          { signal: spec.signal, label: '初始化硬件编码器', timeoutMs: 5000 }
+          { signal: spec.signal, label: '初始化硬件编码器', timeoutMs: 2000 }
         );
-      else {
-        temp = path.join(folder, 'probe-' + crypto.randomUUID() + '.mlt');
-        fs.writeFileSync(temp, probeXML(spec), { flag: 'wx', mode: 0o600 });
+        spec.signal?.throwIfAborted();
+        ok = true;
+      } else {
+        temp = fs.mkdtempSync(path.join(folder, 'probe-'));
+        const xml = path.join(temp, 'input.mlt');
+        const output = path.join(temp, 'output.h264');
+        fs.writeFileSync(xml, probeXML(spec), { flag: 'wx', mode: 0o600 });
         const result = await run(
           program,
           [
             ...runtime.args,
-            `xml:${temp}`,
+            '-verbose',
+            `xml:${xml}`,
             'in=0',
             'out=1',
             '-consumer',
-            `avformat:${process.platform === 'win32' ? 'NUL' : '/dev/null'}`,
-            'f=null',
+            `avformat:${output}`,
+            'f=h264',
             'an=1',
+            'real_time=-1',
+            'terminate_on_pause=1',
             ...mltOptions(plan, spec),
           ],
           {
@@ -335,18 +405,21 @@ async function selectEncoder(spec, deps = {}) {
             env: runtime.env,
             cwd: path.dirname(program),
             label: '初始化MLT硬件编码器',
-            timeoutMs: 5000,
+            timeoutMs: 1500,
             captureDetails: true,
           }
         );
-        if (backendFailure({ diagnostic: { stderr: result?.stderr } }))
-          throw Error('MLT硬件编码器初始化未成功');
+        spec.signal?.throwIfAborted();
+        // 探测只使用纯色输入，出现 libx264 编码日志说明实际走了软件编码。
+        ok = !backendFailure({ diagnostic: result }) && !/\[libx264\s+@/i.test(result?.stderr);
+        if (ok && !hasKeyFrame(output)) continue;
       }
-      ok = true;
     } catch (e) {
-      if (spec.signal?.aborted) throw e;
+      if (spec.signal?.aborted || cancelled(e)) throw e;
+      // runMediaTool 超时后以信号退出。只有明确的编码器错误才写入 30 分钟负缓存。
+      if (!backendFailure(e)) continue;
     } finally {
-      if (temp) fs.unlinkSync(temp);
+      if (temp) fs.rmSync(temp, { recursive: true, force: true });
     }
     const staging = file + '.' + crypto.randomUUID() + '.tmp';
     try {
@@ -361,6 +434,7 @@ async function selectEncoder(spec, deps = {}) {
     }
     if (ok) return plan;
   }
+  if (attempted) spec.report?.({ stage: 'encoder-fallback' });
   return { ...software, reason: 'no-initialized-hardware' };
 }
 function invalidate(plan) {
@@ -373,12 +447,14 @@ function invalidate(plan) {
 }
 async function encodeWithFallback(spec, execute, deps = {}) {
   const plan = await selectEncoder(spec, deps);
+  spec.signal?.throwIfAborted();
   try {
     return { value: await execute(plan), plan };
   } catch (error) {
     if (plan.backend === 'cpu' || spec.signal?.aborted || !backendFailure(error)) throw error;
     invalidate(plan);
     spec.report?.({ stage: 'encoder-fallback' });
+    spec.signal?.throwIfAborted();
     const fallback = {
       ...plan,
       backend: 'cpu',

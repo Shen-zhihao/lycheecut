@@ -45,7 +45,7 @@ export default function BeatReview({
     frameTime(Math.round(app.timeMap.toOutput(frame / timeline.fps) * timeline.fps), timeline.fps);
   const rolling = mode === 'roll';
   const count = selection.size;
-  const overLimit = mode === 'split' && timeline.clips.length + count > 100;
+  const overLimit = mode === 'split' && timeline.clips.length + count > 1000;
   const action =
     mode === 'mark' ? '添加 ' + count + ' 个标记' : rolling ? '微调剪点' : '分割 ' + count + ' 处';
   const pages = Math.ceil(rows.length / pageSize);
@@ -180,7 +180,7 @@ export default function BeatReview({
             </div>
             {(error || overLimit) && (
               <p role="alert">
-                {overLimit ? '最多还能分割 ' + (100 - timeline.clips.length) + ' 处，请减少选择。' : error}
+                {overLimit ? '最多还能分割 ' + (1000 - timeline.clips.length) + ' 处，请减少选择。' : error}
               </p>
             )}
             <footer>

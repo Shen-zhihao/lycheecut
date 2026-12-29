@@ -18,7 +18,7 @@ function validate(r) {
     !Number.isFinite(r.end) ||
     r.start < 0 ||
     r.end <= r.start ||
-    (r.mode !== 'scenes' && r.end - r.start > 600) ||
+    (r.mode !== 'scenes' && r.end - r.start > 3600) ||
     !Number.isInteger(r.count) ||
     r.count < 1 ||
     r.count > (r.mode === 'waveform' ? 512 : 16)
@@ -42,7 +42,7 @@ function validate(r) {
       r.count !== 1 ||
       last > 216000 ||
       last - first < 2 ||
-      last - first > 18000 ||
+      last - first > 108000 ||
       Math.abs(r.start * 30 - first) > 1e-6 ||
       Math.abs(r.end * 30 - last) > 1e-6
     )

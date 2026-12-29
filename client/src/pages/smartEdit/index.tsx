@@ -15,15 +15,15 @@ import CaptionEditor from '@/components/CaptionEditor';
 import { useConfirm } from '@/components/Confirm';
 import EditorProjectBar, { type ProjectActions } from '@/components/EditorProjectBar';
 import EditorTimeline from '@/pages/smartEdit/components/EditorTimeline';
-import {
-  DeliveryControls,
-  DeliveryOverlay,
-  useDelivery,
-} from '@/pages/smartEdit/components/DeliveryControls';
+import { DeliveryOverlay, useDelivery } from '@/pages/smartEdit/components/DeliveryControls';
 import { BusyButton, Spinner } from '@/components/Loading';
 import MediaVisuals from '@/pages/smartEdit/components/MediaVisuals';
 import PlaybackBar from '@/components/PlaybackBar';
-import { ExportWaiting } from '@/components/TaskWaiting';
+import { PreviewSettings } from '@/pages/smartEdit/components/PreviewSettings';
+import { ExportPanel } from '@/pages/smartEdit/components/ExportPanel';
+import { ExportQueue } from '@/pages/smartEdit/components/ExportQueue';
+import { BatchExport } from '@/pages/smartEdit/components/BatchExport';
+import { useBackgroundExport } from '@/pages/smartEdit/hooks/useBackgroundExport';
 import { Button, Icon, IconButton, Input, Tabs } from '@/components/ui';
 import { appendImportedMedia, libraryAssets } from '@/lib/editorMedia';
 import type { EditorController } from '@/pages/smartEdit/lib/editorController';
@@ -35,8 +35,10 @@ import { useMultitrackHistory } from '@/pages/smartEdit/hooks/useMultitrackHisto
 import { MultitrackProperties } from '@/pages/smartEdit/components/MultitrackProperties';
 import TimelineReview from '@/pages/smartEdit/components/TimelineReview';
 import { useTimelineReview } from '@/pages/smartEdit/hooks/useTimelineReview';
+import { usePreviewCache } from '@/pages/smartEdit/hooks/usePreviewCache';
 import WholeEdit from '@/pages/smartEdit/components/WholeEdit';
 import { useWholeEdit } from '@/pages/smartEdit/hooks/useWholeEdit';
+import { useExportQuality } from '@/pages/smartEdit/hooks/useExportQuality';
 import McpSharing from '@/pages/smartEdit/components/McpSharing';
 import TranscriptPanel from '@/pages/smartEdit/components/TranscriptPanel';
 import { LocalMediaButton, LocalMediaImport } from '@/pages/smartEdit/components/LocalMediaImport';
@@ -45,6 +47,15 @@ import AudioMixer from '@/pages/smartEdit/components/AudioMixer';
 import Voiceover from '@/pages/smartEdit/components/Voiceover';
 import LocalEditAssistant, { type LocalEditIntent } from '@/pages/smartEdit/components/LocalEditAssistant';
 import MediaLibrary from '@/pages/smartEdit/components/MediaLibrary';
+import GraphicsWorkspace from '@/pages/smartEdit/components/GraphicsWorkspace';
+import GraphicOverlay from '@/pages/smartEdit/components/GraphicOverlay';
+import type { LanguageSelection } from '@/pages/smartEdit/components/EditorTimeline/components/LanguageTracks';
+import SourceMonitor from '@/pages/smartEdit/components/SourceMonitor';
+import {
+  markSource,
+  sourceFrames,
+  type SourceSelection,
+} from '@/pages/smartEdit/components/MediaLibrary/lib/sourceRange';
 import { changeTimeline } from '@/domain/timelineBook';
 import TemplateWorkspace from '@/pages/smartEdit/components/TemplateWorkspace';
 import TimelineTabs from '@/pages/smartEdit/components/TimelineTabs';
@@ -71,7 +82,7 @@ import { registerRemoteLocalMediaHandler } from '@/lib/remoteLocalMedia';
 import { useHeadlessHandoff } from '@/pages/smartEdit/hooks/useHeadlessHandoff';
 import { useWorkspaceDocument } from '@/hooks/useWorkspaceDocument';
 import { useMediaOwner } from '@/mediaTasks';
-import { invoke, isDesktop, type LocalAsset } from '@/native';
+import { isDesktop, type LocalAsset } from '@/native';
 import { importLibraryMedia } from '@/pages/smartEdit/lib/mediaImport';
 import { splitClip } from '@/domain/timeline';
 import { smartEditPanelTabs } from '@/pages/smartEdit/data/panelTabs';
@@ -103,6 +114,7 @@ function MultitrackWorkspace({
   const workspace = useRef<HTMLElement>(null);
   const cursors = useEditCursors(app);
   const delivery = useDelivery(app);
+  const background = useBackgroundExport(app, delivery);
   const owner = useMediaOwner(),
     confirm = useConfirm();
   const ownerDocument = useWorkspaceDocument();
@@ -110,6 +122,13 @@ function MultitrackWorkspace({
   const projectActions = useRef<ProjectActions>(null),
     [fitRequest, setFitRequest] = useState(0);
   const [captionId, setCaptionId] = useState('');
+  const [graphicId, setGraphicId] = useState<string>();
+  const [languageSelection, setLanguageSelection] = useState<LanguageSelection>();
+  useLayoutEffect(
+    () => setLanguageSelection(undefined),
+    [app.editorProject.generation, app.timelineBook.activeId]
+  );
+  useLayoutEffect(() => setGraphicId(undefined), [app.editorProject.generation, app.timelineBook.activeId]);
   const [intent, setIntent] = useState<LocalEditIntent>();
   const [reveal, setReveal] = useState<{ slot: string; frame: number }>();
   const [beatRequest, setBeatRequest] = useState<{ clipId: string }>();
@@ -120,9 +139,24 @@ function MultitrackWorkspace({
   const [inspectorTarget, setInspectorTarget] = useState<{ section?: string }>();
   const [assistantPending, setAssistantPending] = useState(false);
   const [sourcePreview, setSourcePreview] = useState<{ url: string; name: string; time: number }>();
+  const [sourceSelection, setSourceSelection] = useState<SourceSelection>();
+  const [sourceMonitorOpen, setSourceMonitorOpen] = useState(false);
+  const [monitorView, setMonitorView] = useState<'source' | 'program'>('source');
+  const sourceFps = app.timeline?.fps ?? 30;
+  useLayoutEffect(() => {
+    setSourceSelection(undefined);
+    setSourceMonitorOpen(false);
+    setMonitorView('source');
+  }, [app.editorProject.generation, app.timelineBook.activeId, sourceFps]);
   const [viewport, setViewport] = useState({ width: window.innerWidth, height: window.innerHeight });
   const narrow = viewport.width <= 980;
   const [drawer, setDrawer] = useState<'left' | 'right'>();
+  const wasNarrow = useRef(narrow);
+  useLayoutEffect(() => {
+    if (narrow && !wasNarrow.current && sourceMonitorOpen)
+      setDrawer((current) => (current === 'left' ? undefined : current));
+    wasNarrow.current = narrow;
+  }, [narrow, sourceMonitorOpen]);
   const [focused, setFocused] = useState(false);
   const [expanded, setExpanded] = useState(true);
   const [assistantFolded, setAssistantFolded] = useState(false);
@@ -322,11 +356,12 @@ function MultitrackWorkspace({
     setReferencedAssets([]);
   }, [app.timeline, app.editing.captions, app.assets]);
   const identityMap = useMemo(
-    () => (plan ? createTimeMap(undefined, plan.sourceDuration) : app.identityMap),
+    () => (plan ? createTimeMap(undefined, plan.sourceDuration, plan.timeline.fps) : app.identityMap),
     [app.identityMap, plan]
   );
   const previewApp = plan ? { ...app, ...plan, identityMap } : app;
-  const empty = !previewApp.timeline?.clips.length;
+  const projectFps = previewApp.timeline?.fps ?? 30;
+  const empty = !previewApp.timeline?.clips.length && !previewApp.timeline?.graphics?.length;
   useEffect(() => {
     // 放弃首次上轨预览或撤销到空轨后，没有下一次预览来接替旧进程。
     if (empty && app.page === 'edit' && app.renderMode === 'preview' && app.activeTask) {
@@ -337,9 +372,13 @@ function MultitrackWorkspace({
   const previewKey = useMemo(
     () =>
       plan
-        ? previewProcessKey(app.compose('', plan), app.editorProject.generation, candidateId)
+        ? previewProcessKey(
+            { ...app.compose('', plan), previewSettings: app.previewSettings },
+            app.editorProject.generation,
+            candidateId
+          )
         : app.previewKey,
-    [plan, candidateId, app.previewKey, app.editorProject.generation]
+    [plan, candidateId, app.previewKey, app.previewSettings, app.editorProject.generation]
   );
   // 尝试启动预览不代表画面已切换。旧进程退出前仍可能发来旧地址。
   const previewUrl =
@@ -352,20 +391,31 @@ function MultitrackWorkspace({
         ? undefined
         : {
             captions: app.editing.captions,
+            caption_primary_enabled: app.editing.caption_primary_enabled,
+            caption_tracks: app.editing.caption_tracks,
             style: app.editing.caption_style,
             enabled: app.subtitles,
           },
-    [plan, previewUrl, app.editing.captions, app.editing.caption_style, app.subtitles]
+    [
+      plan,
+      previewUrl,
+      app.editing.captions,
+      app.editing.caption_primary_enabled,
+      app.editing.caption_tracks,
+      app.editing.caption_style,
+      app.subtitles,
+    ]
   );
   const playback = useEditorPlayback(
     previewUrl,
     app.template.id,
     '{}',
-    `${app.editorProject.generation}:${activeTimelineId}:${app.timelineActive}:${app.template.id}:${app.template.hash}`,
+    `${app.editorProject.generation}:${activeTimelineId}:${projectFps}:${app.timelineActive}:${app.template.id}:${app.template.hash}`,
     false,
     previewApp.timeMap,
     true,
-    captions
+    captions,
+    projectFps
   );
   const previousPlan = useRef(plan);
   const switching = previousPlan.current !== plan;
@@ -374,6 +424,14 @@ function MultitrackWorkspace({
   }, [plan, previewUrl]);
   const canSplit =
     playback.mediaReady && !app.previewStarting && !!previewKey && previewKey === app.previewAttempt;
+  const previewPercent = app.render?.type === 'progress' ? app.render.percent : undefined;
+  const previewStatus =
+    (app.previewSettings?.proxy ? '正在准备代理预览' : '正在准备预览') +
+    (typeof previewPercent === 'number' &&
+    Number.isFinite(previewPercent) &&
+    previewKey === app.previewAttempt
+      ? ' · ' + Math.round(previewPercent) + '%'
+      : '');
   const busy =
     app.analysisActivity.active ||
     app.busy ||
@@ -383,6 +441,34 @@ function MultitrackWorkspace({
     app.transcribing ||
     Boolean(owner && owner !== 'editor');
   const locked = busy || Boolean(plan);
+  const sourceAsset = sourceSelection ? app.assets[sourceSelection.slot] : undefined;
+  const monitorFrames = sourceAsset ? sourceFrames(sourceAsset, sourceFps) : 0;
+  const dualMonitor = Boolean(
+    sourceMonitorOpen &&
+    sourceSelection &&
+    !focused &&
+    !plan &&
+    sourceAsset?.asset_id === sourceSelection.assetId &&
+    !sourceAsset?.missing &&
+    sourceAsset?.path &&
+    monitorFrames >= sourceSelection.end
+  );
+  function setSourceFrame(frame: number) {
+    if (locked || !Number.isSafeInteger(frame) || frame < 0 || frame >= monitorFrames) return;
+    setSourceSelection((current) => (current && current.frame !== frame ? { ...current, frame } : current));
+  }
+  function setSourceMark(point: 'i' | 'o' | 'clear') {
+    if (locked || !monitorFrames) return;
+    setSourceSelection(
+      (current) =>
+        current && {
+          ...current,
+          ...(point === 'clear'
+            ? { start: 0, end: monitorFrames }
+            : markSource(current, point, current.frame, monitorFrames)),
+        }
+    );
+  }
   useLayoutEffect(() => {
     if (plan || focused || voiceover || app.page !== 'edit' || !app.timeline?.clips.length) closeMixer();
   }, [plan, focused, voiceover, app.page, app.timeline?.clips.length, closeMixer]);
@@ -397,15 +483,36 @@ function MultitrackWorkspace({
   );
   const history = useMultitrackHistory(app, playback, interacting, locked);
   function selectCaption(id: string) {
+    setLanguageSelection(undefined);
     m.setSelected('');
     setCaptionId(id);
     if (id && !plan && !script) showInspector('captions');
   }
   const m = useMultitrack(
     previewApp,
-    Math.round(previewApp.timeMap.toSource(playback.state.frame / 30) * 30),
+    Math.round(previewApp.timeMap.toSource(playback.state.frame / projectFps) * projectFps),
     locked
   );
+  const selectedGraphic = m.t.graphics?.find((layer) => layer.id === graphicId);
+  function selectGraphic(id?: string, frame?: number) {
+    if (locked) return;
+    playback.command('pause');
+    m.setSelected('');
+    setCaptionId('');
+    setGraphicId(id);
+    showInspector('graphics');
+    if (frame !== undefined && playback.state.ready)
+      playback.seek(Math.round(app.timeMap.toOutput(frame / projectFps) * projectFps));
+  }
+  const previewCache = usePreviewCache({
+    url: !plan && app.timelineActive ? previewUrl : '',
+    playback,
+    map: app.timeMap,
+    fps: projectFps,
+    inFrame: m.t.inFrame,
+    outFrame: m.t.outFrame,
+    blocked: locked || interacting || background.busy || !!voiceover,
+  });
   useEffect(() => {
     if (m.selected) {
       if (
@@ -582,6 +689,7 @@ function MultitrackWorkspace({
     !!voiceover ||
     localMedia.open ||
     !!(app.mcpActivity && app.mcpActivity !== 'connected');
+  const quality = useExportQuality(app, playback, whole, switchingBlocked || background.busy);
   function switchTimeline(id: string, create = false) {
     if (!app.timeline || id === activeTimelineId || switchingBlocked) return;
     const next = changeTimeline(
@@ -688,6 +796,13 @@ function MultitrackWorkspace({
   );
   const previewTools = (
     <div className="stage-tools">
+      <PreviewSettings
+        fps={projectFps}
+        value={app.previewSettings}
+        onChange={app.setPreviewSettings}
+        cache={previewCache}
+        disabled={busy || !isDesktop}
+      />
       {script && !empty && propertiesCollapsed && (
         <Button
           size="sm"
@@ -764,6 +879,7 @@ function MultitrackWorkspace({
       data-ai={assistantOpen}
       data-ai-large={assistantLarge && assistantOpen}
       data-drawer={drawer}
+      data-export-panel={right === 'export' && !propertiesCollapsed}
       data-rail={railVisible}
       data-palette={paletteVisible}
       data-has-media={!empty}
@@ -881,12 +997,27 @@ function MultitrackWorkspace({
             aria-controls={panelId + '-assistant'}
             onClick={() => setAssistantOpen(!assistantOpen)}
           />
+          <div className="export-queue-launcher">
+            <IconButton
+              label="导出任务"
+              title={background.count ? '后台任务 ' + background.count + ' 项' : '导出任务与历史'}
+              variant="ghost"
+              size="sm"
+              icon={<Icon name="list" size={17} />}
+              onClick={() => background.open('queue')}
+            />
+            {background.count > 0 ? (
+              <span aria-label={'未完成 ' + background.count + ' 项'}>{background.count}</span>
+            ) : (
+              background.failed > 0 && <span aria-label="有未完成的导出记录">!</span>
+            )}
+          </div>
           <Button
             size="sm"
             variant="primary"
             icon={<Icon name="upload" />}
             label={app.renderMode === 'export' ? '导出中' : '导出'}
-            disabled={Boolean(plan) || !m.t.clips.length}
+            disabled={Boolean(plan) || empty}
             onClick={() => showInspector('export')}
           />
         </div>
@@ -964,14 +1095,16 @@ function MultitrackWorkspace({
               />
             )}
             {left === 'whole' && (
-              <WholeEdit
-                key={whole.result?.id}
-                editor={whole}
-                app={app}
-                onCaption={selectCaption}
-                busy={busy}
-                back={() => showLibrary(wholeReturnLeft.current)}
-              />
+              <>
+                <WholeEdit
+                  key={whole.result?.id}
+                  editor={whole}
+                  app={app}
+                  onCaption={selectCaption}
+                  busy={busy}
+                  back={() => showLibrary(wholeReturnLeft.current)}
+                />
+              </>
             )}
             <div className="script-document" hidden={!script}>
               <TranscriptPanel
@@ -1019,6 +1152,18 @@ function MultitrackWorkspace({
                   onRevealed={() => setReveal(undefined)}
                   playheadFrame={m.frame}
                   onPreview={setSourcePreview}
+                  selected={sourceSelection}
+                  onSelect={(selection) => {
+                    setSourceSelection(selection);
+                    if (!selection) setSourceMonitorOpen(false);
+                  }}
+                  onMonitor={(selection) => {
+                    setSourceSelection(selection);
+                    setSourceMonitorOpen(true);
+                    if (narrow) setDrawer(undefined);
+                    setMonitorView('source');
+                    playback.command('pause');
+                  }}
                   app={app}
                   locked={locked}
                   onAdd={(slot) => {
@@ -1046,8 +1191,33 @@ function MultitrackWorkspace({
             onChange={(value) => resizePanel('media', value)}
           />
         )}
-        <section className="workbench-preview" aria-label="预览画面">
-          <div className="preview-caption" hidden={focused || (!script && !plan)}>
+        <section
+          className="workbench-preview"
+          aria-label="预览画面"
+          data-monitor-view={dualMonitor ? monitorView : undefined}
+        >
+          <div className="preview-caption" hidden={focused || (!script && !plan && !dualMonitor)}>
+            {dualMonitor && (
+              <div className="monitor-switch" role="group" aria-label="监视器布局">
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  label="源素材画面"
+                  aria-pressed={monitorView === 'source'}
+                  onClick={() => {
+                    playback.command('pause');
+                    setMonitorView('source');
+                  }}
+                />
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  label="节目画面"
+                  aria-pressed={monitorView === 'program'}
+                  onClick={() => setMonitorView('program')}
+                />
+              </div>
+            )}
             <div className="stage-title">
               {plan ? (
                 <Button
@@ -1061,83 +1231,147 @@ function MultitrackWorkspace({
                 />
               ) : (
                 <span>
-                  {m.t.width} × {m.t.height} · 30 fps
+                  {m.t.width} × {m.t.height} · {projectFps} fps
                 </span>
               )}
             </div>
-            {previewTools}
+            {!focused && (script || plan) && previewTools}
           </div>
-          <div className="studio-monitor">
-            <div className="preview-picture">
-              {((right === 'export' && !propertiesCollapsed) || showingRatio) &&
-                !focused &&
-                !plan &&
-                previewUrl && <DeliveryOverlay state={delivery} disabled={locked} />}
-              {sourcePreview && !plan && !playback.state.playing && left === 'media' && !libraryCollapsed && (
-                <div className="studio-source">
-                  <img src={sourcePreview.url} alt={sourcePreview.name} />
-                  <span>
-                    源素材 · {sourcePreview.name} · {sourcePreview.time.toFixed(2)} 秒
-                  </span>
-                </div>
-              )}
-              {previewUrl ? (
-                <iframe
-                  key={playback.url}
-                  ref={playback.iframe}
-                  src={playback.url}
-                  title="剪辑画面预览"
-                  sandbox="allow-scripts allow-same-origin"
-                  allow="autoplay"
-                  onLoad={playback.sync}
+          <div className={dualMonitor ? 'monitor-deck' : 'program-deck'}>
+            {dualMonitor && sourceAsset && sourceSelection && (
+              <div className="workbench-source-monitor">
+                <SourceMonitor
+                  key={sourceSelection.assetId + ':' + sourceFps}
+                  asset={sourceAsset}
+                  workspaceId={app.editorProject.workspaceId}
+                  fps={sourceFps}
+                  selection={sourceSelection}
+                  locked={locked}
+                  paused={monitorView === 'program' || playback.state.playing}
+                  onSeek={setSourceFrame}
+                  onMark={setSourceMark}
+                  onPlay={() => {
+                    playback.command('pause');
+                    setMonitorView('source');
+                  }}
+                  onClose={() => setSourceMonitorOpen(false)}
                 />
-              ) : (
-                <div className="preview-empty">
-                  {(app.previewStarting || app.activeTask) && app.renderMode === 'preview' ? (
-                    <>
-                      <Spinner size={28} />
-                      <p>正在准备预览</p>
-                    </>
-                  ) : !m.t.clips.length ? (
-                    <>
-                      <span className="import-symbol" aria-hidden="true">
-                        <Icon name="film" size={27} />
-                      </span>
-                      <strong>{library.length ? '从素材库加入轨道' : '拖入视频、图片或音频'}</strong>
-                      <p>
-                        {library.length
-                          ? '在素材库挑选镜头，再点击「上轨」'
-                          : autoAppend
-                            ? '导入后将自动加入对应轨道'
-                            : '导入后可从素材库手动加入轨道'}
-                      </p>
-                      <BusyButton
-                        className="button primary"
-                        disabled={locked || !isDesktop}
-                        onClick={() => app.run(importMedia)}
-                      >
-                        <Icon name="plus" />
-                        导入素材
-                      </BusyButton>
-                      {library.length > 0 && (
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          label="打开素材库"
-                          onClick={() => showLibrary('media')}
-                        />
-                      )}
-                    </>
-                  ) : (
-                    <>
-                      <strong>多轨画面预览</strong>
-                      <p>
-                        {plan ? '请在播放栏加载方案预览。' : app.previewProblem || '素材就绪后自动预览。'}
-                      </p>
-                    </>
+              </div>
+            )}
+            <div className="studio-monitor" aria-label={dualMonitor ? '节目监视器' : undefined}>
+              <div className="preview-picture">
+                {previewUrl &&
+                  app.previewSettings &&
+                  !playback.state.loadedUrl &&
+                  !playback.state.error &&
+                  !playback.captionError && (
+                    <div className="preview-media-wait" role="status">
+                      <Spinner size={14} />
+                      {previewStatus}
+                    </div>
                   )}
-                </div>
-              )}
+                {((right === 'export' && !propertiesCollapsed) || showingRatio) &&
+                  !focused &&
+                  !plan &&
+                  delivery.video &&
+                  !delivery.problem &&
+                  previewUrl && (
+                    <DeliveryOverlay state={delivery} frame={playback.state.frame} disabled={locked} />
+                  )}
+                {sourcePreview &&
+                  !dualMonitor &&
+                  !plan &&
+                  !playback.state.playing &&
+                  left === 'media' &&
+                  !libraryCollapsed && (
+                    <div className="studio-source">
+                      <img src={sourcePreview.url} alt={sourcePreview.name} />
+                      <span>
+                        源素材 · {sourcePreview.name} · {sourcePreview.time.toFixed(2)} 秒
+                      </span>
+                    </div>
+                  )}
+                {previewUrl &&
+                  !plan &&
+                  !focused &&
+                  right === 'graphics' &&
+                  !propertiesCollapsed &&
+                  !playback.state.playing &&
+                  selectedGraphic &&
+                  !selectedGraphic.disabled &&
+                  m.frame >= selectedGraphic.start &&
+                  m.frame < selectedGraphic.start + selectedGraphic.duration && (
+                    <GraphicOverlay app={app} layer={selectedGraphic} locked={locked} />
+                  )}
+                {previewUrl ? (
+                  <iframe
+                    key={playback.url}
+                    ref={playback.iframe}
+                    src={playback.url}
+                    title="剪辑画面预览"
+                    sandbox="allow-scripts allow-same-origin"
+                    allow="autoplay"
+                    onLoad={playback.sync}
+                  />
+                ) : (
+                  <div className="preview-empty">
+                    {previewKey && app.previewFailureKey === previewKey ? (
+                      <>
+                        <p role="alert">
+                          {app.previewSettings?.proxy
+                            ? '代理预览未完成，可关闭代理或重试。'
+                            : '预览未完成，请检查素材后重试。'}
+                        </p>
+                        <Button size="sm" disabled={busy} onClick={() => void app.run(startPreview)}>
+                          重试预览
+                        </Button>
+                      </>
+                    ) : (app.previewStarting || app.activeTask) && app.renderMode === 'preview' ? (
+                      <>
+                        <Spinner size={28} />
+                        <p role="status">{previewStatus}</p>
+                      </>
+                    ) : empty ? (
+                      <>
+                        <span className="import-symbol" aria-hidden="true">
+                          <Icon name="film" size={27} />
+                        </span>
+                        <strong>{library.length ? '从素材库加入轨道' : '拖入视频、图片或音频'}</strong>
+                        <p>
+                          {library.length
+                            ? '在素材库挑选镜头，再点击「上轨」'
+                            : autoAppend
+                              ? '导入后将自动加入对应轨道'
+                              : '导入后可从素材库手动加入轨道'}
+                        </p>
+                        <BusyButton
+                          className="button primary"
+                          disabled={locked || !isDesktop}
+                          onClick={() => app.run(importMedia)}
+                        >
+                          <Icon name="plus" />
+                          导入素材
+                        </BusyButton>
+                        {library.length > 0 && (
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            label="打开素材库"
+                            onClick={() => showLibrary('media')}
+                          />
+                        )}
+                      </>
+                    ) : (
+                      <>
+                        <strong>多轨画面预览</strong>
+                        <p>
+                          {plan ? '请在播放栏加载方案预览。' : app.previewProblem || '素材就绪后自动预览。'}
+                        </p>
+                      </>
+                    )}
+                  </div>
+                )}
+              </div>
             </div>
           </div>
           {!plan && app.previewUrl && app.previewProblem && (
@@ -1177,7 +1411,7 @@ function MultitrackWorkspace({
             tools={!script && !focused && !plan ? previewTools : undefined}
             playback={playback}
             refresh={() => app.run(startPreview)}
-            disabled={busy || !isDesktop || !m.t.clips.length}
+            disabled={busy || !isDesktop || empty}
             preparing={Boolean(
               (app.previewStarting || app.activeTask) && app.renderMode === 'preview' && !app.previewUrl
             )}
@@ -1206,6 +1440,7 @@ function MultitrackWorkspace({
               size="sm"
               items={[
                 { value: 'properties', label: '片段' },
+                { value: 'graphics', label: '图文' },
                 { value: 'captions', label: '字幕' },
                 { value: 'export', label: '导出设置' },
               ]}
@@ -1233,87 +1468,39 @@ function MultitrackWorkspace({
                 locked={locked || trackLocked}
               />
             )}
+            {right === 'graphics' && (
+              <GraphicsWorkspace
+                app={app}
+                selected={graphicId}
+                onSelect={selectGraphic}
+                playheadFrame={m.frame}
+                locked={locked}
+              />
+            )}
             {right === 'captions' && (
               <CaptionEditor
                 app={app}
                 playback={playback}
                 locked={locked}
                 selectedId={captionId}
-                onSelected={setCaptionId}
+                languageSelection={languageSelection}
+                onSelected={(id) => {
+                  setLanguageSelection(undefined);
+                  setCaptionId(id);
+                }}
               />
             )}
             {right === 'export' && (
-              <>
-                <DeliveryControls state={delivery} disabled={locked} />
-                <label className="check">
-                  <Input
-                    type="checkbox"
-                    disabled={locked}
-                    checked={app.subtitles}
-                    onChange={(e) => app.setSubtitles(e.target.checked)}
-                  />
-                  烧录字幕
-                </label>
-                {app.subtitles && app.captionProblem && (
-                  <div role="alert" className="notice warn">
-                    {app.captionProblem}
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      disabled={locked}
-                      onClick={() => showInspector('captions')}
-                    >
-                      检查字幕
-                    </Button>
-                  </div>
-                )}
-                <p className="helper">画面水印与元数据水印均关闭。</p>
-                <BusyButton
-                  className="button primary"
-                  showLoadingLabel
-                  disabled={
-                    locked ||
-                    !isDesktop ||
-                    Boolean(delivery.problem) ||
-                    Boolean(app.subtitles && app.captionProblem)
-                  }
-                  onClick={() => app.run(() => app.startExport(delivery.value))}
-                >
-                  {delivery.value ? '导出所选版本' : '导出视频'}
-                </BusyButton>
-                <ExportWaiting
-                  event={app.render}
-                  active={app.renderMode === 'export' && Boolean(app.activeTask)}
-                  cancel={() => app.run(app.cancelExport)}
-                />
-                {app.render?.type === 'error' && !app.activeTask && (
-                  <p className="notice err" role="alert">
-                    多轨剪辑暂不支持续渲，请检查素材和时间线后重新导出。
-                  </p>
-                )}
-                {app.activeTask && app.renderMode !== 'export' && (
-                  <BusyButton className="button secondary" onClick={() => app.run(app.closePreview)}>
-                    关闭预览
-                  </BusyButton>
-                )}
-                {app.output && (
-                  <>
-                    <p className="notice ok">
-                      {app.exportFingerprint !== app.fingerprint
-                        ? '已有成片，工程已修改'
-                        : app.movieReview?.checked
-                          ? '成片已保存 · 文件核验通过'
-                          : '成片已保存 · 当前版本未核验'}
-                    </p>
-                    <BusyButton
-                      className="button secondary"
-                      onClick={() => app.run(() => invoke('show_output', { path: app.output }))}
-                    >
-                      在文件夹中查看
-                    </BusyButton>
-                  </>
-                )}
-              </>
+              <ExportPanel
+                background={background}
+                app={app}
+                state={delivery}
+                disabled={locked}
+                showCaptions={() => showInspector('captions')}
+                qualityMessage={quality.message}
+                onLocateQuality={quality.locate}
+                onSuggestQuality={quality.suggest}
+              />
             )}
           </div>
         </aside>
@@ -1395,6 +1582,28 @@ function MultitrackWorkspace({
       {voiceover && <Voiceover app={app} {...voiceover} onClose={() => setVoiceover(undefined)} />}
       <EditCursors key={activeTimelineId} controller={cursors} workspace={workspace} timeMap={app.timeMap} />
       <LocalMediaImport controller={localMedia} projectName={app.editorProject.name} />
+      {background.sheet === 'batch' && (
+        <BatchExport
+          app={app}
+          state={delivery}
+          busy={background.busy}
+          error={background.issue}
+          onSubmit={(items) => void background.submit(items)}
+          onClose={background.close}
+        />
+      )}
+      {(background.sheet === 'queue' || background.sheet === 'history') && (
+        <ExportQueue
+          snapshot={background.queue.snapshot}
+          loading={background.queue.loading}
+          busy={background.busy}
+          error={background.queue.error}
+          onAction={background.queue.action}
+          onClose={background.close}
+          onRefresh={background.queue.refresh}
+          history={background.sheet === 'history'}
+        />
+      )}
       <div className="studio-context" hidden={focused}>
         {timelineTabs.length > 0 && (
           <TimelineTabs
@@ -1416,6 +1625,15 @@ function MultitrackWorkspace({
             />
           )}
           {script && <Button variant="ghost" size="sm" label="审片" onClick={openWholePanel} />}
+          <Button
+            variant="ghost"
+            size="sm"
+            label="图文"
+            disabled={locked}
+            icon={<Icon name="text" size={15} />}
+            aria-pressed={right === 'graphics' && !propertiesCollapsed}
+            onClick={() => selectGraphic(graphicId)}
+          />
           <Button
             size="sm"
             variant="ghost"
@@ -1478,19 +1696,27 @@ function MultitrackWorkspace({
               onClick={() => setExpanded(true)}
             />
           </div>
-          {empty ? (
+          {!timelineVisible || expanded ? null : empty ? (
             <div className="overview-empty">将素材加入轨道后，在这里浏览全片</div>
           ) : (
-            <TimelineOverview
-              app={previewApp}
-              playback={playback}
-              script={script}
-              enabled={timelineVisible && !expanded}
-            />
+            <TimelineOverview app={previewApp} playback={playback} script={script} enabled />
           )}
         </div>
         <div className="studio-tracks" hidden={!expanded}>
           <EditorTimeline
+            cachedRanges={previewCache.ranges}
+            selectedGraphic={graphicId}
+            onGraphic={selectGraphic}
+            languageSelection={languageSelection}
+            onLanguageCaption={(selection, startSeconds) => {
+              if (locked) return;
+              m.setSelected('');
+              setCaptionId('');
+              setLanguageSelection(selection);
+              showInspector('captions');
+              playback.command('pause');
+              if (playback.state.ready) playback.seek(Math.ceil(startSeconds * projectFps - 1e-6));
+            }}
             visible={timelineVisible && expanded}
             onProperties={(section) => {
               showInspector('properties');
@@ -1555,7 +1781,7 @@ function MultitrackWorkspace({
                 px={px}
                 enabled={app.page === 'edit' && !locked && timelineVisible && expanded}
                 paused={playback.state.playing || playback.state.target !== null}
-                playhead={playback.state.frame / 30}
+                playhead={playback.state.frame / projectFps}
               />
             )}
           />

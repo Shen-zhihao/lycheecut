@@ -147,6 +147,10 @@ test('从画面分离出两条声部后对白投影只读取实际播放的人�
 test('电平窗口按整帧上限分配长片内存，空数据、截断和非数字不当作静音', async (t) => {
   assert.equal(meterRate(1200), 20);
   assert.ok(14400 * meterRate(14400 * 30) <= 72000);
+  for (const fps of [24, 25, 30, 50, 60]) {
+    assert.equal(meterRate(3600 * fps, fps), 20);
+    assert.ok(7200 * meterRate(7200 * fps, fps, 25) * 25 * 2 * 10 < 32 * 1024 ** 2);
+  }
   const path = join(makeDir(t), 'result.txt');
   for (const contents of [
     '',
@@ -156,6 +160,42 @@ test('电平窗口按整帧上限分配长片内存，空数据、截断和非�
     writeFileSync(path, contents);
     await assert.rejects(readPeaks(path, 1, signal()));
   }
+});
+test('工作台按工程帧换算尾窗、48 kHz 导出采样与变速前的响度选段', tools, async (t) => {
+  const job = fixture(t, "aevalsrc='if(lt(t,1),0.3*sin(2*PI*500*t),0)':s=48000:d=4");
+  for (const fps of [24, 25, 30, 50, 60]) {
+    const timeline = { ...base, fps, clips: [{ ...clip, start: 1, duration: fps }] };
+    const result = await render(job('meters', timeline));
+    assert.equal(result.channels[0].peaks.length, Math.ceil(((fps + 1) * 20) / fps) * 2);
+    const wave = job('export', timeline);
+    assert.equal(await render(wave), true);
+    const pcm = execFileSync(ffmpeg, ['-v', 'error', '-i', wave.output, '-f', 's16le', 'pipe:1']);
+    assert.equal(pcm.length, (fps + 1) * (48000 / fps) * 4);
+    const selected = { ...base, fps, clips: [{ ...clip, in: fps, duration: fps * 2, sourceDuration: fps }] };
+    assert.deepEqual(await render(job('loudness', selected, ['clip'])), [
+      { id: 'clip', integrated: null, truePeak: null },
+    ]);
+  }
+});
+
+test('24 轨与主输出可同时测量，接受 1000 个片段并拒绝超限或非整数帧率', tools, async (t) => {
+  const job = fixture(t);
+  const tracks = Array.from({ length: 24 }, (_, i) => ({ ...track, id: 'a' + i }));
+  const clips = tracks.map(({ id }) => ({ ...clip, id, track: id, duration: 25 }));
+  const timeline = { ...base, fps: 25, tracks, clips };
+  const reply = await dispatch(job('meters', timeline));
+  assert.equal(reply.ok, true);
+  assert.deepEqual(
+    reply.result.channels.map((c) => c.id),
+    [...tracks.map((row) => row.id), null]
+  );
+  assert.ok(reply.result.channels.every((c) => c.peaks.length === 40));
+  const parts = Array.from({ length: 1000 }, (_, i) => ({ ...clip, id: 'c' + i, start: i, duration: 1 }));
+  const check = (changes) => validateRequest(job('meters', { ...timeline, clips: parts, ...changes }));
+  assert.doesNotThrow(() => check({}));
+  assert.throws(() => check({ tracks: [...tracks, { ...track, id: 'extra' }] }), /invalid/);
+  assert.throws(() => check({ clips: [...parts, clip] }), /invalid/);
+  for (const fps of [null, '30', 23.976, 48]) assert.throws(() => check({ fps }), /invalid/);
 });
 test('电平读取采用推子后真实峰值，保留左右差异、片段前的空隙和最后不足一窗的采样', tools, async (t) => {
   const fixtureJob = fixture(t);
@@ -258,6 +298,15 @@ test('波形同步按参考与目标的素材入点返回有符号帧差，变�
   assert.ok(result.confidence > 0.8);
   const backwards = await render(job('sync', timeline, ['second', 'clip']));
   assert.equal(backwards.offsetFrames, -30);
+  for (const fps of [24, 25, 50, 60]) {
+    const clips = [
+      { ...clip, duration: fps * 5 },
+      { ...clip, id: 'second', track: 'a2', duration: fps * 2, in: fps },
+    ];
+    const match = await render(job('sync', { ...timeline, fps, clips }, ['clip', 'second']));
+    assert.equal(match.offsetFrames, fps);
+    assert.equal(match.matchedFrames, fps * 2);
+  }
   timeline.clips[1].sourceDuration = 100;
   await assert.rejects(render(r), /unsupported/);
 });

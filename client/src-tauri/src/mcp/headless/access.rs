@@ -41,7 +41,53 @@ extern "C" {
     fn SecCodeCheckValidity(code: CFTypeRef, flags: u32, requirement: CFTypeRef) -> i32;
 }
 
-fn signed_host() -> bool {
+pub(super) const TOKEN_ENV: &str = "LYCHEECUT_MCP_TOKEN";
+
+// clientInfo.name 只用于显示。旧配置仍核验签名，通用配置必须匹配当前授权的独立凭据。
+#[derive(Clone, Copy)]
+pub(super) enum Client {
+    SignedCodex,
+    Registered,
+    Agent([u8; 32]),
+    Invalid,
+}
+
+impl Client {
+    pub fn from_token(token: Option<&std::ffi::OsStr>) -> Self {
+        let Some(raw) = token else {
+            return Self::SignedCodex;
+        };
+        let Some(id) = raw.to_str().and_then(|s| {
+            Uuid::parse_str(s)
+                .ok()
+                .filter(|id| id.get_version_num() == 4 && id.to_string() == s)
+        }) else {
+            return Self::Invalid;
+        };
+        Self::Agent(Sha256::digest(id.as_bytes()).into())
+    }
+
+    pub fn verify(self, grant: &Grant) -> Result<(), &'static str> {
+        use crate::agent_connections::{current_route, live, Route};
+        match self {
+            Self::Registered => match current_route() {
+                Some(Route::Account { generation } | Route::Local { generation, .. })
+                    if *generation == grant.generation && live() =>
+                {
+                    Ok(())
+                }
+                _ => Err("grant_changed"),
+            },
+            Self::SignedCodex if !grant.registered_only => Ok(()),
+            Self::Agent(digest) if !grant.registered_only && grant.agent_digest == Some(digest) => {
+                Ok(())
+            }
+            _ => Err("untrusted_host"),
+        }
+    }
+}
+
+fn trusted_parent(client: Client) -> bool {
     unsafe {
         let parent = libc::getppid();
         let mut info = std::mem::MaybeUninit::<libc::proc_bsdinfo>::uninit();
@@ -57,6 +103,11 @@ fn signed_host() -> bool {
             || info.assume_init().pbi_uid != libc::geteuid()
         {
             return false;
+        }
+        match client {
+            Client::Invalid => return false,
+            Client::Registered | Client::Agent(_) => return libc::getppid() == parent,
+            Client::SignedCodex => {}
         }
         let pid = CFString::wrap_under_get_rule(kSecGuestAttributePid);
         let attributes = CFDictionary::from_CFType_pairs(&[(pid, CFNumber::from(parent))]);
@@ -88,6 +139,10 @@ fn signed_host() -> bool {
 #[derive(Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Grant {
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub registered_only: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    agent_digest: Option<[u8; 32]>,
     #[serde(default)]
     pub desktop: bool,
     #[serde(default)]
@@ -114,6 +169,8 @@ pub(super) struct Grant {
 impl Grant {
     pub fn new(owner: &str, config: &storage::StorageConfig) -> Self {
         Self {
+            agent_digest: None,
+            registered_only: false,
             edit: false,
             desktop: false,
             processing: false,
@@ -127,6 +184,22 @@ impl Grant {
             generation: Uuid::new_v4(),
             roots: fingerprint(config),
         }
+    }
+
+    pub fn agent_enabled(&self) -> bool {
+        self.agent_digest.is_some()
+    }
+
+    pub fn issue_agent(&mut self) -> Uuid {
+        let token = Uuid::new_v4();
+        self.agent_digest = Some(Sha256::digest(token.as_bytes()).into());
+        token
+    }
+
+    // 范围改变后，旧配置不能继承新权限。
+    pub fn renew(&mut self) {
+        self.generation = Uuid::new_v4();
+        self.agent_digest = None;
     }
 
     pub fn set_source(&mut self, folder: Option<&PinnedObject>) {
@@ -232,25 +305,48 @@ pub(super) fn saved_login() -> Result<LoginSession, &'static str> {
     Ok(login)
 }
 
+enum Identity {
+    Account(WorkspaceAccount),
+    Local(Uuid),
+}
+
 pub(super) struct Access {
     pub grant: Grant,
     pub config: storage::StorageConfig,
     directory: PathBuf,
-    account: WorkspaceAccount,
+    identity: Identity,
+    client: Client,
 }
 
 impl Access {
-    pub fn load(identifier: &str) -> Result<Self, &'static str> {
-        if !signed_host() {
+    pub fn load(
+        identifier: &str,
+        local_id: Option<Uuid>,
+        client: Client,
+    ) -> Result<Self, &'static str> {
+        if !trusted_parent(client) {
             return Err("untrusted_host");
         }
         let directory = dirs::data_local_dir().ok_or(UNAVAILABLE)?.join(identifier);
+        if let Some(id) = local_id {
+            let directory = super::local::directory(&directory, id);
+            let (grant, config) = super::local::load(&directory, id)?;
+            client.verify(&grant)?;
+            return Ok(Self {
+                grant,
+                config,
+                directory,
+                identity: Identity::Local(id),
+                client,
+            });
+        }
         let path = directory.join("workspace.json");
         if !path.is_file() {
             return Err(UNAVAILABLE);
         }
         platform::disable_stdio_prompts()?;
         let grant = Grant::read()?.ok_or("grant_missing")?;
+        client.verify(&grant)?;
         let config = storage::read_config(&path).map_err(|_| UNAVAILABLE)?;
         if grant.roots != fingerprint(&config) {
             return Err("workspace_changed");
@@ -265,7 +361,8 @@ impl Access {
             grant,
             config,
             directory,
-            account,
+            identity: Identity::Account(account),
+            client,
         })
     }
 
@@ -279,14 +376,28 @@ impl Access {
     }
 
     pub fn check(&self) -> Result<(), &'static str> {
-        if !signed_host() {
+        if !trusted_parent(self.client) {
             return Err("untrusted_host");
         }
+        self.client.verify(&self.grant)?;
+        let account = match &self.identity {
+            Identity::Account(account) => account,
+            Identity::Local(id) => {
+                let (grant, config) = super::local::load(&self.directory, *id)?;
+                if self.config != config {
+                    return Err("workspace_changed");
+                }
+                if self.grant != grant {
+                    return Err("grant_changed");
+                }
+                return Ok(());
+            }
+        };
         if Grant::read()?.as_ref() != Some(&self.grant) {
             return Err("grant_changed");
         }
         let login = saved_login()?;
-        self.account
+        account
             .require_login(&login.base, &login.token)
             .map_err(|_| "login_required")?;
         let config = storage::read_config(&self.directory.join("workspace.json"))

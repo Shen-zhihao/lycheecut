@@ -24,6 +24,7 @@ use tauri_plugin_dialog::DialogExt;
 use uuid::Uuid;
 
 type AudioResult<T> = Result<T, &'static str>;
+const MAX_INPUT: usize = 32 * 1024 * 1024;
 const MAX_OUTPUT: usize = 32 * 1024 * 1024;
 const POLL: Duration = Duration::from_millis(25);
 
@@ -55,12 +56,18 @@ fn parse_request(value: Value) -> AudioResult<Request> {
     let tracks = timeline["tracks"].as_array().ok_or("invalid")?;
     let clips = timeline["clips"].as_array().ok_or("invalid")?;
     let kinds = timeline["mediaKinds"].as_object().ok_or("invalid")?;
+    let fps = match timeline.get("fps") {
+        None => 30,
+        Some(value) => value
+            .as_u64()
+            .filter(|fps| matches!(fps, 24 | 25 | 30 | 50 | 60))
+            .ok_or("invalid")?,
+    };
     if request.id.is_nil()
         || request.workspace_id.is_empty()
         || timeline["version"] != 1
-        || timeline["fps"] != 30
-        || !(1..=8).contains(&tracks.len())
-        || !(1..=100).contains(&clips.len())
+        || !(1..=24).contains(&tracks.len())
+        || !(1..=1000).contains(&clips.len())
         || request.assets.len() != kinds.len()
         || kinds.len() > clips.len()
         || !request.automation.is_object()
@@ -90,11 +97,32 @@ fn parse_request(value: Value) -> AudioResult<Request> {
     let mut used = HashSet::new();
     for clip in clips {
         let slot = clip["asset"].as_str().ok_or("invalid")?;
+        let start = clip["start"].as_u64().ok_or("invalid")?;
+        let duration = clip["duration"].as_u64().ok_or("invalid")?;
         if !request.assets.contains_key(slot)
+            || duration == 0
+            || start
+                .checked_add(duration)
+                .is_none_or(|end| end > 7200 * fps)
             || !track_ids.contains(identifier(&clip["track"])?)
             || !clips_in_scope.insert(identifier(&clip["id"])?)
         {
             return Err("invalid");
+        }
+        if kinds[slot] != "image" {
+            let source_in = clip["in"].as_u64().ok_or("invalid")?;
+            let source_duration = clip
+                .get("sourceDuration")
+                .unwrap_or(&clip["duration"])
+                .as_u64()
+                .ok_or("invalid")?;
+            if source_duration == 0
+                || source_in
+                    .checked_add(source_duration)
+                    .is_none_or(|end| end > 3600 * fps)
+            {
+                return Err("invalid");
+            }
         }
         used.insert(slot);
     }
@@ -301,7 +329,7 @@ fn decode(bytes: &[u8], success: bool) -> AudioResult<Value> {
     Err("failed")
 }
 
-// 工程时长上限一小时；等待取消回执只给短暂的清理时间。
+// 工作进程的执行期限与工程时长分开，取消后只留短暂清理时间。
 const TASK_TIMEOUT: Duration = Duration::from_secs(1800);
 const STOP_GRACE: Duration = Duration::from_secs(2);
 
@@ -353,7 +381,7 @@ fn execute(
     timeout: Duration,
 ) -> AudioResult<Value> {
     let mut input = serde_json::to_vec(&payload).map_err(|_| "invalid")?;
-    if input.len() > 4 * 1024 * 1024 {
+    if input.len() > MAX_INPUT {
         return Err("invalid");
     }
     input.push(b'\n');
@@ -942,7 +970,7 @@ mod tests {
         let start = Instant::now();
         let result = execute(
             &mut command,
-            json!({"data":"x".repeat(1024*1024)}),
+            json!({"data":"x".repeat(4*1024*1024)}),
             || Ok(()),
             Duration::from_millis(200),
         );
@@ -956,7 +984,10 @@ mod tests {
         let source = scratch();
         let path = source.path.join("signal.wav");
         fs::write(&path, wave()).unwrap();
-        for mode in ["meters", "loudness", "sync", "export"] {
+        for (mode, fps) in [30, 25]
+            .into_iter()
+            .flat_map(|fps| ["meters", "loudness", "sync", "export"].map(|mode| (mode, fps)))
+        {
             let runtime = crate::RuntimePaths {
                 root: Path::new(env!("CARGO_MANIFEST_DIR"))
                     .join("../..")
@@ -973,7 +1004,9 @@ mod tests {
             let work = scratch();
             let mut input = request();
             input["mode"] = json!(mode);
+            input["timeline"]["fps"] = json!(fps);
             let clip = &mut input["timeline"]["clips"][0];
+            clip["duration"] = json!(fps);
             clip["volume_db"] = json!(0);
             clip["fade_in"] = json!(0);
             clip["fade_out"] = json!(0);
@@ -982,7 +1015,7 @@ mod tests {
             } else if mode == "sync" {
                 let mut second = clip.clone();
                 second["id"] = json!("second");
-                second["start"] = json!(30);
+                second["start"] = json!(fps);
                 input["clipIds"] = json!(["first", "second"]);
                 input["timeline"]["clips"]
                     .as_array_mut()
@@ -1018,15 +1051,17 @@ mod tests {
                 }
                 Mode::Sync => {
                     assert_eq!(result["offsetFrames"], 0);
+                    assert_eq!(result["matchedFrames"], fps);
                     assert!(result["confidence"].as_f64().unwrap() > 0.99);
                 }
                 Mode::Export => {
                     assert_eq!(result, true);
-                    let target = Destination::open(source.path.join("result.wav")).unwrap();
+                    let target =
+                        Destination::open(source.path.join(format!("result-{fps}.wav"))).unwrap();
                     let staged = Staged::copy(&work, &target, || Ok(())).unwrap();
                     staged.publish().unwrap();
                     assert_eq!(
-                        fs::read(source.path.join("result.wav")).unwrap(),
+                        fs::read(source.path.join(format!("result-{fps}.wav"))).unwrap(),
                         fs::read(work.output()).unwrap()
                     );
                 }
@@ -1047,6 +1082,53 @@ mod tests {
             "assets":{"voice":format!("{}.wav", "a".repeat(64))},
             "automation":{"version":1,"points":[]}, "clipIds":[], "trackId":null
         })
+    }
+
+    #[test]
+    fn workbench_accepts_project_rates_and_capacity_but_not_one_frame_over() {
+        let mut value = request();
+        value["timeline"].as_object_mut().unwrap().remove("fps");
+        assert!(parse_request(value.clone()).is_ok());
+        for invalid in [
+            json!(null),
+            json!("30"),
+            json!(30.0),
+            json!(29.97),
+            json!(48),
+        ] {
+            value["timeline"]["fps"] = invalid;
+            assert!(parse_request(value.clone()).is_err());
+        }
+        for fps in [24, 25, 30, 50, 60] {
+            value["timeline"]["fps"] = json!(fps);
+            value["timeline"]["clips"][0]["start"] = json!(7200 * fps - 30);
+            assert!(parse_request(value.clone()).is_ok());
+            value["timeline"]["clips"][0]["start"] = json!(7200 * fps - 29);
+            assert!(parse_request(value.clone()).is_err());
+            value["timeline"]["clips"][0]["start"] = json!(0);
+            value["timeline"]["clips"][0]["in"] = json!(3600 * fps - 29);
+            assert!(parse_request(value.clone()).is_err());
+            value["timeline"]["clips"][0]["sourceDuration"] = json!(29);
+            assert!(parse_request(value.clone()).is_ok());
+            value = request();
+        }
+        let mut value = request();
+        let mut tracks = vec![value["timeline"]["tracks"][0].clone()];
+        tracks.extend((2..=24).map(|i| json!({"id": format!("a{i}"), "kind":"audio"})));
+        value["timeline"]["tracks"] = Value::Array(tracks);
+        let clips = (0..1000).map(|i| json!({"id":format!("c{i}"),"asset":"voice","track":"a1","in":0,"duration":30,"start":i*30})).collect();
+        value["timeline"]["clips"] = Value::Array(clips);
+        assert!(parse_request(value.clone()).is_ok());
+        let mut extra = value.clone();
+        extra["timeline"]["tracks"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"id":"a25","kind":"audio"}));
+        assert!(parse_request(extra).is_err());
+        value["timeline"]["clips"].as_array_mut().unwrap().push(
+            json!({"id":"more","asset":"voice","track":"a1","in":0,"duration":30,"start":30000}),
+        );
+        assert!(parse_request(value).is_err());
     }
 
     #[test]

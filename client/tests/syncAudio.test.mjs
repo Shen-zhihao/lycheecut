@@ -143,7 +143,8 @@ test('拒绝非法源帧、过短或截断素材，取消分析不返回结果',
     { in: -1 },
     { duration: 60.25 },
     { path: 'https://invalid.example/audio' },
-    { duration: 18001 },
+    { duration: 108001 },
+    { in: 108000, duration: 30 },
   ])
     await assert.rejects(
       syncAudio(ffmpeg, { ...reference, ...patch }, reference, context.signal),
@@ -162,6 +163,27 @@ test('拒绝非法源帧、过短或截断素材，取消分析不返回结果',
   abort.abort();
   await assert.rejects(pending, { name: 'AbortError' });
   await assert.rejects(syncAudio(ffmpeg, reference, reference, abort.signal), { name: 'AbortError' });
+});
+
+test('各工程帧率下恰好一秒仍完整匹配，正负整帧及单素材上限均按原帧率', async (context) => {
+  const { path } = fixture(context)(signal(150));
+  for (const fps of [24, 25, 30, 50, 60]) {
+    const input = { path, in: 0, duration: 3 * fps };
+    const target = { path, in: fps + 1, duration: fps };
+    const match = await syncAudio(ffmpeg, input, target, context.signal, fps);
+    assert.equal(match.offsetFrames, fps + 1);
+    assert.equal(match.matchedFrames, fps);
+    const backwards = await syncAudio(ffmpeg, target, input, context.signal, fps);
+    assert.equal(backwards.offsetFrames, -fps - 1);
+    await assert.rejects(
+      syncAudio(ffmpeg, input, { ...target, duration: fps - 1 }, context.signal, fps),
+      /^Error: short$/
+    );
+    await assert.rejects(
+      syncAudio(ffmpeg, input, { ...target, in: 3599 * fps + 1 }, context.signal, fps),
+      /^Error: invalid$/
+    );
+  }
 });
 
 test('真实容器解码以素材入点为基准，声音流缺失返回约定错误码', async (context) => {

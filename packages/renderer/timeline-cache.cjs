@@ -8,7 +8,7 @@ async function timelineCacheSpec(job, map, workDir, signal, report, runtime = ti
     automation = structuredClone(job.editing.automation);
   const assets = [];
   for (const [id, a] of Object.entries(job.assets).sort(([a], [b]) => a.localeCompare(b)))
-    assets.push([id, a.kind, await hashFile(a.path, signal), a.duration]);
+    assets.push([id, a.kind, a.sha256?.toLowerCase() ?? (await hashFile(a.path, signal)), a.duration]);
   return {
     identity: {
       policy: VERSION,

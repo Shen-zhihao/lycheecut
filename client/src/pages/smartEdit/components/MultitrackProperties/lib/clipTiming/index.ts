@@ -6,19 +6,19 @@ import type { LocalAsset } from '@/native';
 type TimeMap = EditorController['timeMap'];
 type TimeKey = 'start' | 'in' | 'duration' | 'fade_in' | 'fade_out';
 
-export function clipTiming(clip: TimelineClip, map: TimeMap, asset?: LocalAsset) {
+export function clipTiming(clip: TimelineClip, map: TimeMap, asset?: LocalAsset, fps = 30) {
   // 编辑可能超出原有曲线末尾，超出部分保持最后一个速度。
   const speed = map.at(map.sourceDuration).speed;
   const output = (frame: number) =>
-    map.toOutput(frame / 30) + Math.max(0, frame / 30 - map.sourceDuration) / speed;
+    map.toOutput(frame / fps) + Math.max(0, frame / fps - map.sourceDuration) / speed;
   const source = (seconds: number) =>
-    Math.round((map.toSource(seconds) + Math.max(0, seconds - map.duration) * speed) * 30);
+    Math.round((map.toSource(seconds) + Math.max(0, seconds - map.duration) * speed) * fps);
   const start = output(clip.start);
   const last = clip.start + clip.duration;
   const end = output(last);
   const values = {
     start,
-    in: clip.in / 30,
+    in: clip.in / fps,
     duration: end - start,
     fade_in: output(clip.start + clip.fade_in) - start,
     fade_out: end - output(last - clip.fade_out),
@@ -36,7 +36,7 @@ export function clipTiming(clip: TimelineClip, map: TimeMap, asset?: LocalAsset)
       key === 'start'
         ? source(seconds)
         : key === 'in'
-          ? Math.round(seconds * 30)
+          ? Math.round(seconds * fps)
           : key === 'fade_out'
             ? last - source(end - seconds)
             : source(start + seconds) - clip.start;
@@ -47,14 +47,14 @@ export function clipTiming(clip: TimelineClip, map: TimeMap, asset?: LocalAsset)
       !Number.isSafeInteger(frames) ||
       next.start < 0 ||
       next.in < 0 ||
-      next.in > 108000 ||
+      next.in > 3600 * fps ||
       next.duration < 1 ||
-      next.start + next.duration > 108000 ||
+      next.start + next.duration > 7200 * fps ||
       next.fade_in < 0 ||
       next.fade_out < 0 ||
       next.fade_in + next.fade_out > next.duration ||
       (asset?.kind !== 'image' &&
-        next.in + (next.sourceDuration ?? next.duration) > Math.floor((asset?.duration || 0) * 30 + 0.01))
+        next.in + (next.sourceDuration ?? next.duration) > Math.floor((asset?.duration || 0) * fps + 0.01))
     ) {
       throw Error('时间范围超过片段或素材时长');
     }
@@ -120,13 +120,15 @@ export function transitionRange(
     if (effects?.freeze !== undefined) minimum = Math.max(minimum, overlap - effects.freeze);
   } else {
     // 原有整段平移方式。不能破坏片尾转场，也不能恢复到后续片段之内。
-    minimum = outgoing ? overlap : Math.max(0, cut + clip.duration - (next?.start ?? 108000));
+    minimum = outgoing ? overlap : Math.max(0, cut + clip.duration - (next?.start ?? 7200 * timeline.fps));
     right = outgoing
       ? overlap
       : clip.duration - Math.max(1, clip.fade_out, effects?.audioIn === undefined ? audioTail : 0);
   }
   const maximum = Math.min(left, right);
-  const halfSecond = Math.round((cut / 30 - map.toSource(Math.max(0, map.toOutput(cut / 30) - 0.5))) * 30);
+  const halfSecond = Math.round(
+    (cut / timeline.fps - map.toSource(Math.max(0, map.toOutput(cut / timeline.fps) - 0.5))) * timeline.fps
+  );
   const initial =
     overlap ||
     Math.min(halfSecond, Math.floor(previous.duration / 2), Math.floor(clip.duration / 2), maximum);

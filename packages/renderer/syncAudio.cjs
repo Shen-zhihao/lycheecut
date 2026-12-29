@@ -4,12 +4,10 @@ const { isAbsolute } = require('node:path');
 const { endianness } = require('node:os');
 const timers = require('node:timers/promises');
 
-const FPS = 30;
-const FRAME = 100;
-const RATE = FPS * FRAME;
-const MIN_FRAMES = 30;
+// 3000 Hz 可整除所有支持的工程帧率，相关计算的采样量只随录音秒数增长。
+const RATE = 3000;
 
-function checkRange(clip) {
+function checkRange(clip, fps) {
   if (
     typeof clip?.path !== 'string' ||
     !isAbsolute(clip.path) ||
@@ -18,15 +16,16 @@ function checkRange(clip) {
     clip.in < 0 ||
     !Number.isSafeInteger(clip.duration) ||
     clip.duration < 1 ||
-    clip.in + clip.duration > 600 * FPS
+    clip.in + clip.duration > 3600 * fps
   )
     throw Error('invalid');
-  if (clip.duration < MIN_FRAMES) throw Error('short');
+  if (clip.duration < fps) throw Error('short');
 }
 
-function decode(ffmpeg, clip, signal) {
+function decode(ffmpeg, clip, signal, fps) {
   signal?.throwIfAborted();
-  const samples = clip.duration * FRAME;
+  const perFrame = RATE / fps;
+  const samples = clip.duration * perFrame;
   const data = Buffer.alloc(samples * 4);
   return new Promise((resolve, reject) => {
     const child = spawn(
@@ -43,14 +42,14 @@ function decode(ffmpeg, clip, signal) {
         '-protocol_whitelist',
         'file,pipe',
         '-ss',
-        String(clip.in / FPS),
+        String(clip.in / fps),
         '-i',
         clip.path,
         '-map',
         '0:a:0',
         '-vn',
         '-t',
-        String(clip.duration / FPS),
+        String(clip.duration / fps),
         '-af',
         `aresample=${RATE}:async=1:first_pts=0,highpass=f=60,atrim=end_sample=${samples}`,
         '-ac',
@@ -85,7 +84,7 @@ function decode(ffmpeg, clip, signal) {
     child.once('close', (code) => {
       if (signal?.aborted) return reject(signal.reason);
       if (failed || code !== 0 || size % 4) return reject(Error('unsupported'));
-      if (size < data.length - FRAME * 4) return reject(Error('short'));
+      if (size < data.length - perFrame * 4) return reject(Error('short'));
       if (endianness() === 'BE') data.swap32();
       resolve(new Float32Array(data.buffer, data.byteOffset, size / 4));
     });
@@ -148,7 +147,7 @@ function energy(samples, prefix) {
   return peak;
 }
 
-async function correlate(reference, target, signal) {
+async function correlate(reference, target, signal, fps) {
   // 把参考和反转的目标分别放入实部和虚部，平方后虚部恰好是两倍线性卷积。
   const size = 2 ** Math.ceil(Math.log2(reference.length + target.length + 2));
   const real = new Float64Array(size);
@@ -170,9 +169,10 @@ async function correlate(reference, target, signal) {
   const second = real.subarray(reference.length + 1, reference.length + target.length + 2);
   const refPeak = energy(reference, first);
   const targetPeak = energy(target, second);
-  const minimum = MIN_FRAMES * FRAME;
+  const minimum = RATE;
+  const perFrame = RATE / fps;
   // 峰值按四分之一帧归档，只合并主峰附近的采样点，不能忽略相差整帧的回声。
-  const stride = FRAME / 4;
+  const stride = perFrame / 4;
   const peaks = new Float64Array(Math.ceil((reference.length + target.length) / stride));
   let best = 0,
     lag = 0;
@@ -204,7 +204,8 @@ async function correlate(reference, target, signal) {
   const count = Math.min(reference.length - left, target.length - right);
   const average =
     Math.sqrt((first[left + count] - first[left]) * (second[right + count] - second[right])) / count;
-  const window = RATE / 2;
+  // 25 fps 的半秒不是整帧，窗口按整帧连续推进，不能在每个窗口尾部丢半帧。
+  const window = Math.ceil(fps / 2) * perFrame;
   let matchedFrames = 0,
     weight = 0,
     supported = 0;
@@ -214,18 +215,18 @@ async function correlate(reference, target, signal) {
     const end = Math.min(count, start + window);
     let energy = 0,
       matching = 0;
-    for (let offset = start; offset + FRAME <= end; offset += FRAME) {
-      const refPower = first[left + offset + FRAME] - first[left + offset];
-      const targetPower = second[right + offset + FRAME] - second[right + offset];
-      // 每帧 100 个采样，忽略相对峰值低于约 -60 dB 的静音底。
+    for (let offset = start; offset + perFrame <= end; offset += perFrame) {
+      const refPower = first[left + offset + perFrame] - first[left + offset];
+      const targetPower = second[right + offset + perFrame] - second[right + offset];
+      // 忽略相对峰值低于约 -60 dB 的静音底。
       if (refPower < refPeak * 0.0001 || targetPower < targetPeak * 0.0001) continue;
       let dot = 0;
-      for (let i = offset; i < offset + FRAME; i++) dot += reference[left + i] * target[right + i];
+      for (let i = offset; i < offset + perFrame; i++) dot += reference[left + i] * target[right + i];
       const scale = Math.sqrt(refPower * targetPower);
       energy += scale;
       if (dot * Math.sign(best) < 0.38 * scale) continue;
       if (begin < 0) begin = offset;
-      finish = offset + FRAME;
+      finish = offset + perFrame;
       matching += scale;
       matchedFrames++;
     }
@@ -234,20 +235,21 @@ async function correlate(reference, target, signal) {
     weight += energy;
     supported += matching;
   }
-  if (matchedFrames < MIN_FRAMES / 2 || finish - begin < minimum * 0.8) throw Error('short');
+  if (matchedFrames < fps / 2 || finish - begin < minimum * 0.8) throw Error('short');
   if (supported < weight * 0.8) throw Error('mismatch');
-  return { offsetFrames: Math.round(lag / FRAME) || 0, confidence, matchedFrames };
+  return { offsetFrames: Math.round(lag / perFrame) || 0, confidence, matchedFrames };
 }
 
-async function syncAudio(ffmpeg, reference, target, signal) {
+async function syncAudio(ffmpeg, reference, target, signal, fps = 30) {
   signal?.throwIfAborted();
   if (typeof ffmpeg !== 'string' || !ffmpeg.trim() || ffmpeg.includes('\0')) throw Error('invalid');
-  checkRange(reference);
-  checkRange(target);
-  const first = await decode(ffmpeg, reference, signal);
-  const second = await decode(ffmpeg, target, signal);
+  if (![24, 25, 30, 50, 60].includes(fps)) throw Error('invalid');
+  checkRange(reference, fps);
+  checkRange(target, fps);
+  const first = await decode(ffmpeg, reference, signal, fps);
+  const second = await decode(ffmpeg, target, signal, fps);
   signal?.throwIfAborted();
-  const match = await correlate(first, second, signal);
+  const match = await correlate(first, second, signal, fps);
   await timers.setImmediate();
   signal?.throwIfAborted();
   return match;

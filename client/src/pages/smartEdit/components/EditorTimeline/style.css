@@ -252,3 +252,17 @@
   font-size: var(--font-caption);
   pointer-events: none;
 }
+
+.timeline-cache-track {
+  position: absolute;
+  inset: auto 0 0;
+  height: 4px;
+  z-index: 2;
+  pointer-events: none;
+}
+.timeline-cache-track > div {
+  position: absolute;
+  height: 100%;
+  border-block-start: 2px solid var(--ok);
+  background: var(--ok-soft);
+}

@@ -300,7 +300,9 @@ function movie(t, values, { width = 96, height = 64, audio = false } = {}) {
   const directory = mkdtempSync(join(realpathSync(tmpdir()), 'cc-review-video-'));
   t.after(() => rmSync(directory, { recursive: true, force: true }));
   const file = join(directory, 'private_preview.mp4');
-  const bytes = Buffer.concat(values.map((luma) => Buffer.alloc(width * height, luma)));
+  const bytes = Buffer.concat(
+    values.map((luma) => (Buffer.isBuffer(luma) ? luma : Buffer.alloc(width * height, luma)))
+  );
   execFileSync(
     process.env.LIKEAI_FFMPEG || 'ffmpeg',
     [
@@ -533,4 +535,41 @@ test('预览缺失、帧数不符和取消均不能返回空成功，失败不�
   await assert.rejects(pending, { name: 'AbortError' });
   const result = await sceneCuts(file, timeline, 12, new AbortController().signal);
   assert.deepEqual(result, { items: [], limitReached: false });
+});
+
+test('口播画面整体稳定但局部在动时不报定格，紧接的静态画面仍可检测', async (t) => {
+  const values = Array.from({ length: 90 }, (_, i) => {
+    const pixels = Buffer.alloc(96 * 64, 110);
+    if (i % 2 === 0) for (let y = 28; y < 32; y++) pixels.fill(122, 96 * y + 42, 96 * y + 54);
+    return pixels;
+  });
+  const file = movie(t, [...values, ...Array(65).fill(220)], { audio: true });
+  const { timeline } = source();
+  timeline.clips = [clip('main', 0, 155)];
+  const report = await sceneCuts(file, timeline, 155, new AbortController().signal);
+  assert.deepEqual(
+    report.items
+      .filter((item) => item.kind === 'static_picture')
+      .map((row) => [row.startFrame, row.endFrame]),
+    [[90, 155]]
+  );
+});
+
+test('整句时码也提示重复口播、口癖和题外话，桌面与无界面不泄露原句', () => {
+  const input = source();
+  input.editing.captions = [
+    '吃饭没有，吃饭没有。',
+    '那，嗯，接下来。',
+    '说句题外话今天好冷',
+    '今天我们介绍一下',
+    '今天我们介绍一下摄影',
+  ].map((text, index) => ({ id: 'clip' + index, text, start: index, end: index + 1 }));
+  const report = reviewVideo(input);
+  verifyReport(report);
+  assert.deepEqual(report, desktop(input));
+  assert.deepEqual(
+    report.items.map((row) => row.kind),
+    ['possible_repeat', 'possible_filler', 'possible_tangent', 'possible_retake']
+  );
+  assert.doesNotMatch(JSON.stringify(report), /吃饭|题外话|摄影/);
 });

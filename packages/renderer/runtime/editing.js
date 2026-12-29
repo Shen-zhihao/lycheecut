@@ -53,7 +53,7 @@ function readWordTiming(caption, timing) {
   if (offset === caption.text.length) return { start: caption.start, end: caption.end, words };
 }
 
-export function normalizeCaptions(value = [], duration = 3600) {
+export function normalizeCaptions(value = [], duration = 7200) {
   if (!Array.isArray(value) || value.length > 2000) throw Error('完整字幕须为数组，最多 2000 句');
   const ids = new Set();
   return value
@@ -78,6 +78,40 @@ export function normalizeCaptions(value = [], duration = 3600) {
       return caption;
     })
     .sort((a, b) => a.start - b.start);
+}
+export const maxLanguageCaptionTracks = 4;
+export function normalizeCaptionTracks(value) {
+  if (!Array.isArray(value) || value.length > maxLanguageCaptionTracks)
+    throw Error('附加语言字幕最多 4 轨。');
+  const ids = new Set(['primary']);
+  return Array.from(value, (track, index) => {
+    const position = `第 ${index + 1} 条语言字幕轨`;
+    if (!track || typeof track !== 'object' || Array.isArray(track)) throw Error(position + '格式无效。');
+    const { id, language, label, enabled, captions } = track;
+    if (typeof id !== 'string' || !/^[a-zA-Z0-9_-]{1,100}$/.test(id) || ids.has(id))
+      throw Error(position + '标识无效或重复。');
+    ids.add(id);
+    if (typeof language !== 'string' || !language || language.length > 35)
+      throw Error(position + '请填写有效的语言代码，例如 zh-Hans 或 en。');
+    try {
+      Intl.getCanonicalLocales(language);
+    } catch {
+      throw Error(position + '语言代码无效，请使用 zh-Hans 或 en 等格式。');
+    }
+    if (
+      typeof label !== 'string' ||
+      !label.trim() ||
+      label.length > 64 ||
+      /[\p{Cc}\u2028\u2029]/u.test(label)
+    )
+      throw Error(position + '标签须为 1 至 64 个字符，不能换行。');
+    if (typeof enabled !== 'boolean') throw Error(position + '显示开关须为布尔值。');
+    if (!Array.isArray(captions)) throw Error(position + '缺少字幕列表。');
+    // 主轨兼容旧工程的片尾容差。新增轨不允许因容差静默截短原时码。
+    if (captions.some((caption) => timeSeconds(caption?.end) > 7200))
+      throw Error(position + '结束时间不能超过 2 小时。');
+    return { id, language, label, enabled, captions: normalizeCaptions(captions) };
+  });
 }
 export function normalizeEditing(value = {}) {
   if (value == null) value = {};
@@ -108,9 +142,17 @@ export function normalizeEditing(value = {}) {
       throw Error('字幕高亮颜色格式无效');
     captionStyle.highlight_color = highlight;
   }
+  if (value.caption_primary_enabled !== undefined && typeof value.caption_primary_enabled !== 'boolean')
+    throw Error('主字幕显示开关须为布尔值。');
   return {
     automation: normalizeAutomation(value.automation),
     captions: normalizeCaptions(value.captions),
+    ...(value.caption_primary_enabled !== undefined && {
+      caption_primary_enabled: value.caption_primary_enabled,
+    }),
+    ...(value.caption_tracks !== undefined && {
+      caption_tracks: normalizeCaptionTracks(value.caption_tracks),
+    }),
     caption_style: captionStyle,
   };
 }

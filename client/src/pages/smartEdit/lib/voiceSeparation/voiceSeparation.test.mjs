@@ -177,16 +177,16 @@ test('不复用混音不同、锁定或重叠的音轨，新增声部继承源�
 
 test('轨道和片段上限只计真实新增数量，失败后视频不会被部分分离', () => {
   const app = project(true);
-  for (let i = 0; i < 98; i++)
+  for (let i = 0; i < 998; i++)
     app.timeline.clips.push({ ...app.timeline.clips[0], id: 'tail' + i, start: 300 + i * 120 });
   const before = structuredClone(app);
   assert.throws(() => separateVoice(app, 'source', 'both'), /100/);
-  assert.equal(separateVoice(app, 'source', 'voice').timeline.clips.length, 100);
+  assert.equal(separateVoice(app, 'source', 'voice').timeline.clips.length, 1000);
   assert.deepEqual(app, before);
   const full = project();
-  for (let i = 0; i < 6; i++) full.timeline.tracks.push({ ...full.timeline.tracks[1], id: 'v' + (i + 2) });
-  assert.throws(() => separateVoice(full, 'source', 'both'), /8|音轨/);
-  assert.equal(separateVoice(full, 'source', 'background').timeline.tracks.length, 8);
+  for (let i = 0; i < 22; i++) full.timeline.tracks.push({ ...full.timeline.tracks[1], id: 'v' + (i + 2) });
+  assert.throws(() => separateVoice(full, 'source', 'both'), /24|音轨/);
+  assert.equal(separateVoice(full, 'source', 'background').timeline.tracks.length, 24);
   Object.assign(full.timeline.tracks.at(-1), { kind: 'audio', id: 'free' });
   assert.equal(separateVoice(full, 'source', 'both').timeline.clips[1].track, 'free');
 });

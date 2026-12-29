@@ -1,7 +1,9 @@
 // 统一管理桌面会话、剪辑工程、素材和本机预览导出。
 import { withCaptionWords } from '@/components/CaptionEditor/lib/captionWords';
-import type { Delivery } from '@/domain/delivery';
+import { exportExtension, type Delivery } from '@/domain/delivery';
 import { initialTimelineBook } from '@/domain/timelineBook';
+import { emptyMediaCatalog, readMediaCatalog } from '@/domain/mediaCatalog';
+import { parseQuality, type QualityReport } from '@/domain/exportQuality';
 import {
   movieEvidence,
   pruneEditReceipts,
@@ -28,9 +30,17 @@ import { runScopedMedia } from '@/lib/scopedMedia';
 import { useConfirm } from '@/components/Confirm';
 import type { SmartEditDraft } from '@/smartEditDraft';
 import type { AnalysisActivity } from '@/smartEditApply';
-import { bindTimelineAssets, emptyTimeline, type Timeline } from '@/domain/timeline';
+import {
+  bindTimelineAssets,
+  timelineFrames,
+  validateGraphics,
+  emptyTimeline,
+  isTimelineFps,
+  timelineLimits,
+  type Timeline,
+} from '@/domain/timeline';
 import { validClipOverlaps } from '../../../packages/renderer/runtime/timelineBounds.js';
-import { accepts, keepLibraryName, libraryAssets, relinkLibraryAsset, retainMedia } from '@/lib/editorMedia';
+import { accepts, keepLibraryName, relinkLibraryAsset, retainMedia } from '@/lib/editorMedia';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { validateParams } from '@/editorParams';
 import { bundledTemplates, defaultTemplate, genericParams, templateDefaults } from '@/templates';
@@ -38,7 +48,7 @@ import type { TemplateSelection, TemplateManifest } from '@/templates';
 import type { ChangeEvent } from 'react';
 import { ApiError, defaultApi, apiUrl, request, unwrapList, safeMessage } from '@/api';
 import type { Asset, Job, Model, PublicConfig, User } from '@/api';
-import { invoke, rendererAssets, isDesktop } from '@/native';
+import { invoke, rendererAssets, isDesktop, segmentProgress } from '@/native';
 import { startOwnedRender, listenOwnedRender, cancelOwnedRender, getMediaOwner } from '@/mediaTasks';
 import {
   matchesSource,
@@ -52,7 +62,7 @@ import { useEditorProject } from './useEditorProject';
 import type { EditorSnapshot } from './useEditorProject';
 import { useStorage } from './useStorage';
 import type { ActiveLogin } from './useLoginSession';
-import { previewProcessKey } from '@/lib/previewPolicy';
+import { previewProcessKey, type PreviewSettings } from '@/lib/previewPolicy';
 import { captureTemplate, restoreTemplateAssets, templateKey } from '@/domain/templateDrafts';
 import type { TemplateDraft } from '@/domain/templateDrafts';
 import { hasVisibleWorkspace, observeWorkspaceDocuments } from './useWorkspaceDocument';
@@ -70,6 +80,69 @@ const initialParams = {
   scenes: [],
 };
 const pretty = (value: unknown) => JSON.stringify(value, null, 2);
+type TimelineExportTarget = {
+  scope: ExportScope;
+  sourceFps: Timeline['fps'];
+  fingerprint: string;
+  delivery?: Delivery;
+  path: string;
+  frames: number;
+};
+type TimelineExportAttempt = TimelineExportTarget & {
+  taskId?: string;
+  progress?: ReturnType<typeof segmentProgress>;
+  cancelling?: boolean;
+  stopped?: 'cancelled' | 'failed';
+};
+type MovieFile = { path: string; expected: string; scope: ExportScope };
+type ExportQuality = {
+  report: QualityReport;
+  source?: MovieFile & {
+    taskId: string;
+    fingerprint: string;
+    endFrame: number;
+    outputId?: string;
+  };
+};
+
+// 只使用实际提交的选区与编码参数。面板在导出完成后会重置，不能从当前选项反推成片范围。
+function qualityForResult(
+  target: TimelineExportTarget,
+  event: RenderEvent,
+  report: QualityReport,
+  outputId?: string
+): ExportQuality | undefined {
+  const { scope, fingerprint, path, delivery, frames } = target;
+  const { profile, start = 0, end = frames } = delivery ?? {};
+  const fps = profile?.kind === 'video' ? profile.fps : target.sourceFps;
+  if (
+    !event.task_id ||
+    event.output !== path ||
+    !/\.(mp4|mov)$/i.test(path) ||
+    !('verifiedSha256' in event) ||
+    typeof event.verifiedSha256 !== 'string' ||
+    !/^[a-f0-9]{64}$/.test(event.verifiedSha256) ||
+    (profile && profile.kind !== 'video') ||
+    report.fps !== fps ||
+    report.offset !== start ||
+    end > frames ||
+    end <= start ||
+    event.verifiedFrames !== Math.max(1, Math.round(((end - start) * fps) / target.sourceFps))
+  )
+    return;
+  return {
+    report,
+    source: {
+      taskId: event.task_id,
+      path,
+      expected: event.verifiedSha256,
+      scope,
+      fingerprint,
+      endFrame: end,
+      outputId,
+    },
+  };
+}
 export type Page = 'edit';
 export function useAppController(
   login: ActiveLogin,
@@ -106,6 +179,15 @@ export function useAppController(
   const [timelineActive, setActiveMode] = useState(true);
   const [timeline, setTimeline] = useState<MultitrackTimeline | undefined>(emptyTimeline);
   const [assets, setAssets] = useState<Record<string, LocalAsset>>({});
+  const [catalogDraft, setMediaCatalog] = useState(emptyMediaCatalog);
+  const mediaCatalog = useMemo(
+    () =>
+      readMediaCatalog(
+        catalogDraft,
+        Object.values(assets).map((file) => file.asset_id)
+      ),
+    [assets, catalogDraft]
+  );
   const [template, setTemplate] = useState<TemplateSelection>(defaultTemplate);
   const [templateChosen, setTemplateChosen] = useState(false);
   const [templateDrafts, setTemplateDrafts] = useState<Record<string, TemplateDraft>>({});
@@ -115,17 +197,22 @@ export function useAppController(
   const [profile, setProfile] = useState<'light' | 'balanced' | 'fast'>('balanced');
   const [aiSource, setAiSource] = useState<SmartEditSource>();
   const [editing, setEditing] = useState(() => normalizeEditing());
+  const projectFps = timelineActive ? (timeline?.fps ?? 30) : 30;
   const sourceDuration =
     timelineActive && timeline
-      ? Math.max(0, ...timeline.clips.map((c) => (c.start + c.duration) / 30))
+      ? timelineFrames(timeline) / projectFps
       : assets[template.manifest.duration.slot || 'main']?.duration || 0;
+  const mappedDuration = Math.max(
+    0,
+    Math.min(timelineActive ? timelineLimits.projectSeconds : timelineLimits.assetSeconds, sourceDuration)
+  );
   const timeMap = useMemo(
-    () => createTimeMap(editing.automation, Math.max(0, Math.min(3600, sourceDuration))),
-    [editing.automation, sourceDuration]
+    () => createTimeMap(editing.automation, mappedDuration, projectFps),
+    [editing.automation, mappedDuration, projectFps]
   );
   const identityMap = useMemo(
-    () => createTimeMap(undefined, Math.max(0, Math.min(3600, sourceDuration))),
-    [sourceDuration]
+    () => createTimeMap(undefined, mappedDuration, projectFps),
+    [mappedDuration, projectFps]
   );
   function viewParams() {
     let value: Record<string, unknown>;
@@ -182,6 +269,10 @@ export function useAppController(
     setActiveMode(active);
   }
   function applyEditorSnapshot(value: EditorSnapshot) {
+    requestedPreview.current = undefined;
+    setPreviewFailureKey('');
+    runningTimelineExport.current = undefined;
+    setInterruptedTimelineExport(undefined);
     setLastExport(null);
     setFailedExport(null);
     verifiedExport.current = undefined;
@@ -193,6 +284,7 @@ export function useAppController(
     setTimeline(value.timeline);
     setTemplate(value.template || defaultTemplate());
     setAssets(value.assets);
+    setMediaCatalog(value.mediaCatalog ?? emptyMediaCatalog());
     setTranscript(value.transcript);
     setParamsText(value.paramsText);
     setSubtitles(value.subtitles);
@@ -205,6 +297,7 @@ export function useAppController(
     setRender(null);
     setOutput('');
     setExportFingerprint('');
+    setExportQuality(undefined);
   }
   const editorProject = useEditorProject(
     login.workspace.id,
@@ -216,6 +309,7 @@ export function useAppController(
       timelineBook,
       template,
       assets,
+      mediaCatalog,
       transcript,
       paramsText,
       subtitles,
@@ -227,11 +321,13 @@ export function useAppController(
     operationReceipts
   );
   const [previewUrl, setPreviewUrl] = useState('');
+  const [previewSettings, setPreviewSettings] = useState<PreviewSettings>();
+  const [previewFailureKey, setPreviewFailureKey] = useState('');
   const [previewStarting, setPreviewStarting] = useState(false);
   const previewOperation = useRef(false);
   const [previewAttempt, setPreviewAttempt] = useState('');
   const [previewLoadedKey, setPreviewLoadedKey] = useState('');
-  const requestedPreview = useRef('');
+  const requestedPreview = useRef<{ key: string; timeline: boolean } | undefined>(undefined);
   const [editAssistantDirty, setEditAssistantDirty] = useState(false);
   const backgroundClose = useRef('');
   const [activeTask, setActiveTask] = useState('');
@@ -244,6 +340,7 @@ export function useAppController(
   const [speechProgress, setSpeechProgress] = useState('');
   const [output, setOutput] = useState('');
   const [exportFingerprint, setExportFingerprint] = useState('');
+  const [exportQuality, setExportQuality] = useState<ExportQuality>();
   const [models, setModels] = useState<Model[]>([]);
   const [jobs, setJobs] = useState<Job[]>([]);
   const [analysisActivity, setAnalysisActivity] = useState<AnalysisActivity>({
@@ -292,6 +389,7 @@ export function useAppController(
         outputId: string;
         audioSamples: number;
         scope: ExportScope;
+        quality?: QualityReport;
         candidateId?: string;
       })
     | undefined
@@ -302,7 +400,7 @@ export function useAppController(
   const pendingExport = useRef<
     | {
         target: MovieTarget;
-        scope: ExportScope;
+        submission: TimelineExportTarget;
         candidateId?: string;
         taskId?: string;
         resolve: (value: string) => void;
@@ -311,6 +409,8 @@ export function useAppController(
     | undefined
   >(undefined);
   const [lastExport, setLastExport] = useState<TemplateAttempt | null>(null);
+  const runningTimelineExport = useRef<TimelineExportAttempt | undefined>(undefined);
+  const [interruptedTimelineExport, setInterruptedTimelineExport] = useState<TimelineExportAttempt>();
   const [failedExport, setFailedExport] = useState<RenderEvent | null>(null);
   const exportSnapshot = {
     workspaceId: login.workspace.id,
@@ -321,6 +421,18 @@ export function useAppController(
   };
   const currentExport = useRef(exportSnapshot);
   currentExport.current = exportSnapshot;
+  // 编辑指纹包含活动时间线、字幕开关和素材。另用保存范围核对工作区、工程代次、修订和草稿。
+  const qualitySource = exportQuality?.source;
+  const qualityCurrent =
+    qualitySource &&
+    qualitySource.path === output &&
+    qualitySource.fingerprint === fingerprint &&
+    sameExport(qualitySource.scope, exportSnapshot) &&
+    !editorProject.dirty;
+  useLayoutEffect(() => {
+    // 工程一旦变化，即使随后撤销到相同内容，也只保留旧报告供查看。
+    if (exportQuality && qualitySource && !qualityCurrent) setExportQuality({ report: exportQuality.report });
+  }, [exportQuality, qualitySource, qualityCurrent]);
   const recovery = templateResume(lastExport, failedExport, exportSnapshot);
   const captionProblem = timelineActive && timeline ? subtitleReview(timeline, assets, editing.captions) : '';
   const generation = editorProject.generation;
@@ -355,33 +467,60 @@ export function useAppController(
       setBusy(pendingActions.current > 0);
     }
   }, []);
+  function stopTimelineExport(attempt: TimelineExportAttempt, cancelled: boolean) {
+    if (runningTimelineExport.current !== attempt) return;
+    runningTimelineExport.current = undefined;
+    attempt.stopped = cancelled ? 'cancelled' : 'failed';
+    if (attempt.progress?.completed) setInterruptedTimelineExport(attempt);
+  }
   useEffect(() => {
     let dispose: (() => void) | undefined;
     let mounted = true;
     authRef.current = { token, apiBase };
     dispose = listenOwnedRender('editor', (event) => {
       if (!mounted) return;
-      setRender(event);
+      const attempt = runningTimelineExport.current;
+      const awaiting = pendingExport.current;
+      const taskId = attempt?.taskId ?? awaiting?.taskId;
+      if (taskId && event.task_id !== taskId) return;
+      if (attempt && event.task_id) {
+        attempt.taskId = event.task_id;
+        const progress = segmentProgress(event);
+        if (progress) attempt.progress = progress;
+        if (event.type === 'result') runningTimelineExport.current = undefined;
+        else if (['error', 'cancelled', 'exit'].includes(event.type))
+          stopTimelineExport(attempt, attempt.cancelling || event.type === 'cancelled');
+      }
+      const chunks = attempt?.progress;
+      if (attempt?.stopped === 'cancelled') event = { type: 'cancelled', task_id: attempt.taskId };
+      setRender(
+        chunks
+          ? {
+              ...event,
+              completed_chunks: chunks.completed,
+              total_chunks: chunks.total,
+              reused_chunks: chunks.reused,
+            }
+          : event
+      );
       if (event.type === 'preview' && event.url) {
-        setPreviewLoadedKey(requestedPreview.current);
+        setPreviewLoadedKey(requestedPreview.current?.key ?? '');
         setPreviewUrl(event.url);
         setActiveTask(event.task_id || 'preview');
       }
-      const awaiting = pendingExport.current;
-      let rejectedResult = false;
-      if (
-        awaiting &&
-        (!awaiting.taskId || event.task_id === awaiting.taskId) &&
-        ['result', 'error', 'cancelled', 'exit'].includes(event.type)
-      ) {
+      const report = event.type === 'result' ? parseQuality(event.quality, event.verifiedFrames) : undefined;
+      let rejectedResult = event.type === 'result' && !!attempt && event.output !== attempt.path;
+      let outputId: string | undefined;
+      if (awaiting && ['result', 'error', 'cancelled', 'exit'].includes(event.type)) {
         pendingExport.current = undefined;
         const evidence = movieEvidence(awaiting.target, event);
-        if (evidence && sameExport(awaiting.scope, currentExport.current)) {
-          const outputId = crypto.randomUUID();
+        if (evidence && sameExport(awaiting.submission.scope, currentExport.current)) {
+          outputId = crypto.randomUUID();
           verifiedExport.current = {
             ...evidence,
             outputId,
-            scope: awaiting.scope,
+            scope: awaiting.submission.scope,
+            quality: report,
             candidateId: awaiting.candidateId,
           };
           setVerification({ outputId, checked: false });
@@ -395,25 +534,37 @@ export function useAppController(
         setError('导出回执与当前工程不一致，请核对文件。');
       } else if (event.type === 'result') {
         const resultPath = event.output || event.path || '';
+        const submission = attempt ?? awaiting?.submission;
         setLastExport(null);
         setFailedExport(null);
         setOutput(resultPath);
-        setExportFingerprint(exportingFingerprint.current);
+        setExportFingerprint(submission?.fingerprint ?? exportingFingerprint.current);
+        setExportQuality(
+          submission && report ? qualityForResult(submission, event, report, outputId) : undefined
+        );
         setActiveTask('');
         setNotice(
           'receiptSaved' in event && event.receiptSaved === false
             ? '文件已导出，本机核验记录未保存。请在关闭前核对成片。'
             : awaiting
               ? '文件已导出，请核对成片。'
-              : '视频已导出。原片与已有成片均保留。'
+              : /\.(srt|ass)$/i.test(resultPath)
+                ? '字幕文件已导出。'
+                : /\.(mp3|wav|m4a)$/i.test(resultPath)
+                  ? '音频文件已导出。'
+                  : '视频已导出。原片与已有成片均保留。'
         );
       }
       if (event.type === 'error') {
         if (event.resume_job) setFailedExport(event);
-        setError(safeMessage(event.message || event.error || '处理失败，请检查素材后重试。'));
+        if (!requestedPreview.current?.timeline)
+          setError(safeMessage(event.message || event.error || '处理失败，请检查素材后重试。'));
         setActiveTask('');
       }
       if (['result', 'error', 'cancelled', 'exit'].includes(event.type)) {
+        if ((event.type === 'error' || event.type === 'exit') && requestedPreview.current?.timeline)
+          setPreviewFailureKey(requestedPreview.current.key);
+        requestedPreview.current = undefined;
         setActiveTask('');
         setRenderMode('');
       }
@@ -581,12 +732,27 @@ export function useAppController(
       } {
     if (timelineActive) {
       const source = preview?.timeline ?? timeline;
-      if (!source?.clips.length) throw Error('请先添加剪辑片段');
+      if (!source || (!source.clips.length && !source.graphics?.length))
+        throw Error('请先添加剪辑片段或图文。');
+      if (!isTimelineFps(source.fps)) throw Error('时间线帧率无效，请重新打开工程。');
+      if (source.tracks.length > timelineLimits.tracks || source.clips.length > timelineLimits.clips)
+        throw Error('工程轨道或片段数量超出上限，请精简后重试。');
+      if (
+        source.clips.some((clip) => clip.start + clip.duration > source.fps * timelineLimits.projectSeconds)
+      )
+        throw Error('变速前的时间线不能超过 2 小时。');
       if (!validClipOverlaps(source.clips)) throw Error('同轨叠化无效，请检查片段的重叠区间。');
-      const used = Object.fromEntries(
-        [...new Set(source.clips.map((c) => c.asset))].map((id) => [id, assets[id]])
-      );
+      const graphics = validateGraphics(source.graphics, source.fps);
+      const slots = new Set(source.clips.map((clip) => clip.asset));
+      for (const layer of graphics) {
+        if (layer.kind !== 'image') continue;
+        if (assets[layer.asset]?.kind !== 'image') throw Error('图文中的图片素材缺失，请重新关联。');
+        slots.add(layer.asset);
+      }
+      const used = Object.fromEntries([...slots].map((id) => [id, assets[id]]));
       if (Object.values(used).some((a) => !a || a.missing)) throw Error('请重新关联缺失素材');
+      if (Object.values(used).some((asset) => (asset.duration ?? 0) > timelineLimits.assetSeconds))
+        throw Error('单个素材不能超过 60 分钟。');
       const { version, fps, width, height, tracks, clips, adjustments, master } = source;
       return {
         schema_version: 1,
@@ -599,6 +765,7 @@ export function useAppController(
           tracks,
           clips,
           ...(adjustments && { adjustments }),
+          ...(source.graphics && { graphics }),
           ...(master && { master }),
         },
         editing: preview
@@ -680,6 +847,7 @@ export function useAppController(
     setRender(null);
     setOutput('');
     setExportFingerprint('');
+    setExportQuality(undefined);
     setNotice('模板已切换，工程素材已保留；切回旧模板可恢复该版本的参数。');
   }
   async function loadSmartEditResult(
@@ -760,7 +928,7 @@ export function useAppController(
             Object.entries(next.assets).map(([slot, file]) => [slot, keepLibraryName(retained, file)])
           ),
         };
-        if (Object.keys(merged).length > 256 || libraryAssets(merged).length > 100)
+        if (Object.keys(merged).length > timelineLimits.assets)
           throw Error('当前工程没有足够的素材位置，请另建工程载入方案。');
         setAssets(merged);
         setTranscript(next.transcript);
@@ -828,7 +996,7 @@ export function useAppController(
   let previewKey = '',
     previewProblem = '';
   try {
-    previewKey = previewProcessKey(compose(), editorProject.generation);
+    previewKey = previewProcessKey({ ...compose(), previewSettings }, editorProject.generation);
   } catch (error) {
     previewProblem = safeMessage(error);
   }
@@ -838,6 +1006,8 @@ export function useAppController(
     setPreviewStarting(true);
     try {
       await cancelOwnedRender('editor');
+      requestedPreview.current = undefined;
+      setPreviewFailureKey('');
       setActiveTask('');
       setPreviewUrl('');
       setRenderMode('');
@@ -864,7 +1034,9 @@ export function useAppController(
     if (previewOperation.current || renderMode === 'export' || localAction.current || storage.changing)
       return;
     if (getMediaOwner() && getMediaOwner() !== 'editor') return;
-    const job = compose('', preview);
+    const source = compose('', preview);
+    // 预览偏好只属于当前工作台，不参与工程指纹、导出任务或分析任务。
+    const job = 'kind' in source && previewSettings ? { ...source, previewSettings } : source;
     previewOperation.current = true;
     setPreviewStarting(true);
     const key = previewProcessKey(
@@ -873,9 +1045,10 @@ export function useAppController(
       preview ? (candidateId ?? 'candidate') : undefined
     );
     setPreviewAttempt(key);
+    setPreviewFailureKey('');
     try {
       await cancelOwnedRender('editor');
-      requestedPreview.current = key;
+      requestedPreview.current = { key, timeline: 'kind' in job };
       setActiveTask('');
       setPreviewUrl('');
       setRender({ type: 'progress', message: '正在准备预览…' });
@@ -883,6 +1056,8 @@ export function useAppController(
       const id = await startOwnedRender('editor', { job, preview: true });
       setActiveTask(id);
     } catch (error) {
+      requestedPreview.current = undefined;
+      if ('kind' in job) setPreviewFailureKey(key);
       setRenderMode('');
       setRender({ type: 'error' });
       throw error;
@@ -895,7 +1070,37 @@ export function useAppController(
     if (pendingExport.current) pendingExport.current.taskId = taskId;
   }
   async function startExport(delivery?: Delivery) {
-    await exportMovie(undefined, undefined, undefined, undefined, delivery);
+    await exportMovie(undefined, undefined, undefined, undefined, { delivery });
+  }
+  function timelineExportStatus(delivery?: Delivery) {
+    const attempt = interruptedTimelineExport;
+    const canPause = Boolean(runningTimelineExport.current?.progress?.completed);
+    if (!attempt?.progress || !timelineActive || renderMode === 'export') return { canPause };
+    const matches = () =>
+      sameExport(attempt.scope, currentExport.current) &&
+      attempt.fingerprint === currentFingerprint.current &&
+      !editorProject.dirty &&
+      JSON.stringify(delivery) === JSON.stringify(attempt.delivery);
+    const changed = '工程或导出设置已变化，请重新导出。';
+    if (!matches()) return { canPause, message: changed };
+    const { completed, total } = attempt.progress;
+    return {
+      canPause,
+      message:
+        (attempt.stopped === 'cancelled' ? '已暂停' : '导出中断') +
+        '，已完成 ' +
+        completed +
+        '/' +
+        total +
+        ' 段。请选择新文件名，继续时会核对并复用分段。',
+      resume: async () => {
+        if (!matches()) throw Error(changed);
+        await exportMovie(undefined, undefined, undefined, undefined, {
+          delivery: attempt.delivery,
+          retry: attempt,
+        });
+      },
+    };
   }
   function chooseLibraryMediaFiles(sessionId: string, snapshotId: string) {
     return invoke<LocalAsset[] | null>('choose_library_media_files', { sessionId, snapshotId });
@@ -904,26 +1109,45 @@ export function useAppController(
     return invoke<LocalAsset[]>('import_library_media_files', { filePaths, sessionId, snapshotId });
   }
   async function cancelExport() {
-    await cancelOwnedRender('editor');
+    const attempt = runningTimelineExport.current;
+    if (attempt) attempt.cancelling = true;
+    try {
+      await cancelOwnedRender('editor');
+    } finally {
+      if (attempt) attempt.cancelling = false;
+    }
+    // 本机取消可能直接结束子进程，没有额外的 cancelled 事件。
+    if (attempt) stopTimelineExport(attempt, true);
     pendingExport.current?.reject(Error('已取消导出。'));
     pendingExport.current = undefined;
     setActiveTask('');
     setRenderMode('');
   }
+  async function verifyMovieFile({ path, expected, scope }: MovieFile, report?: QualityReport) {
+    const { workspaceId, id, revision } = scope;
+    let verified = false;
+    try {
+      const matches = await invoke<unknown>('verify_editor_movie', {
+        path,
+        expected,
+        workspaceId,
+        id,
+        revision,
+      });
+      verified = matches === true && sameExport(scope, currentExport.current);
+      return verified;
+    } catch {
+      throw Error('成片核验未完成，请检查文件和工程版本。');
+    } finally {
+      if (!verified && report)
+        setExportQuality((current) => (current?.report === report ? { report } : current));
+    }
+  }
   async function exportReceipt(outputId: string) {
     const value = verifiedExport.current;
     if (!value || value.outputId !== outputId || !sameExport(value.scope, currentExport.current)) return;
-    const { workspaceId, id, revision } = value.scope;
     setVerification({ outputId, checked: false });
-    const matches = await invoke<boolean>('verify_editor_movie', {
-      path: value.path,
-      expected: value.expected,
-      workspaceId,
-      id,
-      revision,
-    });
-    if (!matches || verifiedExport.current !== value || !sameExport(value.scope, currentExport.current))
-      return;
+    if (!(await verifyMovieFile(value, value.quality)) || verifiedExport.current !== value) return;
     setVerification({ outputId, checked: true });
     return {
       outputId,
@@ -931,24 +1155,39 @@ export function useAppController(
       audioSamples: value.audioSamples,
       subtitles: value.subtitles,
       fullDecode: true,
+      quality: value.quality,
     };
+  }
+  async function verifyQuality() {
+    if (!qualitySource || !qualityCurrent) return false;
+    const verified = qualitySource.outputId
+      ? await exportReceipt(qualitySource.outputId)
+      : await verifyMovieFile(qualitySource, exportQuality?.report);
+    return Boolean(verified) && qualitySource.fingerprint === currentFingerprint.current;
   }
   async function exportMovie(
     authorized?: () => boolean,
     checkSession?: () => Promise<void>,
     beforeStart?: () => void,
     outputPath?: string,
-    delivery?: Delivery
+    local?: { delivery?: Delivery; retry?: TimelineExportAttempt }
   ) {
     if (previewOperation.current || pendingExport.current || renderMode === 'export')
       throw Error('正在处理媒体，请稍后导出。');
-    if (subtitles && captionProblem) throw Error(captionProblem);
+    const delivery = local?.delivery;
+    const exportKind = delivery?.profile?.kind ?? 'video';
+    const primaryRequired =
+      delivery?.profile?.kind === 'subtitles'
+        ? !delivery.profile.trackId || delivery.profile.trackId === 'primary'
+        : exportKind === 'video' && subtitles && editing.caption_primary_enabled !== false;
+    if (primaryRequired && captionProblem) throw Error(captionProblem);
     const job = compose();
     if (delivery && (authorized || !('kind' in job))) throw Error('仅支持在多轨界面选择导出取景。');
     const solo = 'kind' in job && job.timeline.tracks.some((track) => track.solo);
     const verified =
       !delivery &&
       'kind' in job &&
+      job.timeline.fps === 30 &&
       !job.timeline.master?.muted &&
       job.timeline.clips.some(
         (clip) =>
@@ -961,13 +1200,15 @@ export function useAppController(
           )
       );
     if (authorized && !authorized()) throw Error('共享已结束。');
+    if (authorized && 'kind' in job && job.timeline.fps !== 30)
+      throw Error('当前工程帧率仅支持在工作台本地导出。');
     if (authorized && !verified) {
       // 外部仅收到约定的任务状态，具体原因在当前桌面显示。
       const message = '时间线没有可导出的有声片段，请检查静音、独奏、片段启用状态和素材原声。';
       setError(message);
       throw Error(message);
     }
-    const requestedFingerprint = currentFingerprint.current;
+    const requestedFingerprint = fingerprint;
     const saved = authorized
       ? undefined
       : !('kind' in job) || editorProject.dirty || !editorProject.id || !editorProject.revision
@@ -978,8 +1219,14 @@ export function useAppController(
       id: saved?.id ?? exportSnapshot.id,
       revision: saved?.revision ?? exportSnapshot.revision,
     };
-    const path = outputPath ?? (await invoke<string | null>('choose_output'));
+    const path =
+      outputPath ??
+      (await invoke<string | null>(
+        'choose_output',
+        delivery?.profile ? { extension: exportExtension(delivery.profile) } : undefined
+      ));
     if (!path) return;
+    if (local?.retry?.path === path) throw Error('请为继续导出选择新的文件名。');
     if (currentFingerprint.current !== requestedFingerprint || !sameExport(scope, currentExport.current)) {
       throw Error('选择保存位置期间工程已变化，请核对后重新导出。');
     }
@@ -990,7 +1237,9 @@ export function useAppController(
         id: scope.id,
         revision: scope.revision,
       });
-    setPreviewAttempt(previewProcessKey(job, editorProject.generation));
+    setPreviewAttempt(previewKey);
+    setPreviewFailureKey('');
+    requestedPreview.current = undefined;
     job.output.path = path;
     setLastExport(null);
     setFailedExport(null);
@@ -998,21 +1247,43 @@ export function useAppController(
     setActiveTask('');
     setPreviewUrl('');
     setOutput('');
+    setExportQuality(undefined);
     await checkSession?.();
     if (authorized && !authorized()) throw Error('共享已结束。');
-    exportingFingerprint.current = currentFingerprint.current;
+    exportingFingerprint.current = requestedFingerprint;
+    verifiedExport.current = undefined;
+    setVerification(undefined);
     setRender({ type: 'progress', message: '正在准备导出…' });
     setRenderMode('export');
+    const submission = {
+      scope,
+      sourceFps: projectFps,
+      fingerprint: requestedFingerprint,
+      delivery,
+      path,
+      frames: Math.max(1, Math.round(timeMap.duration * projectFps)),
+    };
+    const attempt: TimelineExportAttempt | undefined =
+      local && !authorized && !outputPath && 'kind' in job && saved ? submission : undefined;
     try {
       let complete: Promise<string> | undefined;
       const target = {
         path,
-        frames: Math.max(1, Math.round(timeMap.duration * 30)),
-        subtitles: subtitles && editing.captions.length > 0,
+        frames: submission.frames,
+        subtitles:
+          subtitles &&
+          ((editing.caption_primary_enabled !== false && editing.captions.length > 0) ||
+            Boolean(editing.caption_tracks?.some((track) => track.enabled && track.captions.length))),
       };
       if (verified) {
         complete = new Promise<string>((resolve, reject) => {
-          pendingExport.current = { scope, candidateId: editorProject.confirmedId, target, resolve, reject };
+          pendingExport.current = {
+            submission,
+            candidateId: editorProject.confirmedId,
+            target,
+            resolve,
+            reject,
+          };
         });
         // 启动回执可能晚于任务失败事件，先监听拒绝，后面仍向调用者报告失败。
         void complete.catch(() => undefined);
@@ -1028,9 +1299,13 @@ export function useAppController(
       const id = await startOwnedRender(
         'editor',
         {
-          job: delivery ? { ...job, delivery } : verified ? { ...job, verifyMovie: true } : job,
+          job: delivery
+            ? { ...job, delivery, ...(exportKind !== 'video' && { subtitles: false }) }
+            : verified
+              ? { ...job, verifyMovie: true }
+              : job,
           preview: false,
-          savedExport,
+          ...(savedExport && { savedExport }),
         },
         () => {
           if (
@@ -1039,9 +1314,13 @@ export function useAppController(
           )
             throw Error('工程已变化，请重新导出。');
           beforeStart?.();
+          // 在原生调用前绑定，进度和失败可能先于 start_render 的返回值到达。
+          setInterruptedTimelineExport(undefined);
+          runningTimelineExport.current = attempt;
         }
       );
       if (id && saved && !('kind' in job)) setLastExport({ ...exportSnapshot, ...saved, job, taskId: id });
+      if (id && attempt) attempt.taskId = id;
       bindExportTask(id);
       setActiveTask(id);
       if (complete) {
@@ -1053,12 +1332,14 @@ export function useAppController(
     } catch (error) {
       pendingExport.current = undefined;
       setRenderMode('');
-      setRender({ type: 'error' });
+      if (attempt) stopTimelineExport(attempt, false);
+      if (attempt?.stopped === 'cancelled') return;
+      if (!attempt?.progress) setRender({ type: 'error' });
       throw error;
     }
   }
   async function resumeExport() {
-    if (timelineActive) throw Error('多轨剪辑暂不支持续渲，请重新导出。');
+    if (timelineActive) throw Error('请在多轨导出设置中确认后继续导出。');
     if (!lastExport || !recovery.job) throw Error(recovery.message || '没有可继续的导出任务，请重新导出。');
     if (submitting.current || previewOperation.current || activeTask || getMediaOwner()) {
       throw Error('正在处理媒体任务，请稍后继续导出。');
@@ -1120,7 +1401,8 @@ export function useAppController(
   }
 
   async function transcribeMain() {
-    await transcribe(false);
+    // 用户主动点击本地转写时使用当前选择的模型。分析和重开工程仍可复用实录。
+    await transcribe(false, true);
   }
   async function analyzeSpeech(refresh = false, temporary = false) {
     return transcribe(true, refresh, temporary);
@@ -1274,6 +1556,7 @@ export function useAppController(
           checked: verification.checked,
           frames: receipt.frames,
           subtitles: receipt.subtitles,
+          quality: receipt.quality,
           confirmed: !!receipt.candidateId && receipt.candidateId === editorProject.confirmedId,
         }
       : undefined;
@@ -1281,9 +1564,17 @@ export function useAppController(
     timelineBook,
     setTimelineBook,
     movieReview,
+    exportQuality: exportQuality && {
+      report: exportQuality.report,
+      source:
+        qualityCurrent && qualitySource
+          ? { taskId: qualitySource.taskId, endFrame: qualitySource.endFrame, verify: verifyQuality }
+          : undefined,
+    },
     operationReceipts,
     captionProblem,
     exportRecovery: recovery,
+    timelineExportStatus,
     previewLoadedKey,
     editAssistantDirty,
     setEditAssistantDirty,
@@ -1303,6 +1594,9 @@ export function useAppController(
     aiDraftStore,
     templateChosen,
     templateDrafts,
+    previewSettings,
+    setPreviewSettings,
+    previewFailureKey,
     previewKey,
     previewAttempt,
     previewStarting,
@@ -1352,6 +1646,8 @@ export function useAppController(
     busy: busy || login.restoring || previewStarting,
     assets,
     setAssets,
+    mediaCatalog,
+    setMediaCatalog,
     transcript,
     setTranscript,
     paramsText,

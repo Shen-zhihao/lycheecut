@@ -9,7 +9,11 @@ export interface LocalAsset {
   asset_id?: string;
   missing?: boolean;
 }
-export interface TranscriptPart { start: number; end: number; text: string }
+export interface TranscriptPart {
+  start: number;
+  end: number;
+  text: string;
+}
 export interface RenderEvent {
   type: string;
   task_id?: string;
@@ -19,6 +23,7 @@ export interface RenderEvent {
   remainingSeconds?: number;
   message?: string;
   stage?: string;
+  backend?: string;
   url?: string;
   output?: string;
   path?: string;
@@ -27,11 +32,35 @@ export interface RenderEvent {
   resume_job?: string;
   completed_chunks?: number;
   total_chunks?: number;
+  reused_chunks?: number;
   language?: string;
   words?: TranscriptPart[];
   captions?: TranscriptPart[];
   text?: string;
   duration?: number;
+  verifiedFrames?: number;
+  quality?: unknown;
+}
+export function segmentProgress(event: RenderEvent) {
+  const { completed_chunks: completed, total_chunks: total, reused_chunks: reused } = event;
+  if (
+    typeof completed !== 'number' ||
+    !Number.isSafeInteger(completed) ||
+    completed < 0 ||
+    typeof total !== 'number' ||
+    !Number.isSafeInteger(total) ||
+    total < 1 ||
+    completed > total
+  )
+    return;
+  return {
+    completed,
+    total,
+    reused:
+      typeof reused === 'number' && Number.isSafeInteger(reused) && reused >= 0 && reused <= total
+        ? reused
+        : undefined,
+  };
 }
 export interface ComposeTask {
   editing?: import('../../packages/renderer/runtime/editing').Editing;
@@ -58,12 +87,17 @@ export interface ComposeTask {
   };
 }
 export function rendererAssets(assets: Record<string, LocalAsset>) {
-  return Object.fromEntries(Object.entries(assets).map(([slot, asset]) => [slot, {
-    path: asset.path,
-    kind: asset.kind,
-    ...(asset.asset_id ? { asset_id: asset.asset_id } : {}),
-    ...(asset.sha256 ? { sha256: asset.sha256 } : {})
-  }]));
+  return Object.fromEntries(
+    Object.entries(assets).map(([slot, asset]) => [
+      slot,
+      {
+        path: asset.path,
+        kind: asset.kind,
+        ...(asset.asset_id ? { asset_id: asset.asset_id } : {}),
+        ...(asset.sha256 ? { sha256: asset.sha256 } : {}),
+      },
+    ])
+  );
 }
 declare global {
   interface Window {
@@ -71,12 +105,14 @@ declare global {
       core: {
         convertFileSrc(path: string, protocol?: string): string;
         invoke<T>(command: string, args?: Record<string, unknown>): Promise<T>;
-        invoke<T>(command: string, bytes: ArrayBuffer, options: { headers: Record<string, string> }): Promise<T>;
+        invoke<T>(
+          command: string,
+          bytes: ArrayBuffer,
+          options: { headers: Record<string, string> }
+        ): Promise<T>;
       };
       event: {
-        listen<T>(name: string, handler: (event: {
-          payload: T;
-        }) => void): Promise<() => void>;
+        listen<T>(name: string, handler: (event: { payload: T }) => void): Promise<() => void>;
       };
       window: {
         getCurrentWindow(): {
@@ -84,9 +120,9 @@ declare global {
           toggleMaximize(): Promise<void>;
           close(): Promise<void>;
           startDragging(): Promise<void>;
-          onCloseRequested(handler: (event: {
-            preventDefault: () => void;
-          }) => void | Promise<void>): Promise<() => void>;
+          onCloseRequested(
+            handler: (event: { preventDefault: () => void }) => void | Promise<void>
+          ): Promise<() => void>;
         };
       };
     };
@@ -100,12 +136,56 @@ export function windowAction(action: 'minimize' | 'toggleMaximize' | 'close' | '
 }
 export function invoke<T>(command: string, args?: Record<string, unknown>): Promise<T> {
   if (!window.__TAURI__)
-    return Promise.reject(new Error('本地文件和视频导出请在桌面应用中使用。浏览器模式可编辑参数和连接接口服务。'));
-  if (command === 'upload_analysis' || command === 'upload_finished_output') return (async () => { const id = beginUpload(command === 'upload_analysis' ? '智能剪辑分析素材' : '本地成片', String(args?.operationId || crypto.randomUUID())); let stop: (() => void) | undefined; try { stop = await window.__TAURI__!.event.listen<{ operation_id: string; stage: string; bytes_sent?: number; total_bytes?: number }>(command === 'upload_analysis' ? 'analysis-progress' : 'upload-progress', e => { if (e.payload.operation_id === id) updateUpload(id, { stage: e.payload.stage === 'upload-confirming' ? '上传完成，正在处理' : e.payload.stage.startsWith('uploading') ? '正在上传' : '正在准备分析素材', sent: e.payload.bytes_sent, total: e.payload.total_bytes }) }); const result = await window.__TAURI__!.core.invoke<T>(command, args); finishUpload(id); return result } catch (e) { finishUpload(id, '上传未完成，请检查素材或连接。'); throw e } finally { stop?.() } })();
-  return window.__TAURI__.core.invoke<T>(command, args).catch(error => {
-    if (['choose_media', 'select_local_media', 'choose_work_directory'].includes(command) && /permission|denied|not allowed|capability|dialog/i.test(String(error)))
-      throw Error('文件选择器权限未启用，请重启应用后重试。若仍无法打开，请在系统设置中允许本应用访问文件与文件夹。');
+    return Promise.reject(
+      new Error('本地文件和视频导出请在桌面应用中使用。浏览器模式可编辑参数和连接接口服务。')
+    );
+  if (command === 'upload_analysis' || command === 'upload_finished_output')
+    return (async () => {
+      const id = beginUpload(
+        command === 'upload_analysis' ? '智能剪辑分析素材' : '本地成片',
+        String(args?.operationId || crypto.randomUUID())
+      );
+      let stop: (() => void) | undefined;
+      try {
+        stop = await window.__TAURI__!.event.listen<{
+          operation_id: string;
+          stage: string;
+          bytes_sent?: number;
+          total_bytes?: number;
+        }>(command === 'upload_analysis' ? 'analysis-progress' : 'upload-progress', (e) => {
+          if (e.payload.operation_id === id)
+            updateUpload(id, {
+              stage:
+                e.payload.stage === 'upload-confirming'
+                  ? '上传完成，正在处理'
+                  : e.payload.stage.startsWith('uploading')
+                    ? '正在上传'
+                    : '正在准备分析素材',
+              sent: e.payload.bytes_sent,
+              total: e.payload.total_bytes,
+            });
+        });
+        const result = await window.__TAURI__!.core.invoke<T>(command, args);
+        finishUpload(id);
+        return result;
+      } catch (e) {
+        finishUpload(id, '上传未完成，请检查素材或连接。');
+        throw e;
+      } finally {
+        stop?.();
+      }
+    })();
+  return window.__TAURI__.core.invoke<T>(command, args).catch((error) => {
+    if (
+      ['choose_media', 'select_local_media', 'choose_work_directory'].includes(command) &&
+      /permission|denied|not allowed|capability|dialog/i.test(String(error))
+    )
+      throw Error(
+        '文件选择器权限未启用，请重启应用后重试。若仍无法打开，请在系统设置中允许本应用访问文件与文件夹。'
+      );
     throw error;
   });
 }
-export const listenRender = (handler: (event: RenderEvent) => void) => window.__TAURI__?.event.listen<RenderEvent>('render-event', event => handler(event.payload)) ?? Promise.resolve(() => { });
+export const listenRender = (handler: (event: RenderEvent) => void) =>
+  window.__TAURI__?.event.listen<RenderEvent>('render-event', (event) => handler(event.payload)) ??
+  Promise.resolve(() => {});

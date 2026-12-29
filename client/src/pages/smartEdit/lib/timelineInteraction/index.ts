@@ -15,7 +15,7 @@ export { planRipple, type RippleMode } from './ripple.ts';
 
 export type TimelineMarker = NonNullable<Timeline['markers']>[number];
 export type RangePoint = 'in' | 'out' | 'clear';
-export type TrackSwitch = 'muted' | 'hidden' | 'solo' | 'locked';
+export type TrackSwitch = 'muted' | 'hidden' | 'solo' | 'locked' | 'syncLocked';
 
 export const markerColors = [
   { name: '蓝', color: '#2F5FD0' },

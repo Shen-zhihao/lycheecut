@@ -100,7 +100,7 @@ function SpeedControls({ app, editor }: Pick<PlaybackProps, 'app' | 'editor'>) {
           <Input
             type="number"
             min={1}
-            max={108000}
+            max={(timeline?.fps ?? 30) * 7200}
             step={1}
             value={draft?.field === 'duration' ? draft.text : (plan?.duration ?? clip.duration)}
             aria-invalid={draft?.field === 'duration' && !!problem}

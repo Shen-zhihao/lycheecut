@@ -37,7 +37,7 @@ export default function TimelineActions({
   const rippleAnchor = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
   const { t, ripple } = editing;
-  const full = t.tracks.length >= 8;
+  const full = t.tracks.length >= 24;
   const disabled =
     locked ||
     !editing.clip ||
@@ -202,7 +202,7 @@ export default function TimelineActions({
                 句。曲线、标记和入出点随主轨调整。
               </p>
             ) : (
-              <p>本次仅调整所选轨道。</p>
+              <p>主轨、字幕和标记保持原位。</p>
             )}
             <footer>
               <Button className="ripple-cancel" variant="secondary" size="sm" onClick={editing.cancelRipple}>

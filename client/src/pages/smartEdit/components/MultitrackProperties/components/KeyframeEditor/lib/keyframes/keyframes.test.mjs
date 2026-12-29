@@ -1,7 +1,22 @@
 // 用合成片段核对关键帧写入、裁剪偏移、可见通道与贝塞尔控制点。
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
-import { channelsFor, keyframeTrack, moveHandle } from './index.ts';
+import { registerHooks } from 'node:module';
+import { after, test } from 'node:test';
+
+const root = new URL(import.meta.url.split('/src/')[0] + '/src/');
+const hooks = registerHooks({
+  resolve(name, context, next) {
+    if (!name.startsWith('@/')) return next(name, context);
+    return {
+      shortCircuit: true,
+      url: new URL(name.slice(2) + (name.endsWith('.ts') ? '' : '/index.ts'), root).href,
+    };
+  },
+});
+after(() => hooks.deregister());
+const { channelsFor, keyframeTrack, moveHandle } = await import('./index.ts');
+const { keyframeBatch } = await import('./batch.ts');
+const { curveSamples } = await import('./curveSamples.ts');
 
 function setup(points = []) {
   const clip = {
@@ -90,15 +105,18 @@ test('向前延长片段可在负偏移区间打点和移动，界面时间仍�
 });
 
 test('延长片尾后超出存档上限的帧只能取样，不可写入，片段外的点不占用添加按钮', () => {
-  const extended = setup([{ frame: 108000, value: 50 }]);
-  extended.clip.effects.keyframeOffset = 107990;
-  const track = keyframeTrack(extended.editor, 'scale', extended.clip.start + 11);
+  const extended = setup([{ frame: 432000, value: 50 }]);
+  extended.clip.effects.keyframeOffset = 431990;
+  const track = keyframeTrack(extended.editor, 'scale', extended.clip.start + 11, undefined, 60);
   assert.ok(track.inside);
   assert.ok(track.addReason);
   track.add(90);
   track.move(11);
   assert.equal(extended.changes.length, 0);
-  assert.equal(keyframeTrack(extended.editor, 'scale', extended.clip.start + 9).add(100), true);
+  assert.equal(
+    keyframeTrack(extended.editor, 'scale', extended.clip.start + 9, undefined, 60).add(100),
+    true
+  );
   const { editor } = setup([{ frame: 0, value: 50 }]);
   assert.equal(keyframeTrack(editor, 'scale', 105).occupied, false);
 });
@@ -110,6 +128,22 @@ test('在保持段中间加点后，后半段继续保持到下一点', () => {
   ]);
   keyframeTrack(editor, 'scale', 130).add(50);
   assert.deepEqual(changes[0].keyframes.scale[1], { frame: 25, value: 50, curve: 'hold' });
+});
+
+test('各原生帧率均按两小时存档边界限制片头延长后的新增和移动', () => {
+  for (const fps of [24, 25, 30, 50, 60]) {
+    const limit = 7200 * fps;
+    const { editor, clip, changes } = setup([{ frame: limit - 1, value: 110 }]);
+    clip.effects.keyframeOffset = limit - 2;
+    const track = keyframeTrack(editor, 'scale', clip.start + 3, undefined, fps);
+    assert.equal(track.lastFrame, 2);
+    assert.equal(track.add(120), false);
+    assert.equal(track.move(3), false);
+    assert.equal(track.move(2), true);
+    assert.deepEqual(changes, [
+      { keyframes: { ...clip.effects.keyframes, scale: [{ frame: limit, value: 110 }] } },
+    ]);
+  }
 });
 
 test('选中点独立于播放头，移动保留该点的出点曲线，禁止重叠、越界及编辑片段外的点', () => {
@@ -220,6 +254,48 @@ test('拖拽限制控制点在单位方格中且横坐标不交叉，不改动�
   assert.deepEqual(moveHandle([0.12345, 0.5, 0.7, 0.8], 0, 0, -0.1), [0.12345, 0.4, 0.7, 0.8]);
 });
 
+test('跨通道整组移动只写一次，能占用同时移走的旧帧，原有插值、片外点和未选点可往返', () => {
+  const { editor, clip, changes } = setup([
+    { frame: 2, value: 95 },
+    { frame: 15, value: 100, curve: 'bezier', ease: [0.2, 0.6, 0.8, 0.9] },
+    { frame: 25, value: 150, curve: 'hold' },
+    { frame: 80, value: 125 },
+  ]);
+  clip.effects.reverse = true;
+  clip.effects.ramp = 'fastMiddle';
+  clip.effects.keyframes.x = [{ frame: 35, value: -7 }];
+  const before = structuredClone(clip);
+  const channels = channelsFor(false, true);
+  const batch = keyframeBatch(editor, channels, 25);
+  const selection = [
+    { channel: 'scale', frame: 15 },
+    { channel: 'scale', frame: 25 },
+    { channel: 'volume', frame: 25 },
+  ];
+  const move = batch.move(selection, 10);
+  assert.equal(move.problem, undefined);
+  assert.deepEqual(changes, []);
+  move.commit();
+  assert.equal(changes.length, 1);
+  assert.deepEqual(clip, before);
+  assert.deepEqual(changes[0], {
+    keyframes: {
+      scale: [
+        { frame: 2, value: 95 },
+        { frame: 25, value: 100, curve: 'bezier', ease: [0.2, 0.6, 0.8, 0.9] },
+        { frame: 35, value: 150, curve: 'hold' },
+        { frame: 80, value: 125 },
+      ],
+      volume: [{ frame: 35, value: -6 }],
+      x: [{ frame: 35, value: -7 }],
+    },
+  });
+  clip.effects.keyframes = JSON.parse(JSON.stringify(changes[0].keyframes));
+  const restore = keyframeBatch(editor, channels, 25).move(move.selection, -10);
+  restore.commit();
+  assert.deepEqual(changes[1].keyframes, before.effects.keyframes);
+});
+
 test('锁定、关闭效果或禁用片段都不接受增删、数值、时间和曲线写入', () => {
   for (const disable of [
     (editor) => {
@@ -246,5 +322,261 @@ test('锁定、关闭效果或禁用片段都不接受增删、数值、时间�
     track.setEase([0, 1, 0.8, 0.9]);
     track.remove();
     assert.deepEqual(changes, []);
+  }
+});
+
+test('任一通道发生碰撞、越界、只读、片外或过期选点时整组不写入', () => {
+  const { editor, clip, changes } = setup([
+    { frame: 5, value: 130 },
+    { frame: 15, value: 110 },
+    { frame: 74, value: 180 },
+  ]);
+  clip.effects.keyframes.volume.push({ frame: 30, value: -2 });
+  const channels = channelsFor(false, true);
+  const first = { channel: 'scale', frame: 15 };
+  const volume = { channel: 'volume', frame: 25 };
+  const selection = [first, volume];
+  const batch = keyframeBatch(editor, channels, 25);
+  for (const delta of [0, -1, 5, 50, 0.1, NaN, Infinity]) {
+    assert.ok(batch.move(selection, delta).problem, String(delta));
+  }
+  for (const invalid of [[], [first, first], [first, { ...volume, frame: 33 }], [{ ...first, frame: 5 }]]) {
+    assert.ok(batch.move(invalid, 11).problem);
+  }
+  assert.ok(keyframeBatch(editor, channelsFor(false, false), 25).move(selection, 1).problem);
+  for (const layer of [editor, clip, clip.effects]) {
+    layer.disabled = true;
+    assert.ok(keyframeBatch(editor, channels, 25).move(selection, 1).problem);
+    layer.disabled = false;
+  }
+  clip.effects.keyframeOffset = 179999;
+  clip.effects.keyframes.scale = [{ frame: 180000, value: 110 }];
+  assert.ok(keyframeBatch(editor, channels, 25).move([{ ...first, frame: 180000 }], 1).problem);
+  assert.deepEqual(changes, []);
+});
+
+test('预设从最早选点起算，跨帧率贴到播放头，负偏移与变速片段不再换算素材时钟', () => {
+  const source = setup([
+    { frame: 1, value: 130 },
+    { frame: 15, value: 100, curve: 'bezier', ease: [0.12, 0.3, 0.45, 0.9] },
+    { frame: 40, value: 130, curve: 'hold' },
+    { frame: 80, value: 140 },
+  ]);
+  const channels = channelsFor(false, true);
+  const preset = keyframeBatch(source.editor, channels, 25).copy([
+    { channel: 'volume', frame: 25 },
+    { channel: 'scale', frame: 40 },
+    { channel: 'scale', frame: 15 },
+  ]);
+  assert.deepEqual(source.changes, []);
+  assert.equal(preset.fps, 25);
+  assert.deepEqual(
+    preset.points.map(({ channel, frame }) => [channel, frame]),
+    [
+      ['scale', 0],
+      ['scale', 25],
+      ['volume', 10],
+    ]
+  );
+  source.clip.effects.keyframes.scale[1].ease[0] = 0;
+  const { clip, editor, changes } = setup([]);
+  clip.effects.keyframeOffset = -12;
+  clip.effects.reverse = true;
+  clip.effects.ramp = 'slowMiddle';
+  clip.sourceDuration = 150;
+  const before = structuredClone(clip);
+  const batch = keyframeBatch(editor, channels, 50);
+  const paste = batch.apply(preset, clip.start + 3);
+  assert.equal(paste.problem, undefined);
+  paste.commit();
+  assert.equal(changes.length, 1);
+  assert.deepEqual(changes[0], {
+    keyframes: {
+      scale: [
+        { frame: -9, value: 100, curve: 'bezier', ease: [0.12, 0.3, 0.45, 0.9] },
+        { frame: 41, value: 130, curve: 'hold' },
+      ],
+      volume: [
+        { frame: 11, value: -6 },
+        { frame: 25, value: -6 },
+      ],
+    },
+  });
+  assert.deepEqual(clip, before);
+  changes[0].keyframes.scale[0].ease[1] = 0;
+  batch.apply(preset, clip.start + 4).commit();
+  assert.deepEqual(changes[1].keyframes.scale[0].ease, [0.12, 0.3, 0.45, 0.9]);
+  assert.deepEqual(paste.selection, [
+    { channel: 'scale', frame: -9 },
+    { channel: 'scale', frame: 41 },
+    { channel: 'volume', frame: 11 },
+  ]);
+});
+
+test('预设整组校验目标通道、容量、时基、控点和舍入碰撞，失败时不覆盖也不部分粘贴', () => {
+  const { editor, clip, changes } = setup([{ frame: 20, value: 130 }]);
+  const before = structuredClone(clip);
+  const channels = channelsFor(false, true);
+  const scale = { channel: 'scale', frame: 0, value: 125 };
+  const volume = { channel: 'volume', frame: 10, value: -7, curve: 'hold' };
+  const preset = { fps: 24, points: [scale, volume] };
+  const batch = keyframeBatch(editor, channels, 24);
+  assert.match(batch.apply(preset, 120).problem, /音量/);
+  assert.match(batch.apply(preset, 125).problem, /缩放/);
+  for (const at of [119, 170, 179, 180, 122.5, NaN]) assert.ok(batch.apply(preset, at).problem);
+  for (const bad of [
+    { fps: 60, points: [scale, { ...scale, frame: 1 }] },
+    { fps: 24, points: [] },
+    { fps: 0, points: [scale] },
+    { fps: 24, points: [{ ...scale, frame: -1 }] },
+    { fps: 24, points: [{ ...scale, value: NaN }] },
+    { fps: 24, points: [{ ...scale, value: 301 }] },
+    { fps: 24, points: [{ ...scale, curve: 'jump' }] },
+    { fps: 24, points: [{ ...scale, curve: 'bezier', ease: [0.8, 0, 0.1, 1] }] },
+    { fps: 24, points: [{ ...scale, ease: [0, 1, 0.5] }] },
+  ])
+    assert.ok(batch.apply(bad, 121).problem);
+  assert.ok(keyframeBatch(editor, channelsFor(false, false), 24).apply(preset, 121).problem);
+  assert.ok(keyframeBatch(editor, channelsFor(true, true), 24).apply(preset, 121).problem);
+  for (const layer of [editor, clip, clip.effects]) {
+    layer.disabled = true;
+    assert.ok(keyframeBatch(editor, channels, 24).apply(preset, 121).problem);
+    delete layer.disabled;
+  }
+  assert.deepEqual(clip, before);
+  clip.effects.keyframes.scale = Array.from({ length: 32 }, (_, frame) => ({
+    frame: 100 + frame,
+    value: 120,
+  }));
+  assert.match(keyframeBatch(editor, channels, 24).apply(preset, 121).problem, /32/);
+  clip.effects.keyframeOffset = 172799;
+  clip.effects.keyframes = {};
+  assert.ok(keyframeBatch(editor, channels, 24).apply(preset, 120).problem);
+  assert.deepEqual(changes, []);
+});
+
+test('曲线图分清下降、保持跳变与贝塞尔，速度按相邻工程帧的实际差值计算', () => {
+  const start = { frame: -2, value: 150 };
+  const end = { frame: 2, value: 50 };
+  const linear = curveSamples(start, end, 25);
+  assert.deepEqual(linear.values, [150, 125, 100, 75, 50]);
+  assert.deepEqual(linear.speeds, [-625, -625, -625, -625]);
+  const held = curveSamples({ ...start, curve: 'hold' }, end, 50);
+  assert.deepEqual(held.values, [150, 150, 150, 150, 50]);
+  assert.deepEqual(held.speeds, [0, 0, 0, -5000]);
+  const eased = curveSamples({ ...start, curve: 'bezier', ease: [0.2, 0, 0.8, 1] }, end, 25);
+  assert.ok(Math.abs(eased.values[2] - 100) < 0.00001);
+  assert.ok(eased.speeds[0] > -625);
+  assert.ok(eased.speeds[1] < -625);
+  const long = curveSamples({ ...start, curve: 'hold' }, { ...end, frame: 400000 }, 60);
+  assert.ok(long.values.length <= 129);
+  assert.equal(long.values.at(-1), 50);
+  assert.equal(long.speeds.at(-1), -6000);
+  const single = curveSamples(start, { frame: -1, value: 150 }, 24);
+  assert.deepEqual(single.speeds, [0]);
+});
+
+test('在贝塞尔段按播放头取样加点，左右仍为贝塞尔且旧曲线逐帧不漂移', async () => {
+  const { sampleKeyframes } = await import('@/pages/smartEdit/lib/timelineInteraction/runtime.ts');
+  for (const ease of [undefined, [0, 0, 0, 1], [0.4, 0, 0.6, 1], [0.8, 0.6, 0.95, 0.7]]) {
+    const points = [
+      { frame: 15, value: 180, curve: 'bezier', ...(ease && { ease }) },
+      { frame: 65, value: 70, curve: 'hold' },
+    ];
+    const { editor, changes } = setup(points);
+    const before = structuredClone(points);
+    const track = keyframeTrack(editor, 'scale', 140, undefined, 25);
+    assert.equal(track.add(sampleKeyframes(points, 35, 100)), true);
+    assert.equal(changes.length, 1);
+    const updated = changes[0].keyframes.scale;
+    assert.deepEqual(
+      updated.map(({ curve }) => curve),
+      ['bezier', 'bezier', 'hold']
+    );
+    for (let frame = 15; frame <= 65; frame++) {
+      assert.ok(
+        Math.abs(sampleKeyframes(points, frame, 0) - sampleKeyframes(updated, frame, 0)) < 0.00001,
+        String(frame)
+      );
+    }
+    assert.deepEqual(points, before);
+  }
+});
+
+test('相同帧在不同通道复用同一个点对象时，不能误删未选的同帧点', () => {
+  const shared = { frame: 15, value: 42, curve: 'linear' };
+  const { clip, editor, changes } = setup([shared]);
+  clip.effects.keyframes.x = [shared, { frame: 25, value: -5 }];
+  const plan = keyframeBatch(editor, channelsFor(false, true), 30).move(
+    [
+      { channel: 'scale', frame: 15 },
+      { channel: 'x', frame: 25 },
+    ],
+    1
+  );
+  plan.commit();
+  assert.deepEqual(changes[0].keyframes.x, [shared, { frame: 26, value: -5 }]);
+  assert.deepEqual(changes[0].keyframes.scale, [{ ...shared, frame: 16 }]);
+});
+
+test('片外贝塞尔起点或超出原生范围的分段控点会提示，仍可加点且不写非法曲线', async () => {
+  const { sampleKeyframes } = await import('@/pages/smartEdit/lib/timelineInteraction/runtime.ts');
+  for (const start of [
+    { frame: 5, value: 120, curve: 'bezier' },
+    { frame: 15, value: 120, curve: 'bezier', ease: [0.25, 1, 0.75, 0] },
+  ]) {
+    const points = [start, { frame: 55, value: 150 }];
+    const { editor, changes } = setup(points);
+    const track = keyframeTrack(editor, 'scale', 150, undefined, 30);
+    assert.match(track.addWarning, /重新插值/);
+    assert.ok(track.add(sampleKeyframes(points, track.frame, 100)));
+    const updated = changes[0].keyframes.scale;
+    assert.deepEqual(updated[0], start);
+    assert.equal(updated[1].curve, 'bezier');
+    assert.ok(updated[1].ease.every((value) => value >= 0 && value <= 1));
+  }
+});
+
+test('六通道满载可移动并按原生工程时基重开，预设换算引发同帧碰撞时给出可操作的原因', async () => {
+  const { emptyTimeline } = await import('@/domain/timeline');
+  const { readTimeline } = await import('@/domain/timelineBook');
+  const { visibleKeyframes } = await import('./batch.ts');
+  const channels = channelsFor(false, true);
+  for (const fps of [24, 25, 30, 50, 60]) {
+    const { clip, editor, changes } = setup();
+    Object.assign(clip, { asset: 'synthetic', track: 'v1', fade_in: 0, fade_out: 0 });
+    clip.effects.keyframeOffset = -20;
+    clip.effects.keyframes = Object.fromEntries(
+      channels.map((channel) => [
+        channel,
+        Array.from({ length: 32 }, (_, index) => ({
+          frame: index - 20,
+          value: channel === 'volume' ? -1 - index : 10 + index,
+          curve: ['linear', 'bezier', 'hold'][index % 3],
+          ...(index % 3 === 1 && { ease: [0.3, 0, 0.7, 1] }),
+        })),
+      ])
+    );
+    const selection = visibleKeyframes(clip, channels);
+    assert.equal(selection.length, 192);
+    const batch = keyframeBatch(editor, channels, fps);
+    const move = batch.move(selection, 28);
+    move.commit();
+    const timeline = {
+      ...emptyTimeline(fps),
+      clips: [{ ...clip, effects: { ...clip.effects, ...changes[0] } }],
+    };
+    const reopened = readTimeline(JSON.parse(JSON.stringify(timeline))).clips[0];
+    keyframeBatch({ ...editor, clip: reopened }, channels, fps)
+      .move(move.selection, -28)
+      .commit();
+    assert.deepEqual(changes[1].keyframes, clip.effects.keyframes);
+    if (fps === 60) {
+      const target = setup();
+      target.clip.effects.keyframes = {};
+      const paste = keyframeBatch(target.editor, channels, 24).apply(batch.copy(selection), 120);
+      assert.match(paste.problem, /帧率/);
+      assert.deepEqual(target.changes, []);
+    }
   }
 });

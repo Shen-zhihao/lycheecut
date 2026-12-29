@@ -9,7 +9,10 @@ export {
 export {
   captionHighlightColor,
   normalizeCaptions,
+  normalizeCaptionTracks,
+  maxLanguageCaptionTracks,
   remapCaptions,
 } from '../../../../../../packages/renderer/runtime/editing.js';
+export { captionDisplayEnd } from '../../../../../../packages/renderer/runtime/caption-layer.js';
 export { sampleKeyframes } from '../../../../../../packages/renderer/runtime/clipKeyframes.js';
 export { validClipOverlaps } from '../../../../../../packages/renderer/runtime/timelineBounds.js';

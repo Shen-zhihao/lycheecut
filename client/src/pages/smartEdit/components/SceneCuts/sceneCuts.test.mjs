@@ -12,9 +12,8 @@ const hooks = registerHooks({
 });
 after(() => hooks.deregister());
 const { emptyTimeline } = await import('@/domain/timeline');
-const { sceneSource, analyzeScenes, applyScenes } = await import(
-  '@/pages/smartEdit/components/SceneCuts/lib/sceneAnalysis'
-);
+const { sceneSource, analyzeScenes, applyScenes } =
+  await import('@/pages/smartEdit/components/SceneCuts/lib/sceneAnalysis');
 
 function project() {
   const timeline = emptyTimeline();
@@ -136,9 +135,9 @@ test('拒绝伪造或越界候选，跳过两侧转场、画面和独立声音�
   assert.equal(writes[0].clips.length, 6);
 });
 
-test('片段上限按整个时间线计算，超出时不写部分结果，正好 100 段允许确认', async () => {
+test('片段上限按整个时间线计算，超出时不写部分结果，正好 1000 段允许确认', async () => {
   const { app, timeline, clip, writes } = project();
-  for (let index = 0; index < 97; index++)
+  for (let index = 0; index < 997; index++)
     timeline.clips.push({
       ...clip,
       track: 'a1',
@@ -149,7 +148,7 @@ test('片段上限按整个时间线计算，超出时不写部分结果，正�
   assert.ok(applyScenes(app, clip, false, review, new Set(review.frames)));
   assert.equal(writes.length, 0);
   assert.equal(applyScenes(app, clip, false, review, new Set([350])), '');
-  assert.equal(writes[0].clips.length, 100);
+  assert.equal(writes[0].clips.length, 1000);
   assert.equal(typeof sceneSource(app, writes[0].clips[1], false), 'string');
 });
 

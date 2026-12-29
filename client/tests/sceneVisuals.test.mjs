@@ -21,7 +21,7 @@ test('场景检测只接受有界且对齐到工程帧的视频区间，保留�
     { kind: 'image' },
     { count: 2 },
     { start: -1 },
-    { end: 601 },
+    { end: 3601 },
     { start: 0.01 },
     { end: 0.09 },
     { end: 1 / 30 },
@@ -116,9 +116,8 @@ test(
     });
     try {
       const { emptyTimeline } = await import('@/domain/timeline');
-      const { sceneSource, analyzeScenes, applyScenes } = await import(
-        '@/pages/smartEdit/components/SceneCuts/lib/sceneAnalysis'
-      );
+      const { sceneSource, analyzeScenes, applyScenes } =
+        await import('@/pages/smartEdit/components/SceneCuts/lib/sceneAnalysis');
       const directory = mkdtempSync(join(tmpdir(), 'cc-scene-cuts-seam-'));
       try {
         const path = join(directory, 'seam.mp4');

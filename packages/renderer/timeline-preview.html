@@ -1,359 +1,737 @@
 <!doctype html>
-<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>多轨预览</title>
-<style>@font-face{font-family:"Noto Sans SC";src:url("caption-font.ttf")} .video-stage{position:relative;flex:1;min-height:0;overflow:hidden;display:grid;place-items:center}.video-stage video{position:absolute;inset:0;height:100%;width:100%;object-fit:contain}#caption-stage{position:absolute;pointer-events:none;transform-origin:0 0}body{margin:0;background:#101114;color:#eee;font:13px system-ui;display:flex;flex-direction:column;height:100vh}video{width:100%;flex:1;min-height:0;object-fit:contain}footer{padding:12px;display:flex;align-items:center;gap:12px}button{background:#303238;border:0;color:inherit;border-radius:5px;padding:8px}input{flex:1}#state{padding:0 12px 8px;color:#b8bbc3}body.embedded footer{display:none}body.embedded #state:empty{display:none}
-#resume{position:absolute;z-index:1;cursor:pointer;padding:10px 18px;border:1px solid currentColor;border-radius:18px}
-#resume:focus-visible{outline:2px solid currentColor;outline-offset:3px}
-</style>
-<div class="video-stage"><video id="video" playsinline></video><button id="resume" hidden>点击播放</button><div id="caption-stage"><div id="caption"></div></div></div><footer><button id="play">播放</button><input aria-label="定位帧" id="seek" type="range" min="0" step="1"><span id="time"></span></footer><div id="state" role="status"></div>
-<script type="module">
-import { paintCaption } from "./caption-layer.js";
-import { createTimeMap } from "./automation.js";
-import { normalizeEditing, remapCaptions } from "./editing.js";
-const editing = __EDITING__, clockMap = createTimeMap(editing.automation, editing.sourceDuration);
-const originalClock = createTimeMap(undefined, editing.sourceDuration);
-let captionVersion = 0, captionError = 0;
-function updateCaptions(data) {
-  if (!Number.isSafeInteger(data.version) || data.version <= Math.max(captionVersion, captionError)) return;
-  try {
-    if (typeof data.enabled !== 'boolean' || !Array.isArray(data.captions) ||
-      !data.style || typeof data.style !== 'object' || Array.isArray(data.style)) throw Error();
-    const normalized = normalizeEditing({ captions: data.captions, caption_style: data.style });
-    const mapped = remapCaptions(normalized.captions, originalClock, clockMap);
-    Object.assign(editing, { captions: mapped, style: normalized.caption_style, enabled: data.enabled });
-    captionFrame();
-    captionVersion = data.version;
-    captionError = 0;
-  } catch {
-    captionError = data.version;
-  }
-  notify();
-}
-function captionFrame() { const parent = document.querySelector(".video-stage"), stage = document.getElementById("caption-stage"), scale = Math.min(parent.clientWidth / editing.width, parent.clientHeight / editing.height); Object.assign(stage.style, { width: editing.width + "px", height: editing.height + "px", left: (parent.clientWidth - editing.width * scale) / 2 + "px", top: (parent.clientHeight - editing.height * scale) / 2 + "px", transform: "scale(" + scale + ")" }); paintCaption(document.getElementById("caption"), editing.captions, displayed / 30, editing.style, editing.enabled); }
-window.addEventListener("resize", () => captionFrame());
-const total = __DURATION__, prefix = '__PREFIX__', seek = document.getElementById('seek'), play = document.getElementById('play'), state = document.getElementById('state'), time = document.getElementById('time');
-const params = new URLSearchParams(location.search), previewId = params.get('previewId');
-const resume = document.getElementById('resume');
-seek.max = total - 1;
-if (params.get('hostControls') === '1') document.body.classList.add('embedded');
-let video = document.getElementById('video');
-let base = 0, controller, blob, sequence = 0, seekId = 0, desired = false, hostOrigin = null;
-let displayed = 0, target = null, error = '', dragging = false, hasPicture = false;
-let loopRange, loopTick, videoTick, animationTick, stalledAt, pictureTime = 0, seekTimeout, playAttempt = 0;
-const clamp = frame => Math.max(0, Math.min(total - 1, frame));
-const frameAt = seconds => clamp(base + Math.floor(seconds * 30 + .001));
-function stopLoop() {
-  cancelAnimationFrame(loopTick);
-  loopRange = undefined;
-}
-function checkLoop() {
-  if (!loopRange) return;
-  if (desired && target === null && (video.ended || base + video.currentTime * 30 >= loopRange.endFrame)) {
-    locate(loopRange.frame, true);
-  }
-  loopTick = requestAnimationFrame(checkLoop);
-}
-function notify() {
-  play.textContent = desired ? '暂停' : '播放';
-  seek.value = target ?? displayed;
-  if (!hostOrigin) return;
-  const mediaReady = !captionError && hasPicture && resume.hidden && !dragging && target === null && !video.seeking && !error && !video.error && video.readyState >= 2;
-  parent.postMessage({
-    type: 'likeai-preview-state', previewId, seekId, captionVersion, captionError, ready: true, mediaReady, looping: Boolean(loopRange),
-    frame: displayed, source_time: clockMap.toSource(displayed / 30), target, playing: desired, duration: total / 30, fps: 30, error
-  }, hostOrigin);
-}
-function present(frame, mediaTime) {
-  displayed = frame;
-  pictureTime = mediaTime;
-  hasPicture = true;
-  stalledAt = undefined;
-  captionFrame();
-  time.textContent = (displayed / 30).toFixed(2) + ' / ' + (total / 30).toFixed(2) + ' 秒';
-  notify();
-}
-function stopFrameUpdates() {
-  if (videoTick !== undefined) video.cancelVideoFrameCallback(videoTick);
-  if (animationTick !== undefined) cancelAnimationFrame(animationTick);
-  clearTimeout(seekTimeout);
-  videoTick = animationTick = seekTimeout = stalledAt = undefined;
-}
-function fail(message) {
-  stopLoop();
-  stopFrameUpdates();
-  sequence++;
-  resume.hidden = true;
-  controller?.abort();
-  error = message;
-  state.textContent = message;
-  desired = dragging = hasPicture = false;
-  target = null;
-  video.pause();
-  notify();
-}
-function startPlayback() {
-  const turn = sequence, attempt = ++playAttempt;
-  resume.hidden = true;
-  video.play().catch(reason => {
-    if (turn !== sequence || attempt !== playAttempt || !desired) return;
-    if (reason.name === 'NotAllowedError') {
-      desired = false;
-      resume.hidden = false;
-      state.textContent = '请在预览画面内点击播放。';
+<html lang="zh-CN">
+  <meta charset="utf-8" /><meta name="viewport" content="width=device-width" /><title>多轨预览</title>
+  <style>
+    @font-face {
+      font-family: 'Noto Sans SC';
+      src: url('caption-font.ttf');
+    }
+    .video-stage {
+      position: relative;
+      flex: 1;
+      min-height: 0;
+      overflow: hidden;
+      display: grid;
+      place-items: center;
+    }
+    .video-stage video {
+      position: absolute;
+      inset: 0;
+      height: 100%;
+      width: 100%;
+      object-fit: contain;
+    }
+    #caption-stage {
+      position: absolute;
+      pointer-events: none;
+      transform-origin: 0 0;
+    }
+    body {
+      margin: 0;
+      background: #101114;
+      color: #eee;
+      font: 13px system-ui;
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+    }
+    video {
+      width: 100%;
+      flex: 1;
+      min-height: 0;
+      object-fit: contain;
+    }
+    footer {
+      padding: 12px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    button {
+      background: #303238;
+      border: 0;
+      color: inherit;
+      border-radius: 5px;
+      padding: 8px;
+    }
+    input {
+      flex: 1;
+    }
+    #state {
+      padding: 0 12px 8px;
+      color: #b8bbc3;
+    }
+    body.embedded footer {
+      display: none;
+    }
+    body.embedded #state:empty {
+      display: none;
+    }
+    #resume {
+      position: absolute;
+      z-index: 1;
+      cursor: pointer;
+      padding: 10px 18px;
+      border: 1px solid currentColor;
+      border-radius: 18px;
+    }
+    #resume:focus-visible {
+      outline: 2px solid currentColor;
+      outline-offset: 3px;
+    }
+  </style>
+  <div class="video-stage">
+    <video id="video" playsinline></video><button id="resume" hidden>点击播放</button>
+    <div id="caption-stage"><div id="caption"></div></div>
+  </div>
+  <footer>
+    <button id="play">播放</button><input aria-label="定位帧" id="seek" type="range" min="0" step="1" /><span
+      id="time"
+    ></span>
+  </footer>
+  <div id="state" role="status"></div>
+  <script type="module">
+    import { captionRows, paintCaption, visibleCaptionTracks } from './caption-layer.js';
+    import { createTimeMap } from './automation.js';
+    import { normalizeEditing, remapCaptions } from './editing.js';
+    const editing = __EDITING__;
+    const fps = editing.fps ?? 30;
+    const clockMap = createTimeMap(editing.automation, editing.sourceDuration, fps);
+    const originalClock = createTimeMap(undefined, editing.sourceDuration, fps);
+    const stage = document.getElementById('caption-stage');
+    let layers = [];
+    function setCaptions(data) {
+      const normalized = normalizeEditing({
+        captions: data.captions,
+        caption_primary_enabled: data.caption_primary_enabled,
+        caption_tracks: data.caption_tracks,
+        caption_style: data.style,
+      });
+      const tracks = visibleCaptionTracks(normalized);
+      const rows = captionRows(tracks, editing.width, editing.height);
+      const primary = document.getElementById('caption');
+      const next = rows.map((row, index) => ({
+        ...row,
+        fps,
+        layer: index === 0 ? primary : document.createElement('div'),
+        captions: remapCaptions(row.captions, originalClock, clockMap),
+      }));
+      primary.hidden = true;
+      stage.replaceChildren(primary, ...next.slice(1).map((row) => row.layer));
+      layers = next;
+      editing.enabled = data.enabled;
+    }
+    setCaptions(editing);
+    let captionVersion = 0,
+      captionError = 0;
+    function updateCaptions(data) {
+      if (!Number.isSafeInteger(data.version) || data.version <= Math.max(captionVersion, captionError))
+        return;
+      try {
+        if (
+          typeof data.enabled !== 'boolean' ||
+          !Array.isArray(data.captions) ||
+          !data.style ||
+          typeof data.style !== 'object' ||
+          Array.isArray(data.style)
+        )
+          throw Error();
+        setCaptions(data);
+        captionFrame();
+        captionVersion = data.version;
+        captionError = 0;
+      } catch {
+        captionError = data.version;
+      }
       notify();
-    } else fail('播放未能开始，请从这里重新加载。');
-  });
-}
-function followFrames() {
-  if (video.paused || video.ended || target !== null || !desired) return;
-  const turn = sequence;
-  const onFrame = (_now, metadata) => {
-    if (turn !== sequence || video.paused || !desired || target !== null) return;
-    videoTick = animationTick = undefined;
-    const mediaTime = metadata?.mediaTime ?? video.currentTime;
-    const frame = frameAt(mediaTime);
-    if (loopRange && frame >= loopRange.endFrame) {
-      locate(loopRange.frame, true);
-      return;
     }
-    if (video.readyState >= 2 && !video.seeking && frame !== displayed) present(frame, mediaTime);
-    followFrames();
-  };
-  if (typeof video.requestVideoFrameCallback === 'function') videoTick = video.requestVideoFrameCallback(onFrame);
-  else animationTick = requestAnimationFrame(onFrame);
-}
-// 同一媒体时钟前进但呈现帧长期不更新时停止音画。静止镜头的帧时间仍持续变化。
-const watchdog = setInterval(() => {
-  if (!desired || target !== null || video.paused || video.seeking || video.ended || video.readyState < 3 || document.hidden ||
-    typeof video.requestVideoFrameCallback !== 'function' || video.currentTime - pictureTime < .4) {
-    stalledAt = undefined;
-    return;
-  }
-  stalledAt ??= video.currentTime;
-  if (video.currentTime - stalledAt >= .25) fail('画面更新停滞，已暂停音画。请从这里重新加载。');
-}, 100);
-function bindMedia() {
-  const media = video;
-  media.onplaying = () => {
-    if (media !== video || target !== null || !desired) return;
-    stopFrameUpdates();
-    followFrames();
-    notify();
-  };
-  media.onwaiting = () => { if (media === video) { stalledAt = undefined; notify(); } };
-  media.onpause = () => {
-    if (media !== video || !media.paused || target !== null) return;
-    stopFrameUpdates();
-    notify();
-  };
-  media.onended = () => {
-    if (media !== video || !media.ended || target !== null || !desired) return;
-    if (loopRange) { locate(loopRange.frame, true); return; }
-    desired = false;
-    if (frameAt(media.currentTime) < total - 1) { fail('预览提前中断，请从这里重新加载。'); return; }
-    present(total - 1, media.currentTime);
-  };
-  media.onerror = () => {
-    if (media === video && media.error) fail('媒体预览不可用，请检查素材后重新加载。');
-  };
-}
-bindMedia();
-function buffered(frame, endFrame = frame + 1) {
-  if (!blob || video.error || !hasPicture || controller?.signal.aborted) return false;
-  if (editing.static_media) return true;
-  const seconds = (frame - base) / 30;
-  for (let i = 0; i < video.buffered.length; i++) {
-    if (seconds >= video.buffered.start(i) && (endFrame - base) / 30 <= video.buffered.end(i) + .0001) return true;
-  }
-  return false;
-}
-function releaseStream() {
-  controller?.abort();
-  video.pause();
-  video.removeAttribute('src');
-  video.load();
-  if (blob && !editing.static_media) URL.revokeObjectURL(blob);
-  blob = undefined;
-}
-function beginStream(frame) {
-  releaseStream();
-  const next = document.createElement('video');
-  next.id = 'video';
-  next.playsInline = true;
-  video.replaceWith(next);
-  video = next;
-  bindMedia();
-  hasPicture = false;
-  base = editing.static_media ? 0 : frame;
-  controller = new AbortController();
-  if (editing.static_media) {
-    blob = editing.static_media;
-    video.src = blob;
-  } else {
-    void readStream(frame, controller.signal);
-  }
-}
-async function readStream(frame, signal) {
-  const media = new MediaSource();
-  blob = URL.createObjectURL(media);
-  video.src = blob;
-  try {
-    await new Promise((resolve, reject) => {
-      const abort = () => { media.removeEventListener('sourceopen', ready); reject(signal.reason); };
-      const ready = () => { signal.removeEventListener('abort', abort); resolve(); };
-      media.addEventListener('sourceopen', ready, { once: true });
-      signal.addEventListener('abort', abort, { once: true });
-    });
-    if (signal.aborted) return;
-    const mime = 'video/mp4; codecs="avc1.42c01f, mp4a.40.2"';
-    if (!MediaSource.isTypeSupported(mime)) throw Error();
-    const source = media.addSourceBuffer(mime);
-    const response = await fetch(prefix + 'stream?frame=' + frame, { signal });
-    if (!response.ok) throw Error();
-    const reader = response.body.getReader();
-    const operation = fn => new Promise((resolve, reject) => {
-      const clean = () => { source.removeEventListener('updateend', ok); source.removeEventListener('error', failed); signal.removeEventListener('abort', abort); };
-      const ok = () => { clean(); resolve(); };
-      const failed = event => { clean(); reject(event); };
-      const abort = () => failed(signal.reason);
-      source.addEventListener('updateend', ok, { once: true });
-      source.addEventListener('error', failed, { once: true });
-      signal.addEventListener('abort', abort, { once: true });
-      try { fn(); } catch (reason) { failed(reason); }
-    });
-    while (!signal.aborted) {
-      const until = loopRange ? Math.min((loopRange.endFrame - base) / 30 + .2, video.currentTime + 5)
-        : video.currentTime + (desired ? 5 : 2);
-      if (source.buffered.length && source.buffered.end(0) > until) {
-        await new Promise(resolve => setTimeout(resolve, 80));
-        continue;
-      }
-      const { done, value } = await reader.read();
-      if (done || signal.aborted) break;
-      const discardBefore = video.currentTime - 10;
-      if (source.buffered.length && video.currentTime > 15 && source.buffered.start(0) < discardBefore) {
-        await operation(() => source.remove(0, discardBefore));
-      }
-      if (!signal.aborted) await operation(() => source.appendBuffer(value));
+    function captionFrame() {
+      const parent = document.querySelector('.video-stage'),
+        scale = Math.min(parent.clientWidth / editing.width, parent.clientHeight / editing.height);
+      Object.assign(stage.style, {
+        width: editing.width + 'px',
+        height: editing.height + 'px',
+        left: (parent.clientWidth - editing.width * scale) / 2 + 'px',
+        top: (parent.clientHeight - editing.height * scale) / 2 + 'px',
+        transform: 'scale(' + scale + ')',
+      });
+      for (const row of layers)
+        paintCaption(row.layer, row.captions, displayed / fps, row.style, editing.enabled, row);
     }
-    if (!signal.aborted && media.readyState === 'open') media.endOfStream();
-  } catch {
-    if (!signal.aborted) fail('预览读取失败，请从这里重新加载。');
-  }
-}
-// 拖动时只尝试同版缓冲，松手或逐帧时才为未命中的目标精确开流。
-function locate(frame, playing, scrub = false) {
-  if (!Number.isSafeInteger(frame)) return;
-  resume.hidden = true;
-  frame = clamp(frame);
-  const turn = ++sequence;
-  video.oncanplay = null;
-  stopFrameUpdates();
-  desired = playing;
-  dragging = scrub;
-  target = frame;
-  video.pause();
-  // 循环的末帧不属于试听区间。只有完整区间可用时，才在同一媒体上回到相对流首帧的起点。
-  const reuse = buffered(frame, loopRange?.endFrame);
-  error = '';
-  state.textContent = scrub ? '' : '正在读取目标帧';
-  notify();
-  if (scrub && !reuse) return;
-  if (!reuse) beginStream(frame);
-  const media = video;
-  const active = () => turn === sequence && target === frame && video === media;
-  const finish = mediaTime => {
-    if (!active() || media.seeking || media.readyState < 2 || frameAt(mediaTime) !== frame) return;
-    clearTimeout(seekTimeout);
-    media.onseeked = media.onloadeddata = media.onloadedmetadata = null;
-    target = dragging ? frame : null;
-    state.textContent = typeof media.requestVideoFrameCallback === 'function' ? '' : '当前设备无法核实呈现帧，请复查切点。';
-    present(frame, mediaTime);
-    if (desired && !dragging) {
-      if (loopRange && media.readyState < 3 && frame + 1 < total) {
-        media.oncanplay = () => {
-          media.oncanplay = null;
-          if (turn === sequence && desired && target === null) startPlayback();
+    window.addEventListener('resize', () => captionFrame());
+    const total = __DURATION__,
+      prefix = '__PREFIX__',
+      seek = document.getElementById('seek'),
+      play = document.getElementById('play'),
+      state = document.getElementById('state'),
+      time = document.getElementById('time');
+    const params = new URLSearchParams(location.search),
+      previewId = params.get('previewId');
+    const resume = document.getElementById('resume');
+    seek.max = total - 1;
+    if (params.get('hostControls') === '1') document.body.classList.add('embedded');
+    let video = document.getElementById('video');
+    let base = 0,
+      controller,
+      blob,
+      sequence = 0,
+      seekId = 0,
+      desired = false,
+      hostOrigin = null;
+    let displayed = 0,
+      target = null,
+      error = '',
+      dragging = false,
+      hasPicture = false;
+    let loopRange,
+      loopTick,
+      videoTick,
+      animationTick,
+      stalledAt,
+      pictureTime = 0,
+      seekTimeout,
+      playAttempt = 0;
+    const clamp = (frame) => Math.max(0, Math.min(total - 1, frame));
+    const frameAt = (seconds) => clamp(base + Math.floor(seconds * fps + 0.001));
+    function stopLoop() {
+      cancelAnimationFrame(loopTick);
+      loopRange = undefined;
+    }
+    function checkLoop() {
+      if (!loopRange) return;
+      if (
+        desired &&
+        target === null &&
+        (video.ended || base + video.currentTime * fps >= loopRange.endFrame)
+      ) {
+        locate(loopRange.frame, true);
+      }
+      loopTick = requestAnimationFrame(checkLoop);
+    }
+    function notify() {
+      play.textContent = desired ? '暂停' : '播放';
+      seek.value = target ?? displayed;
+      if (!hostOrigin) return;
+      const mediaReady =
+        !captionError &&
+        hasPicture &&
+        resume.hidden &&
+        !dragging &&
+        target === null &&
+        !video.seeking &&
+        !error &&
+        !video.error &&
+        video.readyState >= 2;
+      parent.postMessage(
+        {
+          type: 'likeai-preview-state',
+          previewId,
+          seekId,
+          captionVersion,
+          captionError,
+          ready: true,
+          mediaReady,
+          looping: Boolean(loopRange),
+          frame: displayed,
+          source_time: clockMap.toSource(displayed / fps),
+          target,
+          playing: desired,
+          duration: total / fps,
+          fps,
+          error,
+        },
+        hostOrigin
+      );
+    }
+    function present(frame, mediaTime) {
+      displayed = frame;
+      pictureTime = mediaTime;
+      hasPicture = true;
+      stalledAt = undefined;
+      captionFrame();
+      time.textContent = (displayed / fps).toFixed(2) + ' / ' + (total / fps).toFixed(2) + ' 秒';
+      notify();
+    }
+    function stopFrameUpdates() {
+      if (videoTick !== undefined) video.cancelVideoFrameCallback(videoTick);
+      if (animationTick !== undefined) cancelAnimationFrame(animationTick);
+      clearTimeout(seekTimeout);
+      videoTick = animationTick = seekTimeout = stalledAt = undefined;
+    }
+    function fail(message) {
+      stopLoop();
+      stopFrameUpdates();
+      sequence++;
+      resume.hidden = true;
+      controller?.abort();
+      error = message;
+      state.textContent = message;
+      desired = dragging = hasPicture = false;
+      target = null;
+      video.pause();
+      notify();
+    }
+    function startPlayback() {
+      const turn = sequence,
+        attempt = ++playAttempt;
+      resume.hidden = true;
+      video.play().catch((reason) => {
+        if (turn !== sequence || attempt !== playAttempt || !desired) return;
+        if (reason.name === 'NotAllowedError') {
+          desired = false;
+          resume.hidden = false;
+          state.textContent = '请在预览画面内点击播放。';
+          notify();
+        } else fail('播放未能开始，请从这里重新加载。');
+      });
+    }
+    function followFrames() {
+      if (video.paused || video.ended || target !== null || !desired) return;
+      const turn = sequence;
+      const onFrame = (_now, metadata) => {
+        if (turn !== sequence || video.paused || !desired || target !== null) return;
+        videoTick = animationTick = undefined;
+        const mediaTime = metadata?.mediaTime ?? video.currentTime;
+        const frame = frameAt(mediaTime);
+        if (loopRange && frame >= loopRange.endFrame) {
+          locate(loopRange.frame, true);
+          return;
+        }
+        if (video.readyState >= 2 && !video.seeking && frame !== displayed) present(frame, mediaTime);
+        followFrames();
+      };
+      if (typeof video.requestVideoFrameCallback === 'function')
+        videoTick = video.requestVideoFrameCallback(onFrame);
+      else animationTick = requestAnimationFrame(onFrame);
+    }
+    // 同一媒体时钟前进但呈现帧长期不更新时停止音画。静止镜头的帧时间仍持续变化。
+    const watchdog = setInterval(() => {
+      if (
+        !desired ||
+        target !== null ||
+        video.paused ||
+        video.seeking ||
+        video.ended ||
+        video.readyState < 3 ||
+        document.hidden ||
+        typeof video.requestVideoFrameCallback !== 'function' ||
+        video.currentTime - pictureTime < 0.4
+      ) {
+        stalledAt = undefined;
+        return;
+      }
+      stalledAt ??= video.currentTime;
+      if (video.currentTime - stalledAt >= 0.25) fail('画面更新停滞，已暂停音画。请从这里重新加载。');
+    }, 100);
+    function bindMedia() {
+      const media = video;
+      media.onplaying = () => {
+        if (media !== video || target !== null || !desired) return;
+        stopFrameUpdates();
+        followFrames();
+        notify();
+      };
+      media.onwaiting = () => {
+        if (media === video) {
+          stalledAt = undefined;
+          notify();
+        }
+      };
+      media.onpause = () => {
+        if (media !== video || !media.paused || target !== null) return;
+        stopFrameUpdates();
+        notify();
+      };
+      media.onended = () => {
+        if (media !== video || !media.ended || target !== null || !desired) return;
+        if (loopRange) {
+          locate(loopRange.frame, true);
+          return;
+        }
+        desired = false;
+        if (frameAt(media.currentTime) < total - 1) {
+          fail('预览提前中断，请从这里重新加载。');
+          return;
+        }
+        present(total - 1, media.currentTime);
+      };
+      media.onerror = () => {
+        if (media === video && media.error) fail('媒体预览不可用，请检查素材后重新加载。');
+      };
+    }
+    bindMedia();
+    function buffered(frame, endFrame = frame + 1) {
+      if (!blob || video.error || !hasPicture || controller?.signal.aborted) return false;
+      if (editing.static_media) return true;
+      const seconds = (frame - base) / fps;
+      for (let i = 0; i < video.buffered.length; i++) {
+        if (seconds >= video.buffered.start(i) && (endFrame - base) / fps <= video.buffered.end(i) + 0.0001)
+          return true;
+      }
+      return false;
+    }
+    function releaseStream() {
+      controller?.abort();
+      video.pause();
+      video.removeAttribute('src');
+      video.load();
+      if (blob && !editing.static_media) URL.revokeObjectURL(blob);
+      blob = undefined;
+    }
+    function beginStream(frame) {
+      releaseStream();
+      const next = document.createElement('video');
+      next.id = 'video';
+      next.playsInline = true;
+      video.replaceWith(next);
+      video = next;
+      bindMedia();
+      hasPicture = false;
+      base = editing.static_media ? 0 : frame;
+      controller = new AbortController();
+      if (editing.static_media) {
+        blob = editing.static_media;
+        video.src = blob;
+      } else {
+        void readStream(frame, controller.signal);
+      }
+    }
+    async function readStream(frame, signal) {
+      const media = new MediaSource();
+      blob = URL.createObjectURL(media);
+      video.src = blob;
+      try {
+        await new Promise((resolve, reject) => {
+          const abort = () => {
+            media.removeEventListener('sourceopen', ready);
+            reject(signal.reason);
+          };
+          const ready = () => {
+            signal.removeEventListener('abort', abort);
+            resolve();
+          };
+          media.addEventListener('sourceopen', ready, { once: true });
+          signal.addEventListener('abort', abort, { once: true });
+        });
+        if (signal.aborted) return;
+        const mime = 'video/mp4; codecs="avc1.42c01f, mp4a.40.2"';
+        if (!MediaSource.isTypeSupported(mime)) throw Error();
+        const source = media.addSourceBuffer(mime);
+        const response = await fetch(prefix + 'stream?frame=' + frame, { signal });
+        if (!response.ok) throw Error();
+        const reader = response.body.getReader();
+        const operation = (fn) =>
+          new Promise((resolve, reject) => {
+            const clean = () => {
+              source.removeEventListener('updateend', ok);
+              source.removeEventListener('error', failed);
+              signal.removeEventListener('abort', abort);
+            };
+            const ok = () => {
+              clean();
+              resolve();
+            };
+            const failed = (event) => {
+              clean();
+              reject(event);
+            };
+            const abort = () => failed(signal.reason);
+            source.addEventListener('updateend', ok, { once: true });
+            source.addEventListener('error', failed, { once: true });
+            signal.addEventListener('abort', abort, { once: true });
+            try {
+              fn();
+            } catch (reason) {
+              failed(reason);
+            }
+          });
+        while (!signal.aborted) {
+          const until = loopRange
+            ? Math.min((loopRange.endFrame - base) / fps + 0.2, video.currentTime + 5)
+            : video.currentTime + (desired ? 5 : 2);
+          if (source.buffered.length && source.buffered.end(0) > until) {
+            await new Promise((resolve) => setTimeout(resolve, 80));
+            continue;
+          }
+          const { done, value } = await reader.read();
+          if (done || signal.aborted) break;
+          const discardBefore = video.currentTime - 10;
+          if (source.buffered.length && video.currentTime > 15 && source.buffered.start(0) < discardBefore) {
+            await operation(() => source.remove(0, discardBefore));
+          }
+          if (!signal.aborted) await operation(() => source.appendBuffer(value));
+        }
+        if (!signal.aborted && media.readyState === 'open') media.endOfStream();
+      } catch {
+        if (!signal.aborted) fail('预览读取失败，请从这里重新加载。');
+      }
+    }
+    // 拖动时只尝试同版缓冲，松手或逐帧时才为未命中的目标精确开流。
+    function locate(frame, playing, scrub = false) {
+      if (!Number.isSafeInteger(frame)) return;
+      resume.hidden = true;
+      frame = clamp(frame);
+      const turn = ++sequence;
+      video.oncanplay = null;
+      stopFrameUpdates();
+      desired = playing;
+      dragging = scrub;
+      target = frame;
+      video.pause();
+      // 循环的末帧不属于试听区间。只有完整区间可用时，才在同一媒体上回到相对流首帧的起点。
+      const reuse = buffered(frame, loopRange?.endFrame);
+      error = '';
+      state.textContent = scrub ? '' : '正在读取目标帧';
+      notify();
+      if (scrub && !reuse) return;
+      if (!reuse) beginStream(frame);
+      const media = video;
+      const active = () => turn === sequence && target === frame && video === media;
+      const finish = (mediaTime) => {
+        if (!active() || media.seeking || media.readyState < 2 || frameAt(mediaTime) !== frame) return;
+        clearTimeout(seekTimeout);
+        media.onseeked = media.onloadeddata = media.onloadedmetadata = null;
+        target = dragging ? frame : null;
+        state.textContent =
+          typeof media.requestVideoFrameCallback === 'function' ? '' : '当前设备无法核实呈现帧，请复查切点。';
+        present(frame, mediaTime);
+        if (desired && !dragging) {
+          if (loopRange && media.readyState < 3 && frame + 1 < total) {
+            media.oncanplay = () => {
+              media.oncanplay = null;
+              if (turn === sequence && desired && target === null) startPlayback();
+            };
+          } else startPlayback();
+        }
+      };
+      if (!scrub)
+        seekTimeout = setTimeout(() => {
+          if (active()) fail('未读到目标画面，请从这里重新加载。');
+        }, 8000);
+      if (
+        reuse &&
+        !media.seeking &&
+        media.readyState >= 2 &&
+        frame === displayed &&
+        frameAt(media.currentTime) === frame &&
+        !media.ended
+      ) {
+        finish(pictureTime);
+        return;
+      }
+      if (typeof media.requestVideoFrameCallback === 'function') {
+        // 单帧流有时先报告呈现帧，再收到 loadeddata。两项均满足后才可确认。
+        let observed;
+        media.onseeked = media.onloadeddata = () => {
+          if (observed !== undefined) finish(observed);
         };
-      } else startPlayback();
+        const check = (_time, metadata) => {
+          if (!active()) return;
+          videoTick = undefined;
+          if (frameAt(metadata.mediaTime) === frame) {
+            observed = metadata.mediaTime;
+            finish(observed);
+          } else videoTick = media.requestVideoFrameCallback(check);
+        };
+        videoTick = media.requestVideoFrameCallback(check);
+      } else {
+        media.onseeked = media.onloadeddata = () => finish(media.currentTime);
+      }
+      // 在目标帧内定位，避开容器时基舍入造成的上一帧边界。
+      const position = () => {
+        if (active()) media.currentTime = (frame - base + 0.1) / fps;
+      };
+      if (reuse) position();
+      else if (editing.static_media && frame !== 0) media.onloadedmetadata = position;
     }
-  };
-  if (!scrub) seekTimeout = setTimeout(() => {
-    if (active()) fail('未读到目标画面，请从这里重新加载。');
-  }, 8000);
-  if (reuse && !media.seeking && media.readyState >= 2 && frame === displayed && frameAt(media.currentTime) === frame && !media.ended) {
-    finish(pictureTime);
-    return;
-  }
-  if (typeof media.requestVideoFrameCallback === 'function') {
-    // 单帧流有时先报告呈现帧，再收到 loadeddata。两项均满足后才可确认。
-    let observed;
-    media.onseeked = media.onloadeddata = () => { if (observed !== undefined) finish(observed); };
-    const check = (_time, metadata) => {
-      if (!active()) return;
-      videoTick = undefined;
-      if (frameAt(metadata.mediaTime) === frame) {
-        observed = metadata.mediaTime;
-        finish(observed);
-      } else videoTick = media.requestVideoFrameCallback(check);
+    function toggle(on) {
+      desired = on;
+      if (!resume.hidden) {
+        resume.hidden = true;
+        state.textContent = '';
+      }
+      if (!on) video.oncanplay = null;
+      if (on && dragging) {
+        locate(target ?? displayed, true);
+        return;
+      }
+      if (target === null) {
+        if (!on) {
+          video.pause();
+          stopFrameUpdates();
+        } else if (!blob || error || video.ended) {
+          locate(video.ended ? 0 : displayed, true);
+          return;
+        } else startPlayback();
+      }
+      notify();
+    }
+    resume.onclick = () => toggle(true);
+    play.onclick = () => {
+      stopLoop();
+      toggle(!desired);
     };
-    videoTick = media.requestVideoFrameCallback(check);
-  } else {
-    media.onseeked = media.onloadeddata = () => finish(media.currentTime);
-  }
-  // 在目标帧内定位，避开容器时基舍入造成的上一帧边界。
-  const position = () => { if (active()) media.currentTime = (frame - base + .1) / 30; };
-  if (reuse) position();
-  else if (editing.static_media && frame !== 0) media.onloadedmetadata = position;
-}
-function toggle(on) {
-  desired = on;
-  if (!resume.hidden) { resume.hidden = true; state.textContent = ''; }
-  if (!on) video.oncanplay = null;
-  if (on && dragging) { locate(target ?? displayed, true); return; }
-  if (target === null) {
-    if (!on) { video.pause(); stopFrameUpdates(); }
-    else if (!blob || error || video.ended) { locate(video.ended ? 0 : displayed, true); return; }
-    else startPlayback();
-  }
-  notify();
-}
-resume.onclick = () => toggle(true);
-play.onclick = () => { stopLoop(); toggle(!desired); };
-seek.oninput = () => { stopLoop(); locate(Number(seek.value), false, true); };
-seek.onchange = () => locate(Number(seek.value), false);
-window.addEventListener('message', event => {
-  if (event.source !== parent || (hostOrigin && hostOrigin !== event.origin) || event.data?.type !== 'likeai-preview-command') return;
-  const data = event.data;
-  if (data.action === 'connect') {
-    if (previewId && data.previewId !== previewId) return;
-    hostOrigin = event.origin;
-    notify();
-    if (!blob && !error && target === null) locate(0, false);
-    return;
-  }
-  if (!hostOrigin || (previewId && data.previewId !== previewId)) return;
-  if (data.action === 'captions') {
-    updateCaptions(data);
-    return;
-  }
-  if (data.seekId !== undefined) {
-    if (!Number.isSafeInteger(data.seekId) || data.seekId < seekId) return;
-    seekId = data.seekId;
-  }
-  if (data.action === 'loop') {
-    if (!Number.isSafeInteger(data.frame) || !Number.isSafeInteger(data.endFrame) || data.frame < 0 || data.endFrame > total || data.frame >= data.endFrame) return;
-    stopLoop();
-    loopRange = { frame: data.frame, endFrame: data.endFrame };
-    locate(data.frame, true);
-    loopTick = requestAnimationFrame(checkLoop);
-    return;
-  }
-  if (['scrub', 'seek', 'step', 'play', 'pause'].includes(data.action)) stopLoop();
-  if (data.action === 'seek' || data.action === 'scrub') locate(data.frame, false, data.action === 'scrub');
-  else if (data.action === 'step' && [-1, 1].includes(data.frame)) locate((target ?? displayed) + data.frame, false);
-  else if (data.action === 'play' || data.action === 'pause') toggle(data.action === 'play');
-});
-window.addEventListener('pagehide', () => { sequence++; clearInterval(watchdog); stopLoop(); stopFrameUpdates(); releaseStream(); });
-parent.postMessage({ type: 'likeai-timeline-ready' }, '*');
-if (parent === window) locate(0, false);
-</script></html>
+    seek.oninput = () => {
+      stopLoop();
+      locate(Number(seek.value), false, true);
+    };
+    seek.onchange = () => locate(Number(seek.value), false);
+    let cacheWork;
+    async function handleCacheRequest(data) {
+      if (typeof data.id !== 'string' || !/^[a-z0-9-]{1,64}$/i.test(data.id)) return;
+      if (data.action === 'cancel') {
+        if (cacheWork?.id === data.id) cacheWork.controller.abort();
+        return;
+      }
+      const reply = (value) =>
+        parent.postMessage({ type: 'likeai-preview-cache-reply', id: data.id, ...value }, hostOrigin);
+      async function status(signal) {
+        const response = await fetch(prefix + 'cache-status', {
+          cache: 'no-store',
+          credentials: 'omit',
+          signal,
+        });
+        if (response.status === 404) return { supported: false };
+        if (!response.ok) throw Error('cache_unavailable');
+        return response.json();
+      }
+      if (data.action === 'status') {
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), 5000);
+        try {
+          reply({ result: await status(controller.signal) });
+        } catch {
+          reply({ code: 'cache_unavailable' });
+        } finally {
+          clearTimeout(timeout);
+        }
+        return;
+      }
+      if (data.action !== 'warm') return;
+      const { start, end } = data;
+      if (
+        !Number.isSafeInteger(start) ||
+        !Number.isSafeInteger(end) ||
+        start < 0 ||
+        start >= end ||
+        end > total ||
+        end - start > fps * 60
+      ) {
+        reply({ code: 'invalid_range' });
+        return;
+      }
+      if (desired || cacheWork) {
+        reply({ code: 'busy' });
+        return;
+      }
+      const controller = new AbortController();
+      cacheWork = { id: data.id, controller };
+      let timeout;
+      try {
+        for (let frame = start; frame < end;) {
+          timeout = setTimeout(() => controller.abort(), 90000);
+          const response = await fetch(prefix + 'prerender?frame=' + frame + '&endFrame=' + end, {
+            method: 'POST',
+            credentials: 'omit',
+            cache: 'no-store',
+            signal: controller.signal,
+          });
+          const result = await response.json();
+          clearTimeout(timeout);
+          if (!response.ok) throw Error(result.code === 'busy' ? 'busy' : 'cache_unavailable');
+          if (
+            !result.supported ||
+            !Number.isSafeInteger(result.start) ||
+            !Number.isSafeInteger(result.end) ||
+            result.start > frame ||
+            result.end <= frame ||
+            result.end > total
+          )
+            throw Error('cache_unavailable');
+          frame = result.end;
+          if (!controller.signal.aborted) reply({ state: 'progress', done: Math.min(end, frame) - start });
+        }
+        timeout = setTimeout(() => controller.abort(), 5000);
+        const result = await status(controller.signal);
+        reply(controller.signal.aborted ? { code: 'interrupted' } : { result });
+      } catch (error) {
+        reply({
+          code: controller.signal.aborted
+            ? 'interrupted'
+            : error.message === 'busy'
+              ? 'busy'
+              : 'cache_unavailable',
+        });
+      } finally {
+        clearTimeout(timeout);
+        cacheWork = undefined;
+      }
+    }
+    window.addEventListener('message', (event) => {
+      if (
+        hostOrigin &&
+        event.source === parent &&
+        event.origin === hostOrigin &&
+        event.data?.type === 'likeai-preview-cache-request'
+      ) {
+        void handleCacheRequest(event.data);
+        return;
+      }
+      if (
+        event.source !== parent ||
+        (hostOrigin && hostOrigin !== event.origin) ||
+        event.data?.type !== 'likeai-preview-command'
+      )
+        return;
+      const data = event.data;
+      if (data.action === 'connect') {
+        if (previewId && data.previewId !== previewId) return;
+        hostOrigin = event.origin;
+        notify();
+        if (!blob && !error && target === null) locate(0, false);
+        return;
+      }
+      if (!hostOrigin || (previewId && data.previewId !== previewId)) return;
+      if (data.action === 'captions') {
+        updateCaptions(data);
+        return;
+      }
+      if (data.seekId !== undefined) {
+        if (!Number.isSafeInteger(data.seekId) || data.seekId < seekId) return;
+        seekId = data.seekId;
+      }
+      if (['scrub', 'seek', 'loop', 'step', 'play'].includes(data.action)) cacheWork?.controller.abort();
+      if (data.action === 'loop') {
+        if (
+          !Number.isSafeInteger(data.frame) ||
+          !Number.isSafeInteger(data.endFrame) ||
+          data.frame < 0 ||
+          data.endFrame > total ||
+          data.frame >= data.endFrame
+        )
+          return;
+        stopLoop();
+        loopRange = { frame: data.frame, endFrame: data.endFrame };
+        locate(data.frame, true);
+        loopTick = requestAnimationFrame(checkLoop);
+        return;
+      }
+      if (['scrub', 'seek', 'step', 'play', 'pause'].includes(data.action)) stopLoop();
+      if (data.action === 'seek' || data.action === 'scrub')
+        locate(data.frame, false, data.action === 'scrub');
+      else if (data.action === 'step' && [-1, 1].includes(data.frame))
+        locate((target ?? displayed) + data.frame, false);
+      else if (data.action === 'play' || data.action === 'pause') toggle(data.action === 'play');
+    });
+    window.addEventListener('pagehide', () => {
+      cacheWork?.controller.abort();
+      sequence++;
+      clearInterval(watchdog);
+      stopLoop();
+      stopFrameUpdates();
+      releaseStream();
+    });
+    parent.postMessage({ type: 'likeai-timeline-ready' }, '*');
+    if (parent === window) locate(0, false);
+  </script>
+</html>

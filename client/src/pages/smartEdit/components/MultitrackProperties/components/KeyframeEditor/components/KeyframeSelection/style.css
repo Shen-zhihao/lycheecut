@@ -1,0 +1,55 @@
+.keyframe-batch-list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+  max-height: calc(6 * var(--control-small));
+  overflow-y: auto;
+  padding: var(--space-1);
+  background: var(--raise);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-input);
+}
+
+.keyframe-batch-row > div {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+.keyframe-batch-row {
+  display: grid;
+  grid-template-columns: 4.5em minmax(0, 1fr);
+  gap: var(--space-1);
+  align-items: start;
+}
+.keyframe-batch-row .ui-bare {
+  min-height: var(--control-small);
+  min-width: var(--control-small);
+  padding-inline: var(--space-1);
+  gap: 2px;
+  color: var(--muted);
+  font-size: var(--font-caption);
+  border-radius: var(--space-1);
+  border: 1px solid transparent;
+}
+.keyframe-batch-row > div .ui-bare {
+  font-family: var(--mono);
+  background: var(--paper);
+  border-color: var(--line2);
+}
+.keyframe-batch-row .ui-bare[aria-pressed='true'] {
+  color: var(--primary-strong);
+  background: var(--accent-soft);
+  border-color: var(--primary);
+  font-weight: 600;
+}
+
+@container clip-inspector (width < 225px) {
+  .keyframe-batch-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .keyframe-batch-row > .ui-bare {
+    justify-self: start;
+  }
+}

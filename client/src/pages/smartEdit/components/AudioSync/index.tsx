@@ -26,6 +26,7 @@ type Analysis =
   | { state: 'ready'; source: SyncSource; match: WaveformMatch };
 
 export default function AudioSync({ app, clip, locked, close }: AudioSyncProps) {
+  const fps = app.timeline?.fps ?? 30;
   const [referenceId, setReferenceId] = useState('');
   const [analysis, setAnalysis] = useState<Analysis>({ state: 'idle' });
   const active = useRef<AbortController | null>(null);
@@ -33,6 +34,7 @@ export default function AudioSync({ app, clip, locked, close }: AudioSyncProps) 
     () => syncSources(app, clip, locked, referenceId),
     [
       app.timeline,
+      fps,
       app.timelineActive,
       app.assets,
       app.editing.automation,
@@ -147,7 +149,7 @@ export default function AudioSync({ app, clip, locked, close }: AudioSyncProps) 
               <span>
                 <strong>{name}</strong>
                 <small>
-                  {track?.name} · {frameTime(item.start, 30)}
+                  {track?.name} · {frameTime(item.start, fps)}
                 </small>
               </span>
               {selected && <Icon name="check" size={14} />}
@@ -173,7 +175,7 @@ export default function AudioSync({ app, clip, locked, close }: AudioSyncProps) 
           </div>
           <div>
             置信度 {(review.match.confidence * 100).toFixed(1)}% · 有效匹配{' '}
-            {(review.match.matchedFrames / 30).toFixed(2)} 秒
+            {(review.match.matchedFrames / fps).toFixed(2)} 秒
           </div>
           {!issue &&
             position !== undefined &&
@@ -181,7 +183,7 @@ export default function AudioSync({ app, clip, locked, close }: AudioSyncProps) 
               <div>当前已对齐，无需移动。</div>
             ) : (
               <div>
-                起点 {frameTime(clip.start, 30)} → {frameTime(position, 30)}
+                起点 {frameTime(clip.start, fps)} → {frameTime(position, fps)}
               </div>
             ))}
         </div>

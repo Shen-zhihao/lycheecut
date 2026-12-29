@@ -50,7 +50,7 @@ fn valid_visual_options(kind: &str, mode: &str, start: f64, end: f64, count: u32
         || !end.is_finite()
         || start < 0.0
         || end <= start
-        || (mode != "scenes" && end - start > 600.0)
+        || (mode != "scenes" && end - start > 3600.0)
         || count == 0
     {
         return false;
@@ -66,7 +66,7 @@ fn valid_visual_options(kind: &str, mode: &str, start: f64, end: f64, count: u32
             kind == "video"
                 && count == 1
                 && last <= 216000.0
-                && (2.0..=18000.0).contains(&(last - first))
+                && (2.0..=108000.0).contains(&(last - first))
                 && (start * 30.0 - first).abs() <= 1e-6
                 && (end * 30.0 - last).abs() <= 1e-6
         }
@@ -240,7 +240,7 @@ mod tests {
             (0.0, 1.0 / 30.0),
             (0.001, 1.0),
             (0.0, 1.001),
-            (0.0, 601.0),
+            (0.0, 3601.0),
             (7199.0, 7201.0),
             (f64::NAN, 1.0),
             (0.0, f64::INFINITY),
