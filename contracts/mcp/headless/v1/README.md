@@ -81,6 +81,12 @@ Mac 专用。优先使用[Agent 连接](../../../../docs/mcp-background-service.
 
 `preview_timeline` 需正文授权，单批最多 20 项。支持 `caption` 校字、`cut` 整句删减、`overlay` 空镜、`volume` 调音、`cut_words` 按词删减。校字每句最多 500 个 Unicode 码点。按词删减单独成批，只使用本轮可靠词时码，拒绝涉及受保护数字、金额或否定词的删减。遇到不支持的锁轨、音画关系、变速或自动化时保留原工程。
 
+## 视觉预演
+
+`preview_timeline` 还接受 `grade`、`title`、`transition` 和 `keyframe`。参数和单位见[桌面视觉预演](../../v1/README.md#视觉预演)。这里应使用无界面 `read_timeline` 返回的完整 `clipId`，格式为当前快照 UUID 加连字符和片段索引。转场选后一段，关键帧相对该片段第 0 帧。正文、媒体处理和预览授权保持独立，仍需检查 `get_capabilities`。
+
+通过 `get_job` 或 `get_operation` 确认候选。遇到回执未知时按原 `operationId` 核对。调用 `render_preview` 取得相同候选的预览，按现有审片与同版确认流程应用，保存后才能导出。`cut_words` 不与视觉动作混批。此入口不接受外部路径、LUT 数据、授权参数或自定义滤镜。
+
 ## 短剧混剪与预告片
 
 1. 授权工程读写和素材目录后，使用 `create_project` 创建独立空白工程。在 `request_import_media` 中传 `placement: "sources"`、`filePaths`、`snapshotId` 和唯一 `operationId`。按原任务号核对。本模式仅在连接内暂存一批原片，期间禁止覆盖该批或切换工程。重取快照后调用 `list_sources`。按 `index` 从零对应输入，按 `nextOffset` 翻页。当前不接受多音轨、链接、缺失或非视频输入。批次失败保留原批次。普通导入、更换批次、切换工程或断开连接会使旧引用失效。暂存中禁止保存，确认应用后才保存入选的副本。

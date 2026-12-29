@@ -20,6 +20,7 @@ mod backup;
 mod catalog;
 pub(crate) mod graphics;
 mod relink;
+pub(crate) mod visual_effects;
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct ProjectAsset {
@@ -213,6 +214,7 @@ fn validate_timeline(
                 None => 0,
             };
             let duration = clip["duration"].as_u64().ok_or(invalid)?;
+            visual_effects::validate(&clip["effects"], duration)?;
             if duration == 0
                 || start
                     .checked_add(duration)
@@ -1616,6 +1618,31 @@ mod tests {
             draft.timeline = None;
             draft.timeline_book = Some(json!({"tabs":[{"draft":{"timeline":bad}}]}));
             assert!(validate(&draft).is_err());
+        }
+    }
+
+    #[test]
+    fn visual_effects_validate_shape_in_all_saved_timelines() {
+        let mut d = legacy("test")["draft"].clone();
+        let mask = json!({"points":[{"x":20,"y":30},{"x":30,"y":20},{"x":60,"y":50}],"mode":"blur","feather":10,"blur":35,"inverted":false});
+        let grade = json!({"curves":{"master":[{"x":0,"y":5},{"x":255,"y":255}]},"hsl":{"blue":{"hue":30,"saturation":15}}});
+        let fx = json!({"regionMask":mask,"colorGrade":grade,"speedRamp":[{"at":0,"speed":1},{"at":1,"speed":2}]});
+        d["timeline"] = json!({"fps":30,"clips":[{"duration":90,"effects":fx}]});
+        assert!(validate(&serde_json::from_value(d.clone()).unwrap()).is_ok());
+        for (key, bad) in [
+            ("/regionMask/points/0/x", json!(101)),
+            ("/speedRamp/1/at", json!(0)),
+            ("/speedRamp/0/speed", json!(-1)),
+            ("/colorGrade/curves/master/1/x", json!(257)),
+            ("/colorGrade/hsl/blue/hue", json!(360)),
+        ] {
+            let mut invalid = fx.clone();
+            *invalid.pointer_mut(key).unwrap() = bad;
+            d["timeline_book"] = json!({"tabs":[{"draft":{"timeline":{"fps":30,"clips":[{"duration":90,"effects":invalid}]}}}]});
+            assert!(
+                validate(&serde_json::from_value(d.clone()).unwrap()).is_err(),
+                "accepted {key}"
+            );
         }
     }
 

@@ -4157,3 +4157,24 @@ test('多语言 · SRT 导入和隐藏轨独立导出使用同一编号，主字
       trackId: id,
     });
   }));
+
+test('专业影像 · 调色、蒙版、运动与视频示波器入口可打开，蒙版和撤销写入同一片段', (t) =>
+  exercise(t, async ({ page, button }) => {
+    await page.locator('.editor-track-row.video .editor-track-clip').first().click();
+    if (!(await page.locator('.clip-inspector').isVisible())) await button('片段属性').click();
+    const panel = page.locator('.clip-inspector');
+    const grade = panel.getByRole('region', { name: '调色与 LUT', exact: true });
+    await grade.locator('button[aria-expanded]').first().click();
+    await grade.getByRole('tab', { name: 'HSL', exact: true }).click();
+    await panel.getByRole('region', { name: '运动跟踪与防抖' }).waitFor();
+    await button('视频示波器').click();
+    await page.keyboard.press('Escape');
+    const mask = panel.getByRole('region', { name: '钢笔蒙版', exact: true });
+    await mask.locator('button[aria-expanded]').first().click();
+    await button('添加蒙版').click();
+    await page.waitForFunction(
+      () => window.savedDraft().timeline.clips[0].effects?.regionMask?.mode === 'blur'
+    );
+    await button('撤销').click();
+    await page.waitForFunction(() => !window.savedDraft().timeline.clips[0].effects?.regionMask);
+  }));

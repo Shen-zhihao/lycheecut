@@ -109,6 +109,26 @@ function imagePath(assets, slot) {
   return asset.path;
 }
 
+// 在输出帧上做分段插值。输入已经通过图文校验，表达式不接受文件名或用户文本。
+function trackedPosition(layer, axis, origin, length, toFrame) {
+  if (!layer.motionPath) return String(origin);
+  const samples = [];
+  for (const key of layer.motionPath) {
+    const tick = toFrame(layer.start + key.frame);
+    const point = { tick, value: +(origin + (key[axis] * length) / 100).toFixed(6) };
+    if (samples.at(-1)?.tick === tick) samples.pop();
+    samples.push(point);
+  }
+  const parts = [];
+  for (let i = 1; i < samples.length; i++) {
+    const left = samples[i - 1],
+      right = samples[i];
+    const slope = (right.value - left.value) / (right.tick - left.tick);
+    if (slope) parts.push(`(${+slope.toFixed(8)})*clip(n-${left.tick},0,${right.tick - left.tick})`);
+  }
+  return `round(${[samples[0].value, ...parts].join('+')})`;
+}
+
 function appendGraphics(job, options) {
   const { graph, inputs, width, height, fps, projectFps, map, total, work } = options;
   let { inputIndex, background } = options;
@@ -201,7 +221,8 @@ function appendGraphics(job, options) {
     const motion = graphicMotionFrames(graphic);
     const head = graphic.entrance ? frame(graphic.start + motion) - start : 0;
     const tail = graphic.exit ? end - frame(finish - motion) : 0;
-    let y = String(top);
+    const x = trackedPosition(graphic, 'x', left, width, frame);
+    let y = trackedPosition(graphic, 'y', top, height, frame);
     if (head > 1 || tail > 1) {
       filters.push(`tpad=stop_mode=clone:stop=${end - start - 1}`);
       const distance = Math.max(1, Math.round(height * 0.08));
@@ -221,7 +242,7 @@ function appendGraphics(job, options) {
     graph.push(filters.join(',') + layer);
     // 静态内容只解码/绘制一帧，后续复用该帧。主画面的 n 控制严格半开区间。
     const gate = `enable='between(n,${start},${end - 1})'`;
-    graph.push(`${background}${layer}overlay=x=${left}:y='${y}':format=rgb:alpha=straight:${gate}${output}`);
+    graph.push(`${background}${layer}overlay=x='${x}':y='${y}':format=rgb:alpha=straight:${gate}${output}`);
     background = output;
   }
   return background;

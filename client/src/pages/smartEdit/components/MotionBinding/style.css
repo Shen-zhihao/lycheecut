@@ -1,0 +1,28 @@
+.motion-binding {
+  display: grid;
+  gap: var(--space-3);
+  font-size: var(--font-body);
+}
+.motion-binding p {
+  margin: 0;
+  color: var(--muted);
+  line-height: 1.65;
+}
+.motion-binding label {
+  display: grid;
+  min-width: 0;
+  gap: var(--space-2);
+}
+.motion-binding select {
+  width: 100%;
+  height: var(--control-height);
+  padding-inline: var(--space-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--raise);
+  color: var(--ink);
+}
+.motion-binding input[type='range'] {
+  width: 100%;
+  accent-color: var(--primary);
+}

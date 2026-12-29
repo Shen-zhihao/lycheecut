@@ -50,6 +50,7 @@ export function syncSources(
     if (
       (item.sourceDuration ?? item.duration) !== item.duration ||
       effects?.reverse ||
+      effects?.speedRamp ||
       (effects?.ramp && effects.ramp !== 'normal')
     )
       return '请先取消片段变速或倒放。';

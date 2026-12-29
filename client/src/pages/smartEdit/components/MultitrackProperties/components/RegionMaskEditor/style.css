@@ -1,0 +1,16 @@
+/* 在窄检查器中为帧时码和点位读数保留换行空间。 */
+.region-mask-time {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  font-size: var(--font-caption);
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+
+.region-mask-time > span:first-child {
+  color: var(--hint);
+  font-weight: 600;
+}

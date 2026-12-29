@@ -1,7 +1,7 @@
 // 当前帧的选中图文使用画布百分比定位，编辑辅助线只显示在工作台。
 import { useLayoutEffect, useRef, useState, type PointerEvent } from 'react';
 import type { EditorController } from '@/pages/smartEdit/lib/editorController';
-import type { TimelineGraphic } from '@/domain/timeline';
+import { motionAt, type TimelineGraphic } from '@/domain/timeline';
 import './style.css';
 
 type Origin = {
@@ -18,16 +18,21 @@ const percent = (value: number) =>
 export default function GraphicOverlay({
   app,
   layer,
+  frame,
   locked,
 }: {
   app: EditorController;
   layer: TimelineGraphic;
+  frame: number;
   locked: boolean;
 }) {
   const root = useRef<HTMLDivElement>(null);
   const drag = useRef<Origin | undefined>(undefined);
   const [target, setTarget] = useState<Position>();
-  const { x, y } = target ?? layer;
+  const positionOffset = motionAt(layer.motionPath, frame - layer.start);
+  const base = target ?? layer;
+  const x = base.x + positionOffset.x,
+    y = base.y + positionOffset.y;
   function cancel() {
     drag.current = undefined;
     setTarget(undefined);
@@ -102,8 +107,8 @@ export default function GraphicOverlay({
           const step = event.shiftKey ? 5 : 0.5;
           const adjust = (v: number, dir: number) => Math.max(0, Math.min(100, v + dir * step));
           change({
-            x: adjust(x, Number(event.key === 'ArrowRight') - Number(event.key === 'ArrowLeft')),
-            y: adjust(y, Number(event.key === 'ArrowDown') - Number(event.key === 'ArrowUp')),
+            x: adjust(base.x, Number(event.key === 'ArrowRight') - Number(event.key === 'ArrowLeft')),
+            y: adjust(base.y, Number(event.key === 'ArrowDown') - Number(event.key === 'ArrowUp')),
           });
         }}
       ></button>

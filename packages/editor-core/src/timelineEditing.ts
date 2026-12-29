@@ -1,5 +1,8 @@
 // 剪辑上下文只含本轮临时编号和可公开的元数据，方案只接受明确的编辑动作。
 import type { TimelineFps } from './timeline.ts';
+import { isVisualChange, visualChangeKey, type VisualChange } from './visualActions.ts';
+export { isVisualChange, type VisualChange };
+export { applyVisualChanges } from './visualActions.ts';
 
 // AI 上下文仍按单轮可核对的规模限制，独立于本机手动时间线容量。
 export const timelineContextLimits = {
@@ -60,6 +63,7 @@ export interface TimelineContext {
 }
 
 export type TimelineChange =
+  | VisualChange
   | { type: 'cut'; captionId: string }
   | { type: 'caption'; captionId: string; text: string }
   | { type: 'volume'; clipId: string; volumeDb: number }
@@ -91,6 +95,13 @@ export function parseTimelineProposal(value: unknown): TimelineProposal | undefi
   const seen = new Set<string>();
   for (const change of value.changes) {
     if (!record(change)) return;
+    if (isVisualChange(change)) {
+      const key = visualChangeKey(change);
+      if (!/^c([1-9]\d?|100)$/.test(change.clipId) || seen.has(key)) return;
+      seen.add(key);
+      changes.push({ ...change });
+      continue;
+    }
     const { type, captionId, clipId, volumeDb, text, assetId } = change;
     if (Object.keys(change).length !== (type === 'cut' ? 2 : 3)) return;
     if (type === 'volume') {

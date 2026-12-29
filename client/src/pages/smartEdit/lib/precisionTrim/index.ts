@@ -84,7 +84,7 @@ export function trimPair(app: ClipProject, id: string, mode: TrimMode, delta: nu
     if (
       effects &&
       !effects.disabled &&
-      (effects.freeze !== undefined || (effects.ramp && effects.ramp !== 'normal'))
+      (effects.freeze !== undefined || effects.speedRamp || (effects.ramp && effects.ramp !== 'normal'))
     )
       throw Error('请先取消片内曲线变速或定格。');
   }

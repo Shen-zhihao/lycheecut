@@ -1130,7 +1130,7 @@
                 "type": "object",
                 "properties": {
                   "kind": {
-                    "enum": ["caption", "cut", "overlay", "volume", "split", "caption_style", "transcript"]
+                    "enum": ["caption", "cut", "overlay", "volume", "split", "caption_style", "transcript","grade","title","transition","keyframe"]
                   },
                   "frame": {
                     "type": "integer",
@@ -4281,7 +4281,7 @@
   },
   {
     "name": "preview_timeline",
-    "description": "需用户单独授权正文。整句删减和按词语义删减仅限无配乐原速主轨；cut_words 只接受可靠词级时码，拒绝删除数字、金额或否定词，并逐刀由桌面确认。空镜和调音只用本次时间线上共享的素材与片段。生成待人工复核副本，禁止直接写入。未领取超时返回 not_ready，结果未知返回 operation_unconfirmed，按原 operationId 查 get_operation，勿重发。",
+    "description": "需用户单独授权正文。整句删减和按词语义删减仅限无配乐原速主轨；cut_words 只接受可靠词级时码，拒绝删除数字、金额或否定词，并逐刀由桌面确认。空镜和调音只用本次时间线上共享的素材与片段。生成待人工复核副本，禁止直接写入。未领取超时返回 not_ready，结果未知返回 operation_unconfirmed，按原 operationId 查 get_operation，勿重发。可按本轮 clipId 预演 grade 调色、title 标题、transition 转场与 keyframe 关键帧。关键帧从所选片段第 0 帧起算，转场指向后一段。",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -4393,6 +4393,246 @@
                   }
                 },
                 "required": ["type", "transcriptId", "reason", "wordIds"],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "const": "grade"
+                  },
+                  "clipId": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "look": {
+                    "enum": [
+                      "neutral",
+                      "cinema",
+                      "warm",
+                      "cool",
+                      "mono"
+                    ]
+                  },
+                  "intensity": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 100
+                  }
+                },
+                "required": [
+                  "type",
+                  "clipId",
+                  "look",
+                  "intensity"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "const": "title"
+                  },
+                  "clipId": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "text": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 60,
+                    "pattern": "\\S",
+                    "not": {
+                      "pattern": "[\\u0000-\\u001f\\u007f-\\u009f]"
+                    }
+                  },
+                  "preset": {
+                    "enum": [
+                      "title",
+                      "price",
+                      "badge"
+                    ]
+                  }
+                },
+                "required": [
+                  "type",
+                  "clipId",
+                  "text",
+                  "preset"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "const": "transition"
+                  },
+                  "clipId": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "style": {
+                    "enum": [
+                      "dissolve",
+                      "black",
+                      "wipe"
+                    ]
+                  },
+                  "frames": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 60
+                  }
+                },
+                "required": [
+                  "type",
+                  "clipId",
+                  "style",
+                  "frames"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "const": "keyframe"
+                  },
+                  "clipId": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "channel": {
+                    "enum": [
+                      "x",
+                      "y"
+                    ]
+                  },
+                  "frame": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 107999
+                  },
+                  "value": {
+                    "type": "number",
+                    "minimum": -100,
+                    "maximum": 100
+                  }
+                },
+                "required": [
+                  "type",
+                  "clipId",
+                  "channel",
+                  "frame",
+                  "value"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "const": "keyframe"
+                  },
+                  "clipId": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "channel": {
+                    "enum": [
+                      "scale"
+                    ]
+                  },
+                  "frame": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 107999
+                  },
+                  "value": {
+                    "type": "number",
+                    "minimum": 10,
+                    "maximum": 300
+                  }
+                },
+                "required": [
+                  "type",
+                  "clipId",
+                  "channel",
+                  "frame",
+                  "value"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "const": "keyframe"
+                  },
+                  "clipId": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "channel": {
+                    "enum": [
+                      "rotation"
+                    ]
+                  },
+                  "frame": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 107999
+                  },
+                  "value": {
+                    "type": "number",
+                    "minimum": -360,
+                    "maximum": 360
+                  }
+                },
+                "required": [
+                  "type",
+                  "clipId",
+                  "channel",
+                  "frame",
+                  "value"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "const": "keyframe"
+                  },
+                  "clipId": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "channel": {
+                    "enum": [
+                      "opacity"
+                    ]
+                  },
+                  "frame": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 107999
+                  },
+                  "value": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 100
+                  }
+                },
+                "required": [
+                  "type",
+                  "clipId",
+                  "channel",
+                  "frame",
+                  "value"
+                ],
                 "additionalProperties": false
               }
             ]

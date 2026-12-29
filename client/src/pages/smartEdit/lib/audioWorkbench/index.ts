@@ -73,6 +73,7 @@ function audioFields(clip: TimelineClip) {
       disabled: effects.disabled,
       reverse: effects.reverse,
       ramp: effects.ramp,
+      speedRamp: effects.speedRamp,
       voice: effects.voice,
       denoise: effects.denoise,
       bass: effects.bass,

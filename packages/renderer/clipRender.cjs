@@ -7,6 +7,7 @@ const { renderSize } = require('./timeline.cjs');
 const { mixOutputs } = require('./audioMixGraph.cjs');
 const { keyframeExpressions, transformFilters } = require('./clipMotion.cjs');
 const { gradeFilters } = require('./clipGrade.cjs');
+const { appendRegionMask } = require('./regionMask.cjs');
 const { appendGraphics } = require('./graphics.cjs');
 const { mltRuntime, videoArgs } = require('./media-encoding.cjs');
 const { analysisProfile } = require('./analysis-profile.cjs');
@@ -128,6 +129,7 @@ function videoFade(fx, inFrames, outFrames, frames, previousBlack) {
   return list;
 }
 const gradeKeys = [
+  'colorGrade',
   'look',
   'lut',
   'exposure',
@@ -185,6 +187,24 @@ function videoLayer(graph, background, ref, clip, fx, clock, options) {
     const x = Math.round(((width - w) * ((fx.x ?? 0) + 100)) / 200),
       y = Math.round(((height - h) * ((fx.y ?? 0) + 100)) / 200);
     filters.push(`scale=${w}:${h},format=rgba,pad=${width}:${height}:${x}:${y}:color=black@0`);
+  }
+  if (fx.regionMask) {
+    const input = `[maskSource${index}]`;
+    graph.push(ref + filters.join(',') + input);
+    ref = appendRegionMask({
+      graph,
+      input,
+      mask: fx.regionMask,
+      width,
+      height,
+      index,
+      clock,
+      map: options.map,
+      clip,
+      fps,
+      work,
+    });
+    filters.length = 0;
   }
   const delay = clock.first + (fx.transition === 'black' ? Math.floor(inFrames / 2) : 0);
   if (delay > clock.first) filters.push(`trim=start_frame=${delay - clock.first}`);
@@ -459,7 +479,7 @@ function compositionGraph(job, probes, map, total, { work, prepared, video, vide
           clip,
           incoming ? fx : { ...fx, transition: undefined },
           clock,
-          { width, height, fps, work, index, inFrames, outFrames, black, keys }
+          { width, height, fps, work, index, inFrames, outFrames, black, keys, map }
         );
       }
       if (audible) {

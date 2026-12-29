@@ -20,7 +20,10 @@ export function musicSource(timeline: Timeline, assets: EditorController['assets
   if (
     effects &&
     !effects.disabled &&
-    (effects.reverse || effects.freeze !== undefined || (effects.ramp && effects.ramp !== 'normal'))
+    (effects.reverse ||
+      effects.freeze !== undefined ||
+      effects.speedRamp ||
+      (effects.ramp && effects.ramp !== 'normal'))
   )
     return '请选择没有倒放、定格或局部变速的配乐。';
   return { clip, assetId: asset.asset_id };

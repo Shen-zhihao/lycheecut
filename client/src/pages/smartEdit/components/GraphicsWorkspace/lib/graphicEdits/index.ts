@@ -1,5 +1,5 @@
 // 图文独立使用时间线源帧和画布百分比，按从底到顶的顺序存储。
-import { timelineLimits, type TimelineFps, type TimelineGraphic } from '@/domain/timeline';
+import { timelineLimits, sliceMotion, type TimelineFps, type TimelineGraphic } from '@/domain/timeline';
 import type { LocalAsset } from '@/native';
 import { availableMedia } from '@/pages/smartEdit/components/MediaLibrary/lib/libraryItems';
 
@@ -128,5 +128,10 @@ export function retimeGraphic(graphic: TimelineGraphic, start: number, end: numb
     return;
   const duration = end - start;
   if (start === graphic.start && duration === graphic.duration) return graphic;
-  return fitMotion({ ...graphic, start, duration });
+  const next = { ...graphic, start, duration };
+  if (graphic.motionPath && duration !== graphic.duration) {
+    next.motionPath = sliceMotion(graphic.motionPath, start - graphic.start, duration);
+    if (next.motionPath.length > 32) return;
+  }
+  return fitMotion(next);
 }

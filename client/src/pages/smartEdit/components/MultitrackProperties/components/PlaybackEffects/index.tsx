@@ -4,11 +4,12 @@ import { Button, Input, Switch } from '@/components/ui';
 import type { MultitrackEditing } from '@/pages/smartEdit/hooks/useMultitrack';
 import type { EditorController } from '@/pages/smartEdit/lib/editorController';
 import { planClipSpeed, type ClipSpeedChange, type ClipSpeedPlan } from '@/pages/smartEdit/lib/clipSpeed';
-import { Choice, Parameter } from '@/pages/smartEdit/components/MultitrackProperties/components/Parameter';
+import { Parameter } from '@/pages/smartEdit/components/MultitrackProperties/components/Parameter';
 import {
   EffectSection,
   type EffectEditor,
 } from '@/pages/smartEdit/components/MultitrackProperties/components/InspectorSection';
+import { SpeedRampControls } from './SpeedRampControls';
 
 type PlaybackProps = {
   app: EditorController;
@@ -166,15 +167,21 @@ function SpeedControls({ app, editor }: Pick<PlaybackProps, 'app' | 'editor'>) {
 }
 
 export function PlaybackEffects({ app, editing, editor, frame, audioOnly }: PlaybackProps) {
-  const { clip, change } = editor;
-  const reason = editing.linkedSelection
-    ? '请选中画面调整联动音画的速度，或先分离原声。'
-    : editing.selectedIds.length > 1
-      ? '请单独选择一个片段调整播放速度。'
-      : '';
+  const { clip, change, copied } = editor;
+  const reason = clip.disabled
+    ? '请先启用片段再调整播放速度。'
+    : editing.linkedSelection
+      ? '请选中画面调整联动音画的速度，或先分离原声。'
+      : editing.selectedIds.length > 1
+        ? '请单独选择一个片段调整播放速度。'
+        : '';
   const disabled = editor.disabled || !!reason || !!editing.draft;
-  const playback = { ...editor, disabled };
-  const { reverse, freeze, ramp } = clip.effects ?? {};
+  const { reverse, freeze, ramp, speedRamp } = clip.effects ?? {};
+  const frozen = !audioOnly && freeze !== undefined;
+  const conflict =
+    (frozen && copied?.group === 'playback' && copied.values.speedRamp) ||
+    (speedRamp && copied?.group === 'freeze' && copied.values.freeze !== undefined);
+  const playback = { ...editor, disabled, copied: conflict ? undefined : copied };
   const relative = frame - clip.start;
   const inside = relative >= 0 && relative < clip.duration;
   return (
@@ -198,16 +205,10 @@ export function PlaybackEffects({ app, editing, editor, frame, audioOnly }: Play
             editor={playback}
           />
         )}
-        <Choice
-          label="片内曲线"
-          value={ramp ?? 'normal'}
-          disabled={disabled}
-          options={[
-            ['normal', '匀速'],
-            ['slowMiddle', '快 → 慢 → 快'],
-            ['fastMiddle', '慢 → 快 → 慢'],
-          ]}
-          change={(ramp) => change({ ramp })}
+        <SpeedRampControls
+          key={JSON.stringify([clip.id, clip.asset, ramp, speedRamp, disabled])}
+          editor={playback}
+          frozen={frozen}
         />
 
         <Switch
@@ -223,9 +224,10 @@ export function PlaybackEffects({ app, editing, editor, frame, audioOnly }: Play
           <Switch
             label="定格"
             value={freeze !== undefined}
-            disabled={disabled}
+            disabled={disabled || (!!speedRamp && freeze === undefined)}
             onChange={(enabled) => change({ freeze: enabled ? (inside ? relative : 0) : undefined })}
           />
+          {speedRamp && <p className="clip-note">定格前请先恢复匀速或改用预设曲线。</p>}
           {freeze !== undefined && (
             <>
               <Parameter

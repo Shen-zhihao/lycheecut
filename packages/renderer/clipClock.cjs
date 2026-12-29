@@ -1,5 +1,6 @@
 // 为单个片段生成同一套画面和音频时钟。局部曲线只改变片内节奏，两端不漂移。
 const analysis = require('./analysis-profile.cjs');
+const { createSpeedRamp } = require('./runtime/speedRamp.js');
 const MAX_TIMELINE_SECONDS = 7200;
 const number = (value) => Number(value.toFixed(8));
 function timelineFps({ fps = 30 }) {
@@ -11,7 +12,8 @@ function timelineFps({ fps = 30 }) {
 function clipClock(clip, effects, map, fps, projectFps = fps === analysis.FPS ? 30 : fps) {
   const origin = clip.start / projectFps,
     length = clip.duration / projectFps;
-  const sourceLength = (clip.sourceDuration ?? clip.duration) / projectFps;
+  const sourceFrames = clip.sourceDuration ?? clip.duration;
+  const sourceLength = sourceFrames / projectFps;
   const rate = sourceLength / length;
   const base = map.toOutput(origin);
   const first = Math.round(base * fps);
@@ -20,27 +22,36 @@ function clipClock(clip, effects, map, fps, projectFps = fps === analysis.FPS ? 
     Math.round(map.toOutput((clip.start + clip.duration) / projectFps) * fps) - first
   );
   const duration = frames / fps;
-  const bend = effects.ramp === 'slowMiddle' ? -0.52 : effects.ramp === 'fastMiddle' ? 0.52 : 0;
-  const local = (t) => t + (length * bend * Math.sin((2 * Math.PI * t) / length)) / (2 * Math.PI);
-  const projectTime = (t) => map.toOutput(origin + local(t)) - base;
+  const { sourceToTimeline, timelineToSource } = createSpeedRamp(effects);
+  const nodes = effects.disabled ? undefined : effects.speedRamp;
+  // 水平曲线的归一化时钟等于匀速，不为等速节点切开音频、重启保音调窗口。
+  const speedRamp = nodes?.some((point) => point.speed !== nodes[0].speed) ? nodes : undefined;
+  const local = (t) => origin + length * sourceToTimeline(t / length);
+  const gain = (t) => map.at(local(t)).gain;
+  const projectTime = (t) => map.toOutput(local(t)) - base;
   const end = projectTime(length);
   if (!(end > 0) || !Number.isFinite(rate) || rate <= 0) throw Error('片段变速时长无效。');
   // clock 的输入是轨道相对秒，供淡变和转场使用。解码时间戳和音频裁剪点使用素材秒。
   const clock = (t) => (t === length ? duration : (projectTime(t) * duration) / end);
-  const points = [{ at: 0, out: 0, gain: map.at(origin).gain }];
+  const points = [{ at: 0, out: 0, gain: gain(0) }];
   function interval(a, b, depth) {
     const from = clock(a),
       to = clock(b),
+      startGain = gain(a),
+      endGain = gain(b),
       mid = (a + b) / 2;
     const test = [0.25, 0.5, 0.75].some((u) => {
       const t = a + (b - a) * u;
-      const gain = map.at(origin + t).gain;
       return (
-        Math.abs(clock(t) - (from + (to - from) * u)) > 0.008 ||
-        Math.abs(gain - (map.at(origin + a).gain * (1 - u) + map.at(origin + b).gain * u)) > 0.035
+        Math.abs(clock(t) - (from + (to - from) * u)) > (speedRamp ? 0.002 : 0.008) ||
+        Math.abs(gain(t) - (startGain * (1 - u) + endGain * u)) > 0.035
       );
     });
-    if (test && depth < 8 && b - a > 0.055) {
+    // 长片的自由曲线也按同一时间误差细分。源和输出两侧都要能容下两个采样。
+    const canSplit = speedRamp
+      ? Math.min((b - a) * rate, to - from) >= 2 / 48000
+      : depth < 8 && b - a > 0.055;
+    if (test && canSplit) {
       interval(a, mid, depth + 1);
       interval(mid, b, depth + 1);
     } else {
@@ -52,12 +63,17 @@ function clipClock(clip, effects, map, fps, projectFps = fps === analysis.FPS ? 
         Math.min(at - previous.at, to - previous.out, sourceLength - at, duration - to) < 1 / 48000
       )
         return;
-      points.push({ at, out: to, gain: map.at(origin + b).gain });
+      points.push({ at, out: to, gain: endGain });
     }
   }
-  let last = 0;
+  // 全局节点在轨道上，局部节点在素材上。统一回到素材播放顺序再分段，倒放已在解码时处理。
+  const cuts = speedRamp ? speedRamp.slice(1, -1).map((point) => point.at * length) : [];
   for (const point of map.points) {
     const t = point.at - origin;
+    if (t > 0 && t < length) cuts.push(length * timelineToSource(t / length));
+  }
+  let last = 0;
+  for (const t of cuts.sort((a, b) => a - b)) {
     // 切口与控制点同帧时，浮点相减可能只差一个尾数。不要生成不足一个采样的音频段。
     if (t - last >= 1 / 48000 && length - t >= 1 / 48000) {
       interval(last, t, 0);
@@ -79,8 +95,6 @@ function clipClock(clip, effects, map, fps, projectFps = fps === analysis.FPS ? 
     }
     return terms.join('+');
   }
-  // fps 取同一时间戳的最后一帧。向上对齐到画面首次生效的输出帧，避免快放跳过入点。
-  const pts = piecewise('at', 'out', rate === 1 ? 'T' : `(round(T*${projectFps})/${projectFps})`);
   return {
     projectFps,
     fps,
@@ -89,44 +103,91 @@ function clipClock(clip, effects, map, fps, projectFps = fps === analysis.FPS ? 
     frames,
     duration,
     keepPitch: clip.keepPitch !== false,
+    hasSpeedRamp: !!speedRamp,
     points,
     clock,
-    videoPTS: rate === 1 ? pts : `(ceil((${pts})*${fps}-0.000001)+0.0000001)/${fps}`,
+    get videoPTS() {
+      // 纯音频无需生成画面表达式。fps 取同一时间戳的最后一帧，快放时向上对齐以保留入点。
+      if (speedRamp) return rampVideoPTS(sourceFrames, length, clock, fps);
+      const pts = piecewise('at', 'out', rate === 1 ? 'T' : `(round(T*${projectFps})/${projectFps})`);
+      return rate === 1 ? pts : `(ceil((${pts})*${fps}-0.000001)+0.0000001)/${fps}`;
+    },
     gain: piecewise('out', 'gain', 't'),
   };
 }
 
-function tempoFilters(ratio, keepPitch, samples) {
+// 解码已按工程帧率整帧取样。逐帧求首次生效的输出帧，相同取整结果的连续帧共用一条直线。
+function rampVideoPTS(frames, length, clock, fps) {
+  const runs = [];
+  const tick = (i) => Math.ceil(clock((i * length) / frames) * fps - 1e-7);
+  // setpts 还用 N = 帧数换算流结束时间，漏掉出点会使 fps 丢失最后一帧。
+  for (let start = 0; start <= frames;) {
+    const first = tick(start);
+    let low = -Infinity,
+      high = Infinity;
+    let end = start + 1;
+    for (; end <= frames; end++) {
+      const delta = tick(end) - first;
+      const min = Math.max(low, (delta - 0.5) / (end - start));
+      const max = Math.min(high, (delta + 0.5) / (end - start));
+      if (max - min < 1e-12) break;
+      low = min;
+      high = max;
+    }
+    const slope = end === start + 1 ? 0 : (low + high) / 2;
+    runs.push({ start, text: slope ? `${first}+round((N-${start})*${slope})` : String(first) });
+    start = end;
+  }
+  function expression(from, to) {
+    if (to - from === 1) return runs[from].text;
+    const mid = (from + to) >> 1;
+    return `if(lt(N,${runs[mid].start}),${expression(from, mid)},${expression(mid, to)})`;
+  }
+  return `(${expression(0, runs.length)}+0.0000001)/${fps}`;
+}
+
+function tempoFilters(ratio, keepPitch, samples, available) {
   if (!Number.isFinite(ratio) || ratio <= 0) throw Error('音频变速区间无效，请核对控制点。');
   if (keepPitch === false && Math.abs(ratio - 1) > 0.000001)
-    return ['asetrate=' + Math.round(48000 * ratio), 'aresample=48000', 'asetpts=PTS-STARTPTS'];
-  const filters = [];
+    return {
+      lead: 0,
+      filters: ['asetrate=' + Math.round(48000 * ratio), 'aresample=48000', 'asetpts=PTS-STARTPTS'],
+    };
+  const factors = [];
   while (ratio > 2) {
-    filters.push('atempo=2');
+    factors.push(2);
     ratio /= 2;
   }
   while (ratio < 0.5) {
-    filters.push('atempo=0.5');
+    factors.push(0.5);
     ratio *= 2;
   }
-  if (Math.abs(ratio - 1) > 0.000001) filters.push('atempo=' + number(ratio));
-  if (filters.length) {
-    // atempo 需要片尾之后的分析窗口。仅在本段内延拓末尾样本，输出再按绝对采样边界裁齐。
-    const tail = Math.min(2048, samples);
-    filters.unshift(
-      `aloop=loop=${Math.ceil(4096 / tail)}:size=${tail}:start=${samples - tail}`,
-      'asetpts=N/SR/TB'
-    );
-    filters.push('asetpts=N/SR/TB');
-  }
-  return filters;
+  if (Math.abs(ratio - 1) > 0.000001) factors.push(number(ratio));
+  if (!factors.length) return { lead: 0, filters: [] };
+
+  // atempo 的重叠分析会提前读到短音。自由曲线逐级折回半窗作为前文，绝不越过素材入点。
+  // 多级变速仅临时修改采样率标记，缩短累计分析窗口，处理后恢复 48 kHz，不重采样。
+  const shortWindow = available !== undefined && factors.length > 1;
+  const halfWindow = shortWindow ? 512 : 1024;
+  const context = factors.reduceRight((tail, factor) => halfWindow + factor * tail, 0);
+  const lead = Math.min(available ?? 0, Math.floor(samples / 2), Math.round(context));
+  const tail = Math.min(2048, samples);
+  const filters = [
+    `aloop=loop=${Math.ceil(4096 / tail)}:size=${tail}:start=${samples + lead - tail}`,
+    'asetpts=N/SR/TB',
+    ...(shortWindow ? ['asetrate=24000'] : []),
+    ...factors.map((factor) => 'atempo=' + factor),
+    ...(shortWindow ? ['asetrate=48000'] : []),
+    'asetpts=N/SR/TB',
+  ];
+  return { lead, filters };
 }
 
 function retimeAudio(graph, input, clock, index) {
   const segments = clock.points.slice(1);
   if (segments.length === 1) {
     const { at, out } = segments[0];
-    const filters = tempoFilters(at / out, clock.keepPitch, Math.round(at * 48000));
+    const { filters } = tempoFilters(at / out, clock.keepPitch, Math.round(at * 48000));
     if (filters.length) filters.push('atrim=end_sample=' + Math.round(out * 48000));
     return [input, filters];
   }
@@ -138,10 +199,16 @@ function retimeAudio(graph, input, clock, index) {
     const duration = end.out - start.out;
     const from = Math.round(start.at * 48000);
     const to = Math.round(end.at * 48000);
+    const tempo = tempoFilters(
+      (end.at - start.at) / duration,
+      clock.keepPitch,
+      to - from,
+      clock.hasSpeedRamp ? from : undefined
+    );
     const filters = [
-      `atrim=start_sample=${from}:end_sample=${to}`,
+      `atrim=start_sample=${from - tempo.lead}:end_sample=${to}`,
       'asetpts=PTS-STARTPTS',
-      ...tempoFilters((end.at - start.at) / duration, clock.keepPitch, to - from),
+      ...tempo.filters,
       'apad',
       'atrim=end_sample=' + Math.max(1, Math.round(end.out * 48000) - Math.round(start.out * 48000)),
     ];

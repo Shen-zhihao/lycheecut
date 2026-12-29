@@ -13,6 +13,7 @@ const commonFields = [
   'entrance',
   'exit',
   'motionFrames',
+  'motionPath',
 ];
 const fields = {
   text: new Set([...commonFields, 'text', 'color', 'fontSize', 'align', 'background']),
@@ -62,6 +63,27 @@ export function validateGraphics(value, fps) {
       (graphic.disabled !== undefined && typeof graphic.disabled !== 'boolean')
     )
       throw Error('图文时间、位置、大小、透明度或显示状态无效。');
+    if (graphic.motionPath !== undefined) {
+      if (!Array.isArray(graphic.motionPath) || !graphic.motionPath.length || graphic.motionPath.length > 32)
+        throw Error('跟踪路径须有 1 至 32 个位置。');
+      let previous = -1;
+      for (const sample of graphic.motionPath) {
+        if (
+          !sample ||
+          typeof sample !== 'object' ||
+          Array.isArray(sample) ||
+          ![Object.prototype, null].includes(Object.getPrototypeOf(sample)) ||
+          Object.keys(sample).length !== 3 ||
+          !Number.isSafeInteger(sample.frame) ||
+          sample.frame <= previous ||
+          sample.frame >= fps * 7200 ||
+          !within(sample.x, -100, 100) ||
+          !within(sample.y, -100, 100)
+        )
+          throw Error('跟踪坐标或图文帧号无效。');
+        previous = sample.frame;
+      }
+    }
     const motions = [graphic.entrance, graphic.exit].filter((motion) => motion !== undefined);
     if (
       motions.some((motion) => !['fade', 'rise'].includes(motion)) ||
@@ -98,4 +120,29 @@ export function validateGraphics(value, fps) {
 // 和禁用片段一样，隐藏图文保留工程长度，避免切换可见性时改变选区及字幕时钟。
 export function graphicEnd(graphics = []) {
   return graphics.reduce((end, graphic) => Math.max(end, graphic.start + graphic.duration), 0);
+}
+
+// 跟踪位移相对于图层基础位置，移动标题仍能沿着同一条轨迹播放。
+export function motionAt(path, frame) {
+  if (!path?.length) return { x: 0, y: 0 };
+  const right = path.findIndex((point) => point.frame >= frame);
+  if (right <= 0) {
+    const point = right === 0 ? path[0] : path.at(-1);
+    return { x: point.x, y: point.y };
+  }
+  const a = path[right - 1],
+    b = path[right];
+  const t = (frame - a.frame) / (b.frame - a.frame);
+  return { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t };
+}
+
+export function sliceMotion(path, from, length) {
+  if (length < 1) return [];
+  const last = from + length - 1;
+  const result = path
+    .filter((point) => point.frame > from && point.frame < last)
+    .map((point) => ({ ...point, frame: point.frame - from }));
+  result.unshift({ frame: 0, ...motionAt(path, from) });
+  if (length > 1) result.push({ frame: length - 1, ...motionAt(path, last) });
+  return result;
 }

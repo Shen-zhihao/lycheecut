@@ -667,6 +667,86 @@
         cacheWork = undefined;
       }
     }
+    // 示波器只读当前已合成的视频层。独立字幕和监视器控件不参与 SDR 统计。
+    function measureScopes() {
+      const canvas = document.createElement('canvas');
+      canvas.width = 192;
+      canvas.height = 108;
+      const context = canvas.getContext('2d', { willReadFrequently: true });
+      context.drawImage(video, 0, 0, canvas.width, canvas.height);
+      const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
+      // 按横向位置分 96 列，纵向只记各级计数，不传递像素或扫描行。
+      const plane = 96 * 101;
+      const waveform = new Uint16Array(4 * plane);
+      const histogram = new Uint16Array(3 * 256);
+      const vectors = new Uint16Array(101 * 101);
+      for (let offset = 0; offset < pixels.length; offset += 4) {
+        const red = pixels[offset];
+        const green = pixels[offset + 1];
+        const blue = pixels[offset + 2];
+        const luma = 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+        const column = Math.floor(((offset / 4) % canvas.width) / 2) * 101;
+        waveform[column + Math.round((luma * 100) / 255)]++;
+        waveform[plane + column + Math.round((red * 100) / 255)]++;
+        waveform[2 * plane + column + Math.round((green * 100) / 255)]++;
+        waveform[3 * plane + column + Math.round((blue * 100) / 255)]++;
+        histogram[red]++;
+        histogram[256 + green]++;
+        histogram[512 + blue]++;
+        // Rec.709 色差归一到 ±0.5，中心为中性灰。
+        const cb = Math.round(50 + ((blue - luma) * 100) / (255 * 1.8556));
+        const cr = Math.round(50 + ((red - luma) * 100) / (255 * 1.5748));
+        vectors[cr * 101 + cb]++;
+      }
+      return { waveform, histogram, vectors };
+    }
+    window.addEventListener('message', (event) => {
+      const data = event.data;
+      if (
+        data?.type !== 'likeai-preview-scopes-request' ||
+        parent === window ||
+        event.source !== parent ||
+        !hostOrigin ||
+        event.origin !== hostOrigin ||
+        (!/^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(hostOrigin) &&
+          !['tauri://localhost', 'http://tauri.localhost', 'https://tauri.localhost'].includes(hostOrigin)) ||
+        !previewId ||
+        !/^[a-z0-9-]{1,64}$/i.test(previewId) ||
+        data.previewId !== previewId ||
+        typeof data.id !== 'string' ||
+        !/^[a-z0-9-]{1,64}$/i.test(data.id) ||
+        data.frame !== (desired ? null : displayed)
+      )
+        return;
+      const reply = { type: 'likeai-preview-scopes-reply', id: data.id, previewId };
+      if (
+        document.hidden ||
+        !hasPicture ||
+        !resume.hidden ||
+        dragging ||
+        target !== null ||
+        error ||
+        captionError ||
+        video.error ||
+        video.seeking ||
+        video.readyState < 2 ||
+        !video.currentSrc ||
+        new URL(video.currentSrc).origin !== location.origin
+      ) {
+        parent.postMessage({ ...reply, unavailable: true }, hostOrigin);
+        return;
+      }
+      try {
+        const { waveform, histogram, vectors } = measureScopes();
+        parent.postMessage({ ...reply, frame: displayed, waveform, histogram, vectors }, hostOrigin, [
+          waveform.buffer,
+          histogram.buffer,
+          vectors.buffer,
+        ]);
+      } catch {
+        parent.postMessage({ ...reply, unavailable: true }, hostOrigin);
+      }
+    });
     window.addEventListener('message', (event) => {
       if (
         hostOrigin &&

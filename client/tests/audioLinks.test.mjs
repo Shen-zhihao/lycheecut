@@ -279,3 +279,23 @@ test('分离后的局部变速按实际渲染时钟投影字幕、词与静音�
     assert.ok(Math.abs(projected.silence[0].end - (1 + clock.clock(1.25))) < 0.000001);
   }
 });
+
+test('自由曲线随原声分离，重链前逐点核对，拒绝把不同曲线的声音合回画面', () => {
+  const speedRamp = [
+    { at: 0, speed: 0.5 },
+    { at: 0.3, speed: 2 },
+    { at: 1, speed: 1 },
+  ];
+  const original = { ...timeline, clips: [{ ...clip, effects: { speedRamp } }] };
+  const separate = detachAudio(original, 'take', assets);
+  assert.deepEqual(separate.clips[1].effects.speedRamp, speedRamp);
+  assert.equal(transcriptSource(separate, assets), transcriptSource(original, assets));
+  const restored = relinkAudio(separate, 'take', assets);
+  assert.deepEqual(restored.clips[0].effects.speedRamp, speedRamp);
+  const changed = structuredClone(separate);
+  changed.clips[1].effects.speedRamp = changed.clips[1].effects.speedRamp.map((p, index) =>
+    index === 1 ? { ...p, speed: 3 } : p
+  );
+  assert.throws(() => relinkAudio(changed, 'take', assets), /变速/);
+  assert.throws(() => splitClip(original, 'take', 70), /自由变速/);
+});

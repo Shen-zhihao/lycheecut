@@ -1,5 +1,8 @@
 // 多轨剪辑的片段检查器，负责工程画幅、片段时码及按组编辑和复制效果。
-import { useState } from 'react';
+import { useState, useLayoutEffect } from 'react';
+import MotionAnalysis, { type MotionResult } from '@/pages/smartEdit/components/MotionAnalysis';
+import MotionBinding from '@/pages/smartEdit/components/MotionBinding';
+import RegionMaskEditor from '@/pages/smartEdit/components/MultitrackProperties/components/RegionMaskEditor';
 import { OptionSelect, Button, Icon, IconButton, Switch } from '@/components/ui';
 import { BusyButton } from '@/components/Loading';
 import { TimeInput } from '@/components/TemplateItemProperties';
@@ -55,6 +58,11 @@ const formats = [
 export function MultitrackProperties({ app, editing, onSplit, locked }: MultitrackPropertiesProps) {
   const { clip, t, patch } = editing;
   const [copied, copy] = useState<EffectCopy>();
+  const [motion, setMotion] = useState<MotionResult>();
+  useLayoutEffect(
+    () => setMotion(undefined),
+    [app.editorRevision, app.timelineBook.activeId, app.editorProject.generation, editing.clip?.id]
+  );
   const [keyframePreset, setKeyframePreset] = useState<KeyframePreset>();
   // 同一片段重新选中后按原先选择的方式恢复。该选择只属于本次检查器会话。
   const [modes, setModes] = useState<Record<string, TransitionMode>>({});
@@ -299,7 +307,29 @@ export function MultitrackProperties({ app, editing, onSplit, locked }: Multitra
             audioOnly={audioOnly || editing.linkedSelection}
             hasAudio={!image && !clip.audioDetached && asset?.has_audio !== false}
           />
-          {!audioOnly && <VisualEffects editor={editor} />}
+          {!audioOnly && (
+            <>
+              <VisualEffects editor={editor} />
+              <RegionMaskEditor editor={editor} frame={editing.frame} fps={t.fps} />
+              {!image && (
+                <MotionAnalysis
+                  app={app}
+                  clip={clip}
+                  frame={editing.frame}
+                  locked={editor.disabled}
+                  onResult={setMotion}
+                />
+              )}
+              {motion && motion.clipId === clip.id && (
+                <MotionBinding
+                  app={app}
+                  result={motion}
+                  locked={editor.disabled}
+                  onClose={() => setMotion(undefined)}
+                />
+              )}
+            </>
+          )}
           {!image && (
             <>
               <PlaybackEffects

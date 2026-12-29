@@ -14,6 +14,18 @@ export function clipProblem(timeline: Timeline, clip: TimelineClip, next: Timeli
   if (from.locked || to.locked) return '轨道已锁定，请先解锁。';
   const maxFrames = timelineLimits.projectSeconds * timeline.fps;
   if (
+    (clip.in !== next.in || clip.duration !== next.duration) &&
+    clip.effects?.speedRamp &&
+    next.effects?.speedRamp
+  )
+    return '请先恢复匀速，再修剪自由变速片段。';
+  if (
+    next.effects?.regionMask?.keyframes?.length &&
+    clip.effects?.regionMask === next.effects.regionMask &&
+    (clip.duration !== next.duration || clip.in !== next.in)
+  )
+    return '请先调整蒙版关键帧再修剪，或用分割保留两侧轨迹。';
+  if (
     ![next.start, next.in, next.duration, next.fade_in, next.fade_out].every(
       (value) => Number.isSafeInteger(value) && value >= 0
     ) ||

@@ -259,6 +259,24 @@ function GraphicsPanel({ app, selected, onSelect, playheadFrame, locked }: Graph
             locked={locked}
             change={change}
           />
+          {graphic.motionPath?.length && (
+            <div className="graphic-note">
+              已绑定 {graphic.motionPath.length} 个跟踪点
+              <Button
+                size="sm"
+                variant="secondary"
+                label="解除跟踪"
+                disabled={locked}
+                onClick={() =>
+                  change((current) => {
+                    const next = { ...current };
+                    delete next.motionPath;
+                    return next;
+                  })
+                }
+              />
+            </div>
+          )}
           <GraphicTiming
             key={'timing-' + graphic.id}
             graphic={graphic}

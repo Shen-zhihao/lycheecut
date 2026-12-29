@@ -17,9 +17,8 @@ const { emptyTimeline } = await import('@/domain/timeline');
 const { transcriptSource } = await import('@/domain/multitrack');
 const { captureTimeline } = await import('@/pages/smartEdit/lib/editProposal');
 const { cursorSteps } = await import('@/pages/smartEdit/lib/editCursors');
-const { planSelectedChanges } = await import(
-  '@/pages/smartEdit/components/LocalEditAssistant/lib/editCandidate'
-);
+const { planSelectedChanges } =
+  await import('@/pages/smartEdit/components/LocalEditAssistant/lib/editCandidate');
 const {
   openIntent,
   captionDraft,
@@ -148,6 +147,89 @@ test('普通助手仍沿用工程删句规则，不改变原有候选和自动�
   assert.equal(plan.sourceDuration, 11);
   assert.equal(plan.timeline.clips.find((clip) => clip.id === 'last').start, 210);
   assert.equal(plan.editing.captions.at(-1).start, 7);
+});
+
+test('自由变速与预设曲线一样保护剪点和实录，仍可单独调色，效果旁路沿用原声时钟', () => {
+  const app = fixture();
+  const effects = {
+    ramp: 'normal',
+    speedRamp: [
+      { at: 0, speed: 1 },
+      { at: 1, speed: 2 },
+    ],
+  };
+  app.timeline.clips[1].effects = effects;
+  app.timeline.transcriptSource = transcriptSource(app.timeline, app.assets);
+  const snapshot = captureTimeline(app, crypto.randomUUID(), 112, { kind: 'all' });
+  const cut = proposal(snapshot, { type: 'cut', captionId: 's2' });
+  assert.throws(() => planSelectedChanges(app, snapshot, cut, []), /变速/);
+  for (const kind of ['polish', 'transcribe', 'broll'])
+    assert.match(inspectIntent(app, selection, intent(kind)), /变速/);
+  const selected = captureIntent(app, crypto.randomUUID(), 112, selection, intent('prompt'));
+  assert.deepEqual(selected.context.captions, []);
+  assert.ok(!selected.actions.includes('cut'));
+  const reply = proposal(selected, { type: 'grade', clipId: 'c3', look: 'warm', intensity: 45 });
+  const { plan } = planAssistantChanges(app, selected, resolveProposal(selected, reply), []);
+  assert.deepEqual(plan.timeline.clips[1].effects.speedRamp, effects.speedRamp);
+  effects.disabled = true;
+  assert.match(inspectIntent(app, selection, intent('transcribe')), /核对/);
+  app.timeline.transcriptSource = transcriptSource(app.timeline, app.assets);
+  assert.equal(typeof inspectIntent(app, selection, intent('transcribe')), 'object');
+});
+
+test('选段剪句与本轮打点、加标题可组合，新增图文随剪点收拢，既有图文和后段原位保留', () => {
+  const app = fixture();
+  app.timeline.graphics = [
+    {
+      id: 'old',
+      kind: 'shape',
+      shape: 'rectangle',
+      start: 250,
+      duration: 30,
+      x: 50,
+      y: 50,
+      width: 50,
+      height: 30,
+      opacity: 100,
+      color: '#FFFFFF',
+    },
+  ];
+  const original = structuredClone(app);
+  const snapshot = captureIntent(app, crypto.randomUUID(), 112, selection, intent('prompt'));
+  const reply = proposal(
+    snapshot,
+    { type: 'cut', captionId: 's2' },
+    { type: 'title', clipId: 'c3', text: '新标题', preset: 'title' },
+    { type: 'keyframe', clipId: 'c3', channel: 'x', frame: 90, value: 12 }
+  );
+  const { plan } = planAssistantChanges(app, snapshot, resolveProposal(snapshot, reply), []);
+  assert.deepEqual(plan.timeline.graphics[0], app.timeline.graphics[0]);
+  assert.equal(plan.timeline.graphics[1].duration, 60);
+  const right = plan.timeline.clips.find((clip) => clip.start === 120);
+  assert.equal(right.effects.keyframes.x[0].frame - right.effects.keyframeOffset, 30);
+  assert.equal(plan.timeline.clips.find((clip) => clip.id === 'last').start, 240);
+  assert.deepEqual(app, original);
+});
+
+test('自由变速只阻止关联段落匹配空镜，其他已核对片段仍能提出建议', () => {
+  const app = fixture();
+  app.timeline.clips[0].effects = {
+    reverse: true,
+    speedRamp: [
+      { at: 0, speed: 1 },
+      { at: 1, speed: 2 },
+    ],
+  };
+  app.timeline.transcriptSource = transcriptSource(app.timeline, app.assets);
+  const selected = captureIntent(app, crypto.randomUUID(), 120, selection, intent('broll'));
+  assert.deepEqual([...selected.captions.values()], ['filler', 'words']);
+  const all = captureTimeline(app, crypto.randomUUID(), 120, { kind: 'all' }, 100, undefined, {
+    id: 'broll',
+    version: 1,
+    options: { maxCount: 3 },
+  });
+  assert.equal(all.skippedCaptions, 1);
+  assert.deepEqual([...all.captions.values()], ['filler', 'words', 'after']);
 });
 
 test('右键只填一次，重复渲染不覆盖编辑内容，退出选段可回到原草稿', () => {
@@ -556,6 +638,93 @@ test('模型请求只包含选段临时编号，离开选段后丢弃响应，�
   });
   assert.equal(late, undefined);
   await assert.rejects(requestEdit({ ...options, complete: async () => ({ content: 'oops' }) }), /重试/);
+});
+
+test('无声图片也能按选段生成视觉候选，只发送临时编号，改选或锁轨后不能沿用候选', async () => {
+  const app = fixture();
+  app.timeline.clips[1].asset = 'photo';
+  app.assets.photo.name = '/private/素材/海边.jpg';
+  app.assets.photo.sha256 = 'private-digest';
+  app.editorProject = { workspaceId: 'private-workspace' };
+  const original = structuredClone(app);
+  const id = crypto.randomUUID();
+  const changes = [
+    { type: 'grade', clipId: 'c3', look: 'cool', intensity: 60 },
+    { type: 'title', clipId: 'c3', preset: 'title', text: '夏日' },
+    { type: 'keyframe', clipId: 'c3', channel: 'opacity', frame: 149, value: 0 },
+  ];
+  const result = await requestEdit({
+    app,
+    id,
+    playheadFrame: 100,
+    selection,
+    referencedAssets: [],
+    draft: { text: '加标题，片尾淡出', intent: intent('prompt') },
+    current: () => true,
+    complete: async (messages) => {
+      const body = JSON.stringify(messages);
+      assert.doesNotMatch(body, /private|middle|\/photo|recording|配乐|片尾原文|重复句/);
+      const prompt = messages[0].content;
+      for (const change of changes) assert.ok(prompt.includes('"type":"' + change.type + '"'));
+      assert.doesNotMatch(prompt, /"type":"(?:volume|cut|overlay|caption)"/);
+      return { content: JSON.stringify({ kind: 'timeline', contextId: id, changes }) };
+    },
+  });
+  const { snapshot, proposal: reply, plan } = result;
+  assert.deepEqual([...snapshot.clips], [['c3', 'middle']]);
+  assert.equal(plan.timeline.graphics[0].start, 90);
+  assert.equal(plan.timeline.clips[1].effects.look, 'cool');
+  assert.deepEqual(plan.timeline.clips[1].effects.keyframes.opacity, [{ frame: 149, value: 0 }]);
+  assert.deepEqual(app, original);
+  assert.throws(() => resolveProposal(snapshot, proposal(snapshot, { ...changes[0], clipId: 'c1' })), /选区/);
+  app.timeline.tracks[1].locked = true;
+  assert.throws(() => planAssistantChanges(app, snapshot, reply, [1]), /锁/);
+});
+
+test('视觉动作只在普通画面要求中开放，不能借声音、字幕、空镜或精剪请求修改画面', async () => {
+  const app = fixture();
+  const grade = { type: 'grade', clipId: 'c3', look: 'warm', intensity: 35 };
+  for (const kind of ['audio', 'broll', 'polish']) {
+    const snapshot = captureIntent(app, crypto.randomUUID(), 0, selection, intent(kind));
+    assert.throws(() => resolveProposal(snapshot, proposal(snapshot, grade)), /之外/);
+  }
+  const id = crypto.randomUUID();
+  const options = {
+    app,
+    id,
+    playheadFrame: 100,
+    referencedAssets: [],
+    current: () => true,
+    draft: { text: '画面调暖一点，加转场' },
+  };
+  const { plan } = await requestEdit({
+    ...options,
+    selection: { kind: 'all' },
+    complete: async ([message]) => {
+      assert.match(message.content, /"type":"transition"/);
+      assert.doesNotMatch(message.content, /middle|recording|\/main|\/song/);
+      return {
+        content: JSON.stringify({
+          kind: 'timeline',
+          contextId: id,
+          changes: [grade, { type: 'transition', clipId: 'c3', style: 'dissolve', frames: 15 }],
+        }),
+      };
+    },
+  });
+  assert.equal(plan.timeline.clips[1].fade_in, 15);
+  assert.equal(plan.timeline.clips[1].effects.look, 'warm');
+  await assert.rejects(
+    requestEdit({
+      ...options,
+      selection: { kind: 'captions', ids: ['filler'] },
+      complete: async ([message]) => {
+        assert.doesNotMatch(message.content, /"type":"(?:grade|title|transition|keyframe)"/);
+        return { content: JSON.stringify({ kind: 'timeline', contextId: id, changes: [grade] }) };
+      },
+    }),
+    /选区|之外/
+  );
 });
 
 test('跨界旧字幕和未核对的段外字幕在本地识别之前拦截；缓存实录不再启动媒体任务', async () => {

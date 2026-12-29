@@ -1,0 +1,189 @@
+/* 图表沿用监视器暗底，浮层与操作控件随工作区主题切换。 */
+.video-scopes {
+  container-type: inline-size;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+  font-size: var(--font-small);
+  font-variant-numeric: tabular-nums;
+}
+
+.video-scope-header,
+.video-scope-actions,
+.video-scope-scale,
+.video-scope-warning {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.video-scope-header strong {
+  margin-right: auto;
+  font-size: var(--font-body);
+}
+
+.video-scopes .ui-tabs {
+  display: grid;
+  grid-template-columns: repeat(4, auto);
+}
+
+.video-scopes .ui-tabs[data-size='sm'] > button {
+  padding-inline: var(--space-1);
+}
+
+.video-scope-chart {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+}
+
+.video-scope-plot {
+  --scope-red: #ff6969;
+  --scope-green: #62e8a3;
+  --scope-blue: #72a9ff;
+  position: relative;
+  color: var(--monitor-text, #f0f0ee);
+  background: var(--stage);
+  border-radius: var(--radius-control);
+}
+
+.video-scope-scale {
+  padding: var(--space-2) var(--space-3) 0;
+  justify-content: space-between;
+  font-size: var(--font-caption);
+  color: var(--monitor-muted, #b3b3b8);
+}
+
+.video-scope-plot canvas {
+  display: block;
+  width: 100%;
+  height: clamp(166px, 30vh, 240px);
+  color: inherit;
+  font: var(--font-caption) var(--mono);
+}
+
+.video-scope-channels {
+  display: flex;
+  justify-content: center;
+  gap: var(--space-1);
+  padding-bottom: var(--space-2);
+}
+
+.video-scope-channels .ui-bare {
+  width: var(--control-large);
+  height: var(--control-small);
+  border-radius: var(--radius-control);
+  font: 600 var(--font-small) var(--mono);
+}
+
+.video-scope-channels .ui-bare:is(:hover, [aria-pressed='true']) {
+  background: var(--monitor-control, #272729);
+}
+
+.video-scope-channels .ui-bare[aria-pressed='true'] {
+  box-shadow: inset 0 0 0 1px currentColor;
+}
+
+.video-scope-channels .ui-bare:nth-child(2) {
+  color: var(--scope-red);
+}
+
+.video-scope-channels .ui-bare:nth-child(3) {
+  color: var(--scope-green);
+}
+
+.video-scope-channels .ui-bare:nth-child(4) {
+  color: var(--scope-blue);
+}
+
+.video-scope-plot > span {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: fit-content;
+  height: fit-content;
+  max-width: 85%;
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-control);
+  background: var(--monitor-control, #272729);
+  text-align: center;
+}
+
+.video-scope-readings {
+  display: grid;
+  grid-template-columns: 1.2fr 1fr 1fr;
+  margin: 0;
+  text-align: center;
+}
+
+.video-scope-readings > div + div {
+  border-left: 1px solid var(--line);
+}
+
+.video-scope-readings > div {
+  display: grid;
+  grid-template-rows: 1fr auto;
+  align-items: center;
+}
+
+.video-scope-readings dt,
+.video-scopes > p,
+.video-scope-actions > span {
+  color: var(--muted);
+  font-size: var(--font-caption);
+}
+
+.video-scope-readings dd {
+  margin: var(--space-1) 0 0;
+  font: 600 var(--font-body) var(--mono);
+}
+
+.video-scope-warning {
+  color: var(--hint);
+  background: var(--raise);
+  flex-wrap: nowrap;
+  border-radius: var(--radius-control);
+  padding: var(--space-1) var(--space-2);
+}
+
+.video-scope-warning[data-warning='true'] {
+  color: var(--warn);
+  background: var(--warn-soft);
+}
+
+.video-scope-warning svg {
+  flex: none;
+}
+
+.video-scope-actions > span {
+  margin-right: auto;
+}
+
+.video-scopes > p {
+  margin: 0;
+  line-height: 1.5;
+}
+
+@container (max-width: 305px) {
+  .video-scopes .ui-tabs {
+    grid-template-columns: 1fr 1fr;
+  }
+  .video-scope-scale {
+    gap: var(--space-1);
+  }
+  .video-scope-readings dd {
+    font-size: var(--font-small);
+  }
+}
+
+@container (max-width: 250px) {
+  .video-scope-readings dt span {
+    display: block;
+  }
+  .video-scope-warning {
+    gap: var(--space-1);
+    font-size: var(--font-caption);
+    padding-inline: var(--space-1);
+  }
+}

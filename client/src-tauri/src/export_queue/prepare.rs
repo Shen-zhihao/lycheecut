@@ -144,6 +144,12 @@ fn validate_job(job: &Value) -> Result<(), String> {
             return Err(INVALID.into());
         }
     }
+    for clip in clips {
+        crate::project::visual_effects::validate(
+            &clip["effects"],
+            clip["duration"].as_u64().ok_or(INVALID)?,
+        )?;
+    }
     let mut used = HashSet::new();
     for clip in clips
         .iter()

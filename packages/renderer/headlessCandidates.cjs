@@ -7,7 +7,7 @@ const { hasAutomation } = require('./runtime/automation.js');
 const { normalizeCaptions } = require('./runtime/editing.js');
 const { alignedSegments, wholeSource } = require('./runtime/wholeEdit.js');
 const { validateTimeline } = require('./timeline.cjs');
-const { parseTimelineProposal } = shared('timelineEditing');
+const { parseTimelineProposal, isVisualChange, applyVisualChanges } = shared('timelineEditing');
 const { cutSentences, transcriptSource, subtitleReview } = shared('multitrack');
 const { splitClip, timelineFrames } = shared('timeline');
 const { semanticWords, planSemanticEdits, SemanticEditError } = shared('semanticEdit');
@@ -41,6 +41,7 @@ function requireLinearSource(source, editing, allowMusic = false) {
       (clip.track === primary && clip.audioMuted) ||
       fx?.reverse ||
       fx?.freeze !== undefined ||
+      fx?.speedRamp ||
       (fx?.ramp && fx.ramp !== 'normal') ||
       timeline.tracks.some((track) => track.id === clip.track && track.locked)
     )
@@ -275,6 +276,14 @@ function timelineCandidate(source, editing, rows) {
   const { timeline, assets } = source;
   // 桌面解析器使用 cN/aN。两个编号在这里只指向本轮同一片段，不能按同名或同素材扩大范围。
   const changes = rows.map((row) => {
+    if (isVisualChange(row)) {
+      const index = resolveClip(timeline, row.clipId);
+      if (row.type === 'title' && /[\u0000-\u001f\u007f-\u009f]/u.test(row.text))
+        throw Error('invalid_input');
+      if (row.type === 'keyframe' && row.frame >= timeline.clips[index].duration)
+        throw Error('invalid_input');
+      return { ...row, clipId: 'c' + (index + 1) };
+    }
     if (row.type !== 'volume' && row.type !== 'overlay') return row;
     if (Object.keys(row).length !== 3) throw Error('invalid_input');
     const ordinal = 1 + resolveClip(timeline, row.clipId);
@@ -284,7 +293,7 @@ function timelineCandidate(source, editing, rows) {
   });
   const proposal = parseTimelineProposal({ kind: 'timeline', contextId: randomUUID(), changes });
   if (!proposal) throw Error('invalid_input');
-  const script = proposal.changes.some((change) => change.type !== 'volume')
+  const script = proposal.changes.some((change) => 'captionId' in change)
     ? scriptCaptions(source)
     : undefined;
   if (script) editing = { ...editing, captions: script.captions };
@@ -292,7 +301,14 @@ function timelineCandidate(source, editing, rows) {
   const overlays = new Map();
   const cuts = [];
   const removed = [];
+  const visuals = [];
   for (const change of proposal.changes) {
+    if (isVisualChange(change)) {
+      const clip = clips[Number(change.clipId.slice(1)) - 1];
+      if (!clip) throw Error('snapshot_stale');
+      visuals.push({ ...change, clipId: clip.id });
+      continue;
+    }
     if (change.type === 'volume') {
       const index = Number(change.clipId.slice(1)) - 1;
       const clip = clips[index];
@@ -340,6 +356,23 @@ function timelineCandidate(source, editing, rows) {
     }
   }
   let result = { timeline: { ...timeline, clips, tracks: [...timeline.tracks] }, editing };
+  if (visuals.length) {
+    try {
+      if (
+        cuts.length &&
+        visuals.some((item) => {
+          if (item.type !== 'keyframe') return false;
+          const point = timeline.clips.find((clip) => clip.id === item.clipId).start + item.frame;
+          return cuts.some((range) => point >= range.startFrame && point < range.endFrame);
+        })
+      )
+        throw Error('invalid_input');
+      result.timeline = applyVisualChanges(result.timeline, visuals, assets);
+    } catch (reason) {
+      if (reason.message === 'invalid_input') throw reason;
+      throw Error('not_ready');
+    }
+  }
   if (removed.length) {
     requireLinearSource(source, editing);
     try {

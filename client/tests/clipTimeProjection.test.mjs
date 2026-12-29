@@ -228,3 +228,29 @@ test('素材实际不足时不再识别残缺片段，波形取样不会越过�
   const view = projectMediaWindow(voice.items[0], 'audio', 0, 12, clipTimeProjection(clip));
   assert.equal(view.until, 5.8);
 });
+
+test('自由变速曲线语音和渲染时钟一致，倒放可逆且修改控制点后需复核字幕', () => {
+  const points = [
+    { at: 0, speed: 0.5 },
+    { at: 0.35, speed: 0.75 },
+    { at: 1, speed: 2.5 },
+  ];
+  for (const fps of [24, 25, 30, 50, 60])
+    for (const reverse of [true, false]) {
+      const item = { ...clip, effects: { reverse, speedRamp: points } };
+      const projection = clipTimeProjection(item);
+      const map = createTimeMap(undefined, 10, fps);
+      const clock = clipClock(item, item.effects, map, fps, fps);
+      assert.ok(projection.timelineFrameAt(120) > 64);
+      for (let step = 0; step <= 60; step++) {
+        const source = clip.in + (reverse ? 120 - step * 2 : step * 2);
+        const frame = projection.timelineFrameAt(source);
+        assert.ok(Math.abs(clock.clock(step / fps) * fps + clip.start - frame) < 1e-5);
+        assert.ok(Math.abs(projection.sourceFrameAt(frame) - source) < 1e-5);
+      }
+      assert.notEqual(
+        transcriptSource({ ...timeline, fps, clips: [item] }, assets),
+        transcriptSource({ ...timeline, fps, clips: [{ ...item, effects: { reverse } }] }, assets)
+      );
+    }
+});

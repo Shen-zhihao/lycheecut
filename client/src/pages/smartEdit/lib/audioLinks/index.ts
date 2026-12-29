@@ -151,7 +151,7 @@ function separateAudio(
   if (splitLinked) audio.splitLinked = true;
   else delete audio.splitLinked;
   if (video.effects) {
-    const keys = [...soundKeys, 'disabled', 'reverse', 'ramp'] as const;
+    const keys = [...soundKeys, 'disabled', 'reverse', 'ramp', 'speedRamp'] as const;
     audio.effects = Object.fromEntries(
       keys.filter((key) => video.effects?.[key] !== undefined).map((key) => [key, video.effects?.[key]])
     );
@@ -277,7 +277,8 @@ export function relinkAudio(
     if (
       !sound?.disabled &&
       (Boolean(sound?.reverse) !== Boolean(visual?.reverse) ||
-        (sound?.ramp ?? 'normal') !== (visual?.ramp ?? 'normal'))
+        (sound?.ramp ?? 'normal') !== (visual?.ramp ?? 'normal') ||
+        JSON.stringify(sound?.speedRamp) !== JSON.stringify(visual?.speedRamp))
     )
       throw Error('音画倒放或变速设置不一致，请先同步。');
     const effects: ClipEffects = { ...visual };

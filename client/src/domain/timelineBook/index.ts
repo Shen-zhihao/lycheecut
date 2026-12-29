@@ -4,6 +4,9 @@ import {
   isTimelineFps,
   timelineLimits,
   validateGraphics,
+  validateColorGrade,
+  validateRegionMask,
+  validateSpeedRamp,
 } from '../../../../packages/editor-core/src/timeline.ts';
 import { normalizeEditing, type Editing } from '../../../../packages/renderer/runtime/editing.js';
 import { validMixChannel, validStem } from '../../../../packages/renderer/runtime/mixerBounds.js';
@@ -35,9 +38,15 @@ const ranges = new Map<string, readonly [number, number]>([
 function bounded(value: unknown, low: number, high: number): value is number {
   return typeof value === 'number' && Number.isFinite(value) && value >= low && value <= high;
 }
-function validAnimation(effects: unknown, maxFrames: number) {
+function validAnimation(effects: unknown, maxFrames: number, duration: unknown) {
   if (effects === undefined) return true;
   if (!record(effects)) return false;
+  if (effects.colorGrade !== undefined) validateColorGrade(effects.colorGrade);
+  if (effects.speedRamp !== undefined) validateSpeedRamp(effects.speedRamp);
+  if (effects.regionMask !== undefined) {
+    const region = validateRegionMask(effects.regionMask);
+    if (typeof duration !== 'number' || region.keyframes?.some((key) => key.frame >= duration)) return false;
+  }
   const { keyframes, keyframeOffset, rotation } = effects;
   if (rotation !== undefined && !bounded(rotation, -360, 360)) return false;
   if (
@@ -186,7 +195,7 @@ function validTimeline(value: unknown): value is MultitrackTimeline {
       !tracks.has(clip.track) ||
       typeof clip.volume_db !== 'number' ||
       !Number.isFinite(clip.volume_db) ||
-      !validAnimation(clip.effects, maxFrames) ||
+      !validAnimation(clip.effects, maxFrames, clip.duration) ||
       !validStem(clip) ||
       [clip.compoundId, clip.groupId].some(
         (id) => id !== undefined && (typeof id !== 'string' || !id || id.length > 80)

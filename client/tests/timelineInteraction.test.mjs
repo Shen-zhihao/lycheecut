@@ -434,3 +434,60 @@ test('主片后独立图文有有效时长，片尾字幕可用且纯图文有�
   assert.equal(subtitleReview(timeline, assets, [{ start: 6, end: 9, text: '字幕' }]), '');
   assert.match(subtitleReview(timeline, assets, [{ start: 6, end: 9.5, text: '太长' }]), /超出/);
 });
+
+test('跟踪结果映射到画布并保留图文源帧，局部模糊只作用于框选区域，防抖保留声音', async () => {
+  const { bindMotion } = await import('../src/pages/smartEdit/lib/bindMotion/index.ts');
+  const { validateGraphics, splitClip } = await import('../../packages/editor-core/src/timeline.ts');
+  const input = project();
+  input.width = 1920;
+  input.height = 1080;
+  const video = input.clips[1];
+  const result = {
+    clipId: video.id,
+    kind: 'track',
+    width: 1920,
+    height: 1080,
+    box: { width: 14, height: 10 },
+    samples: [
+      { frame: 0, x: 30, y: 50, confidence: 1 },
+      { frame: 30, x: 40, y: 55, confidence: 0.82 },
+      { frame: 59, x: 50, y: 60, confidence: 1 },
+    ],
+  };
+  const before = structuredClone(input);
+  const tagged = bindMotion(input, result, { kind: 'label', text: '主角', strength: 75 });
+  const title = tagged.graphics[0];
+  assert.equal(title.start, 60);
+  assert.equal(title.duration, 60);
+  assert.equal(title.motionPath.length, 3);
+  assert.equal(title.motionPath.at(-1).x, 20);
+  assert.equal(validateGraphics(tagged.graphics, 30).length, 1);
+  assert.throws(() => validateGraphics([{ ...title, motionPath: [{ frame: -1, x: 0, y: 3 }] }], 30));
+  const hidden = bindMotion(input, result, { kind: 'blur', strength: 16 });
+  const keys = hidden.clips[1].effects.regionMask.keyframes;
+  assert.equal(keys.at(-1).frame, 59);
+  assert.equal(keys[0].points[0].x, 23);
+  const sliced = splitClip(hidden, video.id, 85);
+  const right = sliced.clips.find((item) => item.track === 'v1' && item.start === 85);
+  assert.equal(right.effects.regionMask.keyframes[0].frame, 0);
+  assert.ok(Math.abs(right.effects.regionMask.keyframes[0].points[0].x - 31.33333333) < 0.0001);
+  const smoothed = bindMotion(
+    input,
+    {
+      ...result,
+      kind: 'stabilize',
+      samples: [
+        { frame: 0, x: 50, y: 50, confidence: 1 },
+        { frame: 3, x: 52, y: 49, confidence: 0.9 },
+        { frame: 59, x: 50, y: 50, confidence: 1 },
+      ],
+    },
+    { kind: 'stabilize', strength: 100 }
+  );
+  assert.ok(smoothed.clips[1].effects.keyframes.x[1].value < 0);
+  assert.ok(smoothed.clips[1].effects.keyframes.scale[0].value > 100);
+  assert.equal(smoothed.clips[1].volume_db, video.volume_db);
+  assert.deepEqual(input, before);
+  input.tracks[1].locked = true;
+  assert.throws(() => bindMotion(input, result, { kind: 'blur', strength: 10 }));
+});

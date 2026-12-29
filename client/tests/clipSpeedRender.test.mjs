@@ -117,6 +117,330 @@ const ffmpeg = (args) =>
     maxBuffer: 8 * 1024 * 1024,
   });
 
+const speedRamp = [
+  { at: 0, speed: 0.5 },
+  { at: 0.25, speed: 0.5 },
+  { at: 0.75, speed: 2 },
+  { at: 1, speed: 2 },
+];
+
+// 用全局曲线单独积分作参照。拉长采样区间，避免把全局表的亚帧插值误差当作局部误差。
+const reference = createTimeMap(
+  { version: 1, points: speedRamp.map(({ at, speed }) => ({ at: at * 120, speed, gain: 1 })) },
+  120,
+  60
+);
+const expectedTime = (at) => reference.toOutput(at * 120) / reference.duration;
+
+test('自由曲线按素材相对速度积分，前后等长素材占时之比为 4，片长和端点不变', () => {
+  const clock = clipClock(clip, { speedRamp }, createTimeMap(undefined, 2), 30);
+  assert.ok(Math.abs(clock.clock(0.5) / (2 - clock.clock(1.5)) - 4) < 1e-9);
+  assert.equal(clock.frames, 60);
+  assert.equal(clock.clock(0), 0);
+  assert.equal(clock.clock(2), 2);
+  for (const at of [0.125, 0.25, 0.4, 0.5, 0.75, 0.9]) {
+    assert.ok(Math.abs(clock.clock(at * 2) - expectedTime(at) * 2) < 1e-9);
+  }
+});
+
+test('全部节点倍率相同时与匀速等价，不在中间节点重新启动保音调处理', () => {
+  const map = createTimeMap(undefined, 2);
+  const flat = speedRamp.map(({ at }) => ({ at, speed: 3 }));
+  function render(effects) {
+    const clock = clipClock({ ...clip, sourceDuration: 90 }, effects, map, 30);
+    const graph = [];
+    const [input, filters] = retimeAudio(graph, '[0:a]', clock, 0);
+    graph.push(input + [...filters, 'apad', 'atrim=end_sample=96000'].join(',') + '[out]');
+    return ffmpeg([
+      '-f',
+      'lavfi',
+      '-i',
+      'sine=f=330:r=48000:d=3',
+      '-filter_complex',
+      graph.join(';'),
+      '-map',
+      '[out]',
+      '-f',
+      's16le',
+      'pipe:1',
+    ]);
+  }
+  assert.ok(render({ speedRamp: flat }).equals(render({ ramp: 'normal' })));
+});
+
+test('自由曲线严格检查端点、顺序、数量、相对倍率和稀疏数组，禁用时不改变时钟', () => {
+  const { validateSpeedRamp } = require('./runtime/speedRamp.js');
+  const start = { at: 0, speed: 0.25 };
+  const end = { at: 1, speed: 4 };
+  const valid = validateSpeedRamp([start, end]);
+  assert.deepEqual(valid, [start, end]);
+  assert.notEqual(valid[0], start);
+  for (const value of [
+    null,
+    undefined,
+    {},
+    [],
+    [start],
+    [end, start],
+    [start, start, end],
+    [start, { at: 0.8, speed: 1 }, { at: 0.6, speed: 1 }, end],
+    [start, null, end],
+    [start, , end],
+    speedRamp.slice(1),
+    speedRamp.slice(0, -1),
+    ...[-0.1, 1.1, NaN, Infinity, '0.5'].map((at) => [start, { at, speed: 1 }, end]),
+    ...[0, 0.249, 4.01, NaN, Infinity, '1'].map((speed) => [start, { at: 0.5, speed }, end]),
+    Array.from({ length: 33 }, (_, i) => ({ at: i / 32, speed: 1 })),
+  ])
+    assert.throws(() => validateSpeedRamp(value), /曲线|速度|节点/);
+  const map = createTimeMap(undefined, 2);
+  assert.throws(() => clipClock(clip, { speedRamp: [] }, map, 30), /曲线|节点/);
+  assert.equal(clipClock(clip, { speedRamp, disabled: true }, map, 30).clock(1), 1);
+});
+
+test('素材和轨道进度精确互逆，整体缩放节点倍率不改节奏，密集节点不丢失', () => {
+  const { rampTime, rampSource } = require('./runtime/speedRamp.js');
+  const scaled = speedRamp.map(({ at, speed }) => ({ at, speed: speed * 2 }));
+  const dense = [
+    { at: 0, speed: 4 },
+    { at: 0.12345, speed: 4 },
+    { at: 0.12346, speed: 0.25 },
+    { at: 0.12347, speed: 4 },
+    { at: 1, speed: 4 },
+  ];
+  for (const points of [
+    speedRamp,
+    dense,
+    [
+      { at: 0, speed: 3 },
+      { at: 1, speed: 3 },
+    ],
+  ]) {
+    for (const endpoint of [0, 1]) {
+      assert.equal(rampTime(points, endpoint), endpoint);
+      assert.equal(rampSource(points, endpoint), endpoint);
+    }
+    for (const t of [0.01, 0.12345, 0.123455, 0.12346, 0.5, 0.99]) {
+      assert.ok(Math.abs(rampTime(scaled, t) - rampTime(speedRamp, t)) < 1e-11);
+      assert.ok(Math.abs(rampSource(points, rampTime(points, t)) - t) < 1e-10);
+      assert.ok(Math.abs(rampTime(points, rampSource(points, t)) - t) < 1e-10);
+    }
+  }
+  assert.ok(rampTime(dense, 0.12347) - rampTime(dense, 0.12345) > 0.00004);
+});
+
+const automation = {
+  version: 1,
+  points: [
+    { at: 0, speed: 1.2, gain: 1 },
+    { at: 1.7, speed: 0.65, gain: 0.3 },
+    { at: 3.2, speed: 1.5, gain: 0.9 },
+  ],
+};
+
+test('自由曲线与全局曲线共用采样边界，增益跟随映射后的轨道时间', () => {
+  for (const projectFps of [24, 25, 30, 50, 60]) {
+    const map = createTimeMap(automation, 4, projectFps);
+    const input = { ...clip, start: projectFps, duration: projectFps * 2, sourceDuration: projectFps * 3 };
+    for (const fps of [projectFps, 15]) {
+      const clock = clipClock(input, { speedRamp }, map, fps, projectFps);
+      const base = map.toOutput(1);
+      const end = map.toOutput(3);
+      assert.equal(clock.first, Math.round(base * fps));
+      assert.equal(clock.first + clock.frames, Math.round(end * fps));
+      assert.equal(clock.points.at(-1).at, 3);
+      assert.equal(clock.points.at(-1).out, clock.duration);
+      assert.ok(clock.points.some((point) => Math.abs(point.gain - 0.3) < 1e-10));
+      for (const node of speedRamp) {
+        assert.ok(clock.points.some((point) => Math.abs(point.at - 3 * node.at) < 1e-10));
+      }
+      for (const [i, point] of clock.points.entries()) {
+        const time = 1 + 2 * expectedTime(point.at / 3);
+        assert.ok(Math.abs(point.out - ((map.toOutput(time) - base) * clock.duration) / (end - base)) < 1e-7);
+        assert.ok(Math.abs(point.gain - map.at(time).gain) < 1e-7);
+        if (i) {
+          assert.ok(Math.round(point.at * 48000) > Math.round(clock.points[i - 1].at * 48000));
+          assert.ok(Math.round(point.out * 48000) > Math.round(clock.points[i - 1].out * 48000));
+        }
+      }
+    }
+  }
+});
+
+test('长片自由曲线按实际时间误差细分，音频段中点贴合画面时钟', () => {
+  const curve = [
+    { at: 0, speed: 0.25 },
+    { at: 1, speed: 4 },
+  ];
+  const clock = clipClock(
+    { ...clip, duration: 7200 * 60, sourceDuration: 3600 * 60 },
+    { speedRamp: curve },
+    createTimeMap(undefined, 7200, 60),
+    60
+  );
+  let error = 0;
+  for (let i = 1; i < clock.points.length; i++) {
+    const a = clock.points[i - 1],
+      b = clock.points[i];
+    const midpoint = ((a.at + b.at) / 2) * 2;
+    error = Math.max(error, Math.abs(clock.clock(midpoint) - (a.out + b.out) / 2));
+  }
+  assert.ok(error <= 0.002, `最大时差 ${error * 1000} ms`);
+});
+
+function grayFrames(clock, sourceDuration) {
+  return ffmpeg([
+    '-f',
+    'lavfi',
+    '-i',
+    'nullsrc=s=16x16:r=' + clock.projectFps + ',format=gray,geq=lum=N',
+    '-vf',
+    `fps=${clock.projectFps},trim=end_frame=${sourceDuration},settb=AVTB,setpts='(${clock.videoPTS})/TB',fps=${clock.fps},tpad=stop_mode=clone:stop=${clock.frames},trim=end_frame=${clock.frames}`,
+    '-pix_fmt',
+    'gray',
+    '-f',
+    'rawvideo',
+    'pipe:1',
+  ]);
+}
+
+test('单帧素材和末尾独立变速段均输出最后一帧，不用前一帧填补', () => {
+  const curve = [4, 0.25, 4, 0.25, 4].map((speed, i) => ({ at: i / 4, speed }));
+  for (const sourceDuration of [1, 12]) {
+    const duration = sourceDuration * 10;
+    const clock = clipClock(
+      { ...clip, duration, sourceDuration },
+      { speedRamp: curve },
+      createTimeMap(undefined, duration / 30),
+      30
+    );
+    const pixels = grayFrames(clock, sourceDuration);
+    assert.equal(pixels.length, duration * 256);
+    assert.equal(pixels.at(-1), sourceDuration - 1);
+  }
+});
+
+test('自由变速真实逐帧取样与全局曲线叠加后仍遵守左闭右开，原速和变速素材都保留入点', () => {
+  for (const projectFps of [24, 25, 30, 50, 60]) {
+    const map = createTimeMap(automation, 4, projectFps);
+    for (const [fps, sourceDuration] of [
+      [projectFps, projectFps * 2],
+      [15, projectFps * 3],
+    ]) {
+      const input = { ...clip, start: projectFps, duration: projectFps * 2, sourceDuration };
+      const clock = clipClock(input, { speedRamp }, map, fps, projectFps);
+      const pixels = grayFrames(clock, sourceDuration);
+      assert.equal(pixels.length, clock.frames * 256);
+      for (let i = 0; i < clock.frames; i++) {
+        const time = map.toOutput(1) + ((map.toOutput(3) - map.toOutput(1)) * i) / clock.frames;
+        const progress = (map.toSource(time) - 1) / 2;
+        const source = reference.toSource(progress * reference.duration) / 120;
+        assert.equal(
+          pixels[i * 256],
+          Math.floor(source * sourceDuration + 1e-7),
+          `${projectFps} → ${fps} fps，第 ${i} 帧`
+        );
+      }
+    }
+  }
+});
+
+test('自由曲线两处声标与画面共用时码，保持和随速变调均精确剪到目标样本数', () => {
+  for (const keepPitch of [true, false]) {
+    const map = createTimeMap(automation, 4);
+    const clock = clipClock({ ...clip, start: 30, sourceDuration: 90, keepPitch }, { speedRamp }, map, 30);
+    const graph = [];
+    const [input, filters] = retimeAudio(graph, '[0:a]', clock, 0);
+    graph.push(input + filters.join(',') + '[out]');
+    const data = ffmpeg([
+      '-f',
+      'lavfi',
+      '-i',
+      "aevalsrc='sin(2*PI*440*t)*(between(t,0.75,0.86)+between(t,2.25,2.36))':s=48000:d=3",
+      '-filter_complex',
+      graph.join(';'),
+      '-map',
+      '[out]',
+      '-f',
+      's16le',
+      'pipe:1',
+    ]);
+    assert.equal(data.length / 2, Math.round(clock.duration * 48000));
+    for (const at of [0.25, 0.75]) {
+      const time =
+        (map.toOutput(1 + 2 * expectedTime(at)) - map.toOutput(1)) / (map.toOutput(3) - map.toOutput(1));
+      const sample = Math.round(time * clock.duration * 48000);
+      let onset = sample - 2400;
+      while (onset < sample + 2400 && Math.abs(data.readInt16LE(onset * 2)) < 500) onset++;
+      assert.ok(Math.abs(onset - sample) <= 480, `声标 ${at} 偏移 ${onset - sample} 个采样`);
+    }
+  }
+});
+
+test('保音调时位于节点之间的 25 毫秒短音不会因分析窗口提前或消失', () => {
+  const fps = 25;
+  const map = createTimeMap(automation, 4, fps);
+  const input = { ...clip, start: fps, duration: 3 * fps, sourceDuration: 4 * fps };
+  const clock = clipClock(input, { speedRamp }, map, fps);
+  const graph = [];
+  const [audio, filters] = retimeAudio(graph, '[0:a]', clock, 0);
+  graph.push(audio + filters.join(',') + '[out]');
+  const data = ffmpeg([
+    '-f',
+    'lavfi',
+    '-i',
+    "aevalsrc='0.5*sin(2*PI*440*t)*(between(t,0.56,0.585)+between(t,2.56,2.585))':s=48000:d=4:c=stereo",
+    '-filter_complex',
+    graph.join(';'),
+    '-map',
+    '[out]',
+    '-f',
+    'f32le',
+    'pipe:1',
+  ]);
+  assert.equal(data.length / 8, clock.frames * (48000 / fps));
+  for (const t of [0.56, 2.56]) {
+    const fraction =
+      (map.toOutput(1 + 3 * expectedTime(t / 4)) - map.toOutput(1)) / (map.toOutput(4) - map.toOutput(1));
+    const target = Math.round(fraction * clock.duration * 48000);
+    let onset = target - 4800;
+    while (onset < target + 4800 && Math.abs(data.readFloatLE(onset * 8)) < 0.015) onset++;
+    assert.ok(Math.abs(onset - target) <= 480, `${t} 秒短音偏移 ${(onset - target) / 48} ms`);
+  }
+});
+
+test('自由曲线的快慢两侧保持低音与中音音高', () => {
+  const clock = clipClock({ ...clip, duration: 240 }, { speedRamp }, createTimeMap(undefined, 8), 30);
+  const graph = [];
+  const [input, filters] = retimeAudio(graph, '[0:a]', clock, 0);
+  graph.push(input + filters.join(',') + '[out]');
+  for (const frequency of [110, 440]) {
+    const data = ffmpeg([
+      '-f',
+      'lavfi',
+      '-i',
+      `sine=f=${frequency}:r=48000:d=8`,
+      '-filter_complex',
+      graph.join(';'),
+      '-map',
+      '[out]',
+      '-f',
+      's16le',
+      'pipe:1',
+    ]);
+    for (const [from, to] of [
+      [0.1, 3.1],
+      [7.25, 7.95],
+    ]) {
+      let crossings = 0;
+      for (let i = from * 48000; i < to * 48000; i++)
+        if (data.readInt16LE(i * 2) <= 0 && data.readInt16LE(i * 2 + 2) > 0) crossings++;
+      const measured = crossings / (to - from);
+      assert.ok(Math.abs(measured - frequency) <= 3, `实测 ${measured} Hz，预期 ${frequency} Hz`);
+    }
+  }
+});
+
 test('快慢放都从素材入点取帧，整倍速按照左闭右开区间采样', () => {
   for (const [sourceDuration, duration] of [
     [30, 60],

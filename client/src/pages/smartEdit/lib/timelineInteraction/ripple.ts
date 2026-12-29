@@ -46,7 +46,8 @@ export function planRipple(
       throw Error('素材不可用，请先重新关联。');
     const head = mode === 'trimHead';
     const fx = original.effects;
-    if (fx?.ramp && fx.ramp !== 'normal' && !fx.disabled) throw Error('请先取消片内曲线变速。');
+    if (fx?.speedRamp || (fx?.ramp && fx.ramp !== 'normal' && !fx.disabled))
+      throw Error('请先取消片内曲线变速。');
     if (fx?.freeze !== undefined && fx.freeze < frame - original.start === head)
       throw Error('修剪会移除定格画面，请先调整定格帧。');
     const problem = clipProblem(timeline, original, original, asset);

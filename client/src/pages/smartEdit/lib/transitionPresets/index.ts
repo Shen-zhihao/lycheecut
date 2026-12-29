@@ -63,7 +63,10 @@ export function transitionJunctions({ timeline, assets, timeMap }: Project, scop
         problem = '请先取消编组或拆开复合片段。';
       else if (right.splitLinked || linked.has(right.id) || right.stemPair)
         problem = '请先解除音画或声部联动，避免错位。';
-      else if (mode === 'extend' && right.effects?.ramp && right.effects.ramp !== 'normal')
+      else if (
+        mode === 'extend' &&
+        (right.effects?.speedRamp || (right.effects?.ramp && right.effects.ramp !== 'normal'))
+      )
         problem = '片内曲线变速不能延伸片头，请改用移动整段。';
       else if (range.cut === undefined) problem = range.problem;
       else if (range.maximum < Math.max(1, range.minimum))
@@ -97,6 +100,7 @@ function transitionClip(
   if (preset === 'dissolve' && current?.curve === 'smooth') effects.curve = undefined;
   const shift = range.overlap - frames;
   if (range.mode === 'extend' && shift) {
+    if (current?.regionMask?.keyframes?.length) throw Error('转场会改变蒙版跟踪起点，请先调整跟踪范围。');
     if (current?.keyframes) effects.keyframeOffset = (current.keyframeOffset ?? 0) + shift;
     if (current?.motion && current.motion !== 'still') {
       const offset = (current.motionOffset ?? 0) + shift;
@@ -220,7 +224,8 @@ export function fixedFade({ timeline, assets, timeMap }: Project, clip: Timeline
     )
   )
     throw Error('片头或片尾已有转场，请先恢复切点。');
-  if (clip.effects?.ramp && clip.effects.ramp !== 'normal') throw Error('请先取消片内曲线变速。');
+  if (clip.effects?.speedRamp || (clip.effects?.ramp && clip.effects.ramp !== 'normal'))
+    throw Error('请先取消片内曲线变速。');
   const { fps } = timeline;
   const first = timeMap.toOutput(clip.start / fps);
   const last = timeMap.toOutput(end / fps);

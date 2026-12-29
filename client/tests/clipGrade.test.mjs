@@ -1,7 +1,7 @@
-// 通过内存 RGBA 测试图核对 FFmpeg 的实际像素，只有 LUT 用例会在专属临时目录写文件。
+// 用内存 RGBA 图和临时合成素材核对调色、预设及预览与成片的实际像素。
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { registerHooks } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -9,12 +9,25 @@ import test, { after } from 'node:test';
 
 const hooks = registerHooks({
   resolve(name, context, next) {
-    if (!name.startsWith('@/packages/')) return next(name, context);
-    return next(new URL(`../../${name.slice(2)}`, import.meta.url).href, context);
+    if (!name.startsWith('@/')) return next(name, context);
+    const base = name.startsWith('@/packages/') ? '../../' : '../src/';
+    const suffix = name === '@/domain/timeline' ? '/index.ts' : '';
+    return next(new URL(base + name.slice(2) + suffix, import.meta.url).href, context);
   },
 });
 after(() => hooks.deregister());
 const { gradeFilters } = await import('@/packages/renderer/clipGrade.cjs');
+const { makeRender } = await import('@/packages/renderer/clipRender.cjs');
+const { createTimeMap } = await import('@/packages/renderer/runtime/automation.js');
+const { emptyTimeline, validateColorGrade, gradeCurve, maxGradePoints } = await import('@/domain/timeline');
+const { readTimeline } = await import('@/domain/timelineBook/index.ts');
+const { groupValues, mergeEffects } =
+  await import('@/pages/smartEdit/components/MultitrackProperties/lib/effectGroups/index.ts');
+const { gradePresets } =
+  await import('@/pages/smartEdit/components/MultitrackProperties/components/ColorGrade/data/presets.ts');
+const { readPresets, presetValues } =
+  await import('@/pages/smartEdit/components/MultitrackProperties/components/ColorGrade/lib/gradePresets/index.ts');
+const ffmpeg = process.env.LIKEAI_FFMPEG || 'ffmpeg';
 
 const width = 48;
 const height = 24;
@@ -29,10 +42,13 @@ const ramp = Buffer.from(
 );
 
 function render(effects, input = solid, context = options) {
-  const filters = gradeFilters(effects, context);
+  return renderFilters(gradeFilters(effects, context), input, context);
+}
+
+function renderFilters(filters, input, context) {
   assert.ok(filters.length);
   const result = execFileSync(
-    'ffmpeg',
+    ffmpeg,
     [
       '-v',
       'error',
@@ -250,4 +266,332 @@ test('颗粒逐帧变化，三色通道有变化且所有 Alpha 样本保持不�
     assert.ok(output.some((value, i) => i % 4 === channel && value !== input[i]));
   }
   assert.deepEqual(alpha(output), alpha(input));
+});
+
+const identity = [
+  { x: 0, y: 0 },
+  { x: 255, y: 255 },
+];
+const inverse = [
+  { x: 0, y: 255 },
+  { x: 255, y: 0 },
+];
+const redShift = { hsl: { red: { hue: 120 } } };
+
+function closePixel(actual, expected) {
+  assert.equal(actual[3], expected[3]);
+  for (const channel of [0, 1, 2]) {
+    assert.ok(Math.abs(actual[channel] - expected[channel]) <= 1, `${actual} ≠ ${expected}`);
+  }
+}
+
+test('高级调色按通道曲线、主曲线的顺序映射，独立控制相邻输入级，保留全部 Alpha', () => {
+  withWork((work) => {
+    const red = [identity[0], { x: 47, y: 47 }, { x: 48, y: 192 }, { x: 49, y: 49 }, identity[1]];
+    const curves = {
+      red,
+      green: inverse,
+      blue: [
+        { x: 0, y: 32 },
+        { x: 255, y: 32 },
+      ],
+      master: inverse,
+    };
+    const context = { ...options, work };
+    assert.deepEqual(pixel(render({ colorGrade: { curves } }, solid, context)), [63, 80, 223, 117]);
+    const output = render({ colorGrade: { curves: { red } } }, ramp, context);
+    closePixel(pixel(output, 47), [47, 47, 47, 47]);
+    assert.deepEqual(pixel(output, 0, 1), [192, 48, 48, 48]);
+    closePixel(pixel(output, 1, 1), [49, 49, 49, 49]);
+    assert.ok(output.every((value, i) => i % 4 === 0 || value === ramp[i]));
+    assert.deepEqual(alpha(output), alpha(ramp));
+  });
+});
+
+test('八个色区分别命中色相、饱和度和明度，过红色接缝连续，灰阶不染色', () => {
+  withWork((work) => {
+    const context = { ...options, work };
+    const input = Buffer.from(ramp);
+    input.set([
+      255, 0, 0, 0, 255, 128, 0, 22, 255, 255, 0, 44, 0, 255, 0, 66, 0, 255, 255, 88, 0, 0, 255, 110, 128, 0,
+      255, 132, 255, 0, 255, 154, 255, 0, 2, 176, 255, 2, 0, 198, 192, 64, 64, 220,
+    ]);
+    const hsl = {
+      red: { hue: 120 },
+      orange: { saturation: -100 },
+      yellow: { lightness: -100 },
+      green: { hue: -120 },
+      cyan: { lightness: 100 },
+      blue: { hue: 60 },
+      purple: { saturation: -100 },
+      magenta: { hue: 60 },
+    };
+    const frame = render({ colorGrade: { hsl } }, input, context);
+    [
+      [0, 255, 0, 0],
+      [128, 128, 128, 22],
+      [0, 0, 0, 44],
+      [255, 0, 0, 66],
+      [255, 255, 255, 88],
+      [255, 0, 255, 110],
+      [128, 128, 128, 132],
+      [255, 0, 0, 154],
+    ].forEach((expected, x) => closePixel(pixel(frame, x), expected));
+    for (const x of [8, 9]) assert.ok(pixel(frame, x)[1] > 248);
+    for (let i = 11 * 4; i < frame.length; i += 4) {
+      assert.equal(frame[i], frame[i + 1]);
+      assert.equal(frame[i], frame[i + 2]);
+      assert.ok(Math.abs(frame[i] - input[i]) <= 1);
+    }
+    assert.deepEqual(alpha(frame), alpha(input));
+    const isolated = render({ colorGrade: { hsl: { red: { saturation: 100 } } } }, input, context);
+    closePixel(pixel(isolated, 5), [0, 0, 255, 110]);
+    assert.ok(pixel(isolated, 10)[0] > 239 && pixel(isolated, 10)[1] < 16);
+  });
+});
+
+test('高级调色叠加导入 LUT、原有调节和遮罩，同参数跨片段复用，改值后旧图仍能渲染', () => {
+  withWork((work) => {
+    const context = { ...options, work };
+    const colorGrade = { curves: { red: inverse }, ...redShift };
+    const first = gradeFilters({ colorGrade }, context);
+    assert.equal(readdirSync(work).length, 2);
+    assert.deepEqual(
+      gradeFilters({ colorGrade: structuredClone(colorGrade) }, { ...context, index: 1 }),
+      first
+    );
+    assert.equal(readdirSync(work).length, 2);
+    const next = gradeFilters({ colorGrade: { curves: { blue: inverse }, ...redShift } }, context);
+    assert.notDeepEqual(next, first);
+    assert.equal(readdirSync(work).length, 3);
+    const black = Buffer.alloc(frameBytes, Buffer.from([0, 0, 0, 117]));
+    closePixel(pixel(renderFilters(first, black, context)), [0, 255, 0, 117]);
+    closePixel(pixel(renderFilters(next, black, context)), [0, 0, 255, 117]);
+    const combined = { look: 'custom', lut, exposure: -1, colorGrade: { curves: { red: inverse } } };
+    closePixel(pixel(render(combined, solid, context)), [195, 24, 40, 117]);
+    const base = {
+      ...combined,
+      mask: 'circle',
+      feather: 45,
+      chroma: '#00ff00',
+      midtones: '#90FF80',
+      grain: 80,
+    };
+    assert.deepEqual(
+      alpha(render({ ...base, colorGrade }, ramp, context)),
+      alpha(render({ ...base, colorGrade: undefined }, ramp, context))
+    );
+    assert.ok(readdirSync(work).every((name) => /^[a-z0-9-]+\.cube$/.test(name)));
+  });
+});
+
+test('恒等曲线、全零色区和停用效果无需目录，不接收非法字段、数值、控制点或工作上下文', () => {
+  assert.deepEqual(
+    gradeFilters({ colorGrade: { curves: { green: identity }, hsl: { blue: { saturation: 0 } } } }),
+    []
+  );
+  assert.deepEqual(gradeFilters({ colorGrade: redShift, disabled: true }), []);
+  assert.throws(() => gradeFilters({ colorGrade: redShift }), /LUT/);
+  withWork((work) => {
+    for (const index of [-1, 1.5, '2,split']) {
+      assert.throws(() => gradeFilters({ colorGrade: redShift }, { work, index }), /LUT/);
+    }
+    const malformed = [
+      null,
+      [],
+      true,
+      'warm',
+      {},
+      { file: 'fake.cube' },
+      { curves: null },
+      { curves: {} },
+      { curves: { cyan: identity } },
+      { hsl: [] },
+      { hsl: { red: {} } },
+      { hsl: { red: { value: 1 } } },
+      { hsl: { teal: { hue: 1 } } },
+      { hsl: { red: { hue: 181 } } },
+      { hsl: { red: { lightness: -101 } } },
+      { hsl: { red: { saturation: '30' } } },
+      { hsl: { red: { saturation: NaN } } },
+      { hsl: { red: { hue: Infinity } } },
+      { hsl: { red: { hue: undefined } } },
+      { hsl: JSON.parse('{"__proto__":{"hue":1}}') },
+      ...[
+        [],
+        Array(2),
+        Object.assign([...identity], { file: 'other.cube' }),
+        [identity[0]],
+        [...identity, identity[1]],
+        [{ x: 1, y: 0 }, identity[1]],
+        [identity[0], { x: 254, y: 1 }],
+        [identity[0], { x: 5, y: 2 }, { x: 4, y: 8 }, identity[1]],
+        [identity[0], { x: 3.5, y: 4 }, identity[1]],
+        [identity[0], { x: 5, y: 256 }, identity[1]],
+        [identity[0], { x: 5, y: 4, file: 'evil' }, identity[1]],
+        [...Array.from({ length: 17 }, (_, x) => ({ x, y: x })), identity[1]],
+      ].map((red) => ({ curves: { red } })),
+    ];
+    for (const colorGrade of malformed) {
+      assert.throws(
+        () => gradeFilters({ look: 'custom', lut, colorGrade }, { ...options, work }),
+        /调色|曲线|色区/
+      );
+    }
+    assert.deepEqual(readdirSync(work), []);
+  });
+});
+
+test('校验返回与原输入隔离的快照，曲线穿过控制点且极值和平台没有过冲', () => {
+  const source = {
+    curves: {
+      master: [
+        { x: 0, y: 12 },
+        { x: 110, y: 246 },
+        { x: 112, y: 246 },
+        { x: 113, y: 45 },
+        { x: 255, y: 190 },
+      ],
+    },
+    hsl: { red: { hue: -180 } },
+  };
+  const grade = validateColorGrade(source);
+  assert.deepEqual(grade, source);
+  source.curves.master[1].y = 10;
+  source.hsl.red.hue = 900;
+  assert.equal(grade.hsl.red.hue, -180);
+  const sample = gradeCurve(grade.curves.master);
+  const points = Array.from({ length: maxGradePoints }, (_, index) => {
+    const level = Math.round((index * 255) / (maxGradePoints - 1));
+    return { x: level, y: level };
+  });
+  assert.doesNotThrow(() => validateColorGrade({ curves: { master: points } }));
+  points.splice(1, 0, { x: 1, y: 1 });
+  assert.throws(() => validateColorGrade({ curves: { master: points } }));
+  assert.deepEqual([0, 110, 111, 112, 113, 255].map(sample), [12, 246, 246, 246, 45, 190]);
+  for (let input = 0; input <= 255; input += 0.125) {
+    const output = sample(input);
+    assert.ok(output >= 12 && output <= 246);
+    if (input >= 113) assert.ok(output >= 45 && output <= 190);
+  }
+});
+
+test('同一目录预备全片和分段时，编号相同的不同导入 LUT 强度互不覆盖', () => {
+  withWork((work) => {
+    const context = { ...options, work };
+    const effects = { look: 'custom', lut, colorGrade: { curves: { red: inverse } } };
+    const full = gradeFilters(effects, context);
+    const segment = gradeFilters({ ...effects, intensity: 50 }, context);
+    closePixel(pixel(renderFilters(full, solid, context)), [135, 48, 80, 117]);
+    closePixel(pixel(renderFilters(segment, solid, context)), [171, 64, 100, 117]);
+    assert.deepEqual(gradeFilters(effects, context), full);
+  });
+});
+
+test('调色预设仅保存曲线、HSL 与色轮，拒绝同名、路径、异常色值及越界参数', () => {
+  const source = {
+    colorGrade: redShift,
+    midtones: '#8F92AA',
+    look: 'custom',
+    lut,
+    exposure: 1,
+    reverse: true,
+  };
+  const item = { name: '人像', values: presetValues(source) };
+  const stored = JSON.stringify([item]);
+  const [saved] = readPresets(stored);
+  assert.deepEqual(saved, { name: '人像', values: { colorGrade: redShift, midtones: '#8F92AA' } });
+  assert.deepEqual(readPresets(JSON.stringify(gradePresets)), gradePresets);
+  assert.deepEqual(
+    { ...source, highlights: '#FF0000', ...presetValues(saved.values) },
+    { ...source, shadows: undefined, highlights: undefined }
+  );
+  for (const invalid of [
+    [item, item],
+    [{ ...item, name: ' ' }],
+    [{ ...item, path: 'other.cube' }],
+    ...[
+      { lut },
+      { shadows: 'red' },
+      { midtones: '#FFFFFF,split' },
+      { colorGrade: { hsl: { red: { saturation: 200 } } } },
+    ].map((values) => [{ name: '预设', values }]),
+  ])
+    assert.throws(() => readPresets(JSON.stringify(invalid)));
+});
+
+test('单独启用高级调色时，缩放预览与原尺寸成片都先把黑色反转为红色再转为绿色', () => {
+  withWork((work) => {
+    const path = join(work, 'black.ppm');
+    writeFileSync(path, Buffer.concat([Buffer.from('P6\n128 64\n255\n'), Buffer.alloc(128 * 64 * 3)]));
+    const clip = {
+      id: 'c',
+      track: 'v',
+      asset: 'source',
+      in: 0,
+      start: 0,
+      duration: 9,
+      fade_in: 0,
+      fade_out: 0,
+      volume_db: 0,
+      effects: { colorGrade: { curves: { red: inverse }, ...redShift } },
+    };
+    const timeline = {
+      version: 1,
+      width: 128,
+      height: 64,
+      fps: 30,
+      tracks: [{ id: 'v', kind: 'video', muted: false, hidden: false }],
+      clips: [clip],
+    };
+    const job = { timeline, assets: { source: { kind: 'image', path } } };
+    const map = createTimeMap(undefined, clip.duration / timeline.fps);
+    const config = { cwd: work, timeout: 10000, stdio: ['ignore', 'pipe', 'pipe'] };
+    for (const preview of [true, false]) {
+      const output = join(work, preview ? 'preview.mp4' : 'final.mp4');
+      const command = makeRender(job, new Map(), map, clip.duration, {
+        work,
+        preview,
+        maxSide: 64,
+        videoOnly: true,
+      });
+      execFileSync(ffmpeg, command(0, output), config);
+      const frames = execFileSync(
+        ffmpeg,
+        ['-v', 'error', '-i', output, '-f', 'rawvideo', '-pix_fmt', 'rgb24', 'pipe:1'],
+        config
+      );
+      const stride = (preview ? 64 * 32 : 128 * 64) * 3;
+      assert.equal(frames.length, clip.duration * stride);
+      for (let offset = 0; offset < frames.length; offset += stride) {
+        assert.ok(frames[offset] < 5 && frames[offset + 1] > 245 && frames[offset + 2] < 5);
+      }
+    }
+  });
+});
+
+test('调色分组复制后能保存、读回和重置，工程拒绝无效控制点', () => {
+  const colorGrade = { curves: { blue: inverse }, ...redShift };
+  const copy = structuredClone(groupValues('grade', { colorGrade, shadows: '#8080FF', mask: 'round' }));
+  const effects = mergeEffects({ lut, scale: 110 }, copy);
+  assert.deepEqual(effects, { colorGrade, shadows: '#8080FF', scale: 110 });
+  assert.notEqual(effects.colorGrade.curves.blue, inverse);
+  const timeline = emptyTimeline();
+  timeline.clips.push({
+    id: 'grade',
+    track: 'v1',
+    asset: 'sample',
+    in: 0,
+    start: 0,
+    duration: 10,
+    volume_db: 0,
+    fade_in: 0,
+    fade_out: 0,
+    effects,
+  });
+  const restored = readTimeline(JSON.parse(JSON.stringify(timeline))).clips[0].effects;
+  assert.deepEqual(restored, effects);
+  assert.deepEqual(mergeEffects(restored, groupValues('grade')), { scale: 110 });
+  effects.colorGrade.curves.blue[0].x = -1;
+  assert.throws(() => readTimeline(timeline), /曲线/);
 });

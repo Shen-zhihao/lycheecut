@@ -4437,7 +4437,7 @@
   },
   {
     "name": "preview_timeline",
-    "description": "需媒体处理和字幕正文授权。用本次临时编号预演校字、整句删减、空镜、片段调音或按词删减。按词删减单独成批，只接受本轮可靠词时码。先用 get_job 核对候选，渲染并展示预览，确认前不得应用。",
+    "description": "需媒体处理和字幕正文授权。用本次临时编号预演校字、整句删减、空镜、片段调音或按词删减。按词删减单独成批，只接受本轮可靠词时码。先用 get_job 核对候选，渲染并展示预览，确认前不得应用。可按本轮 clipId 预演 grade 调色、title 标题、transition 转场与 keyframe 关键帧。关键帧从所选片段第 0 帧起算，转场指向后一段。",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -4553,6 +4553,246 @@
                   }
                 },
                 "required": ["type", "transcriptId", "reason", "wordIds"],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "const": "grade"
+                  },
+                  "clipId": {
+                    "type": "string",
+                    "pattern": "^[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}-(?:0|[1-9][0-9]*)$"
+                  },
+                  "look": {
+                    "enum": [
+                      "neutral",
+                      "cinema",
+                      "warm",
+                      "cool",
+                      "mono"
+                    ]
+                  },
+                  "intensity": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 100
+                  }
+                },
+                "required": [
+                  "type",
+                  "clipId",
+                  "look",
+                  "intensity"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "const": "title"
+                  },
+                  "clipId": {
+                    "type": "string",
+                    "pattern": "^[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}-(?:0|[1-9][0-9]*)$"
+                  },
+                  "text": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 60,
+                    "pattern": "\\S",
+                    "not": {
+                      "pattern": "[\\u0000-\\u001f\\u007f-\\u009f]"
+                    }
+                  },
+                  "preset": {
+                    "enum": [
+                      "title",
+                      "price",
+                      "badge"
+                    ]
+                  }
+                },
+                "required": [
+                  "type",
+                  "clipId",
+                  "text",
+                  "preset"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "const": "transition"
+                  },
+                  "clipId": {
+                    "type": "string",
+                    "pattern": "^[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}-(?:0|[1-9][0-9]*)$"
+                  },
+                  "style": {
+                    "enum": [
+                      "dissolve",
+                      "black",
+                      "wipe"
+                    ]
+                  },
+                  "frames": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 60
+                  }
+                },
+                "required": [
+                  "type",
+                  "clipId",
+                  "style",
+                  "frames"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "const": "keyframe"
+                  },
+                  "clipId": {
+                    "type": "string",
+                    "pattern": "^[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}-(?:0|[1-9][0-9]*)$"
+                  },
+                  "channel": {
+                    "enum": [
+                      "x",
+                      "y"
+                    ]
+                  },
+                  "frame": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 107999
+                  },
+                  "value": {
+                    "type": "number",
+                    "minimum": -100,
+                    "maximum": 100
+                  }
+                },
+                "required": [
+                  "type",
+                  "clipId",
+                  "channel",
+                  "frame",
+                  "value"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "const": "keyframe"
+                  },
+                  "clipId": {
+                    "type": "string",
+                    "pattern": "^[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}-(?:0|[1-9][0-9]*)$"
+                  },
+                  "channel": {
+                    "enum": [
+                      "scale"
+                    ]
+                  },
+                  "frame": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 107999
+                  },
+                  "value": {
+                    "type": "number",
+                    "minimum": 10,
+                    "maximum": 300
+                  }
+                },
+                "required": [
+                  "type",
+                  "clipId",
+                  "channel",
+                  "frame",
+                  "value"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "const": "keyframe"
+                  },
+                  "clipId": {
+                    "type": "string",
+                    "pattern": "^[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}-(?:0|[1-9][0-9]*)$"
+                  },
+                  "channel": {
+                    "enum": [
+                      "rotation"
+                    ]
+                  },
+                  "frame": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 107999
+                  },
+                  "value": {
+                    "type": "number",
+                    "minimum": -360,
+                    "maximum": 360
+                  }
+                },
+                "required": [
+                  "type",
+                  "clipId",
+                  "channel",
+                  "frame",
+                  "value"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "const": "keyframe"
+                  },
+                  "clipId": {
+                    "type": "string",
+                    "pattern": "^[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}-(?:0|[1-9][0-9]*)$"
+                  },
+                  "channel": {
+                    "enum": [
+                      "opacity"
+                    ]
+                  },
+                  "frame": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 107999
+                  },
+                  "value": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 100
+                  }
+                },
+                "required": [
+                  "type",
+                  "clipId",
+                  "channel",
+                  "frame",
+                  "value"
+                ],
                 "additionalProperties": false
               }
             ]

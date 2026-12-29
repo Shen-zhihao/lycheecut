@@ -74,6 +74,7 @@ export function captureMcpSelection(app: Source, scope: EditScope) {
         (clip.sourceDuration ?? clip.duration) !== clip.duration ||
         effects?.reverse ||
         (track.kind === 'video' && effects?.freeze !== undefined) ||
+        effects?.speedRamp ||
         (effects?.ramp && effects.ramp !== 'normal')
       )
         throw Error('选区内含变速、倒放或定格，当前共享无法准确表示素材时码。');

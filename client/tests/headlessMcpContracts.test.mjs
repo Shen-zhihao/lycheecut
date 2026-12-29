@@ -675,3 +675,26 @@ test('档位和手动留白互斥，字幕与校对规则需按约定传入', ()
   ])
     assert.equal(check({ snapshotId, operationId, ...bad }), false);
 });
+
+test('视觉预演只接受明确的调色、转场、标题与关键帧参数', () => {
+  const input = inputFor('preview_timeline');
+  const snapshotId = crypto.randomUUID();
+  const clipId = snapshotId + '-0';
+  const base = { snapshotId, operationId: crypto.randomUUID() };
+  const changes = [
+    { type: 'grade', clipId, look: 'cinema', intensity: 78 },
+    { type: 'title', clipId, preset: 'title', text: '演示标题' },
+    { type: 'transition', clipId, style: 'dissolve', frames: 12 },
+    { type: 'keyframe', clipId, channel: 'scale', frame: 10, value: 125 },
+  ];
+  assert.ok(input({ ...base, changes }), JSON.stringify(input.errors));
+  for (const change of [
+    { ...changes[0], look: 'custom' },
+    { ...changes[1], text: '  ' },
+    { ...changes[2], frames: 0 },
+    { ...changes[3], channel: 'opacity', value: 120 },
+    { ...changes[3], frame: -1 },
+    { ...changes[1], path: 'unexpected' },
+  ])
+    assert.ok(!input({ ...base, changes: [change] }));
+});

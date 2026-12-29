@@ -3,7 +3,7 @@ import type { EditorController } from '@/pages/smartEdit/lib/editorController';
 import { splitClip, timelineFrames } from '@/domain/timeline';
 import { transcriptSource, type FrameRange } from '@/domain/multitrack';
 import { createTimeMap, hasAutomation } from '../../../../../../packages/renderer/runtime/automation.js';
-import { parseTimelineProposal } from '@/domain/timelineEditing';
+import { isVisualChange, parseTimelineProposal } from '@/domain/timelineEditing';
 import { captureTimeline, planTimeline } from '@/pages/smartEdit/lib/editProposal';
 import {
   planSemanticEdits,
@@ -336,6 +336,16 @@ export function scriptProposal(
   const changes: unknown[] = [];
   for (const action of actions) {
     if (!action || typeof action !== 'object' || !('type' in action)) return { code: 'invalid_input' };
+    if (isVisualChange(action)) {
+      const index = shared.findIndex((item) => item.clipId === action.clipId);
+      const clip = context.clips[index];
+      if (!clip) return { code: 'snapshot_stale' };
+      if (action.type === 'keyframe' && action.frame >= clip.durationFrames) return { code: 'invalid_input' };
+      if (action.type === 'title' && /[\u0000-\u001f\u007f-\u009f]/u.test(action.text))
+        return { code: 'invalid_input' };
+      changes.push({ ...action, clipId: clip.id });
+      continue;
+    }
     if (action.type === 'caption' || action.type === 'cut') {
       changes.push(action);
       continue;
@@ -369,7 +379,7 @@ export function scriptProposal(
   }
   const proposal = parseTimelineProposal({ kind: 'timeline', contextId: snapshotId, changes });
   if (!proposal) return { code: 'invalid_input' };
-  if (proposal.changes.some((item) => item.type !== 'volume' && !snapshot.captions.has(item.captionId)))
+  if (proposal.changes.some((item) => 'captionId' in item && !snapshot.captions.has(item.captionId)))
     return { code: 'snapshot_stale' };
   let plan;
   try {
@@ -397,6 +407,26 @@ export function scriptProposal(
   }
   const details = [];
   for (const change of proposal.changes) {
+    if (isVisualChange(change)) {
+      const clip = context.clips.find((row) => row.id === change.clipId);
+      if (!clip) return { code: 'snapshot_stale' };
+      const styles = { dissolve: '叠化', wipe: '擦除', black: '过黑' };
+      const looks = { neutral: '原色', cinema: '电影', warm: '暖调', cool: '冷调', mono: '黑白' };
+      const channels = { x: '水平位置', y: '垂直位置', scale: '缩放', rotation: '旋转', opacity: '透明度' };
+      details.push({
+        kind: change.type,
+        frame: clip.startFrame + (change.type === 'keyframe' ? change.frame : 0),
+        label:
+          change.type === 'title'
+            ? '添加图文「' + change.text + '」'
+            : change.type === 'transition'
+              ? styles[change.style] + '转场 · ' + change.frames + ' 帧'
+              : change.type === 'grade'
+                ? looks[change.look] + '调色 · ' + change.intensity + '%'
+                : channels[change.channel] + '关键帧 · ' + change.value,
+      });
+      continue;
+    }
     if (change.type === 'volume') {
       const clip = context.clips.find((item) => item.id === change.clipId);
       if (!clip) return { code: 'snapshot_stale' };

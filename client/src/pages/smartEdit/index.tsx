@@ -19,6 +19,7 @@ import { DeliveryOverlay, useDelivery } from '@/pages/smartEdit/components/Deliv
 import { BusyButton, Spinner } from '@/components/Loading';
 import MediaVisuals from '@/pages/smartEdit/components/MediaVisuals';
 import PlaybackBar from '@/components/PlaybackBar';
+import VideoScopes from '@/pages/smartEdit/components/VideoScopes';
 import { PreviewSettings } from '@/pages/smartEdit/components/PreviewSettings';
 import { ExportPanel } from '@/pages/smartEdit/components/ExportPanel';
 import { ExportQueue } from '@/pages/smartEdit/components/ExportQueue';
@@ -796,6 +797,7 @@ function MultitrackWorkspace({
   );
   const previewTools = (
     <div className="stage-tools">
+      <VideoScopes playback={playback} previewUrl={previewUrl} />
       <PreviewSettings
         fps={projectFps}
         value={app.previewSettings}
@@ -1301,7 +1303,7 @@ function MultitrackWorkspace({
                   !selectedGraphic.disabled &&
                   m.frame >= selectedGraphic.start &&
                   m.frame < selectedGraphic.start + selectedGraphic.duration && (
-                    <GraphicOverlay app={app} layer={selectedGraphic} locked={locked} />
+                    <GraphicOverlay app={app} layer={selectedGraphic} frame={m.frame} locked={locked} />
                   )}
                 {previewUrl ? (
                   <iframe

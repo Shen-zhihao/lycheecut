@@ -114,7 +114,10 @@ export function inspectIntent(app: Source, selection: EditScope, intent: LocalEd
   const changedTime =
     effects &&
     !effects.disabled &&
-    (effects.reverse || effects.freeze !== undefined || (effects.ramp && effects.ramp !== 'normal'));
+    (effects.reverse ||
+      effects.freeze !== undefined ||
+      effects.speedRamp !== undefined ||
+      (effects.ramp && effects.ramp !== 'normal'));
   if ((needsPicture || intent.kind === 'transcribe') && changedTime)
     return '局部变速、倒放或定格后无法核对台词，请先恢复原速。';
   const lane = timeline.clips
@@ -192,6 +195,16 @@ export function captureIntent(
   );
   const actions: TimelineChange['type'][] = [];
   if (target.canAdjustVolume && (kind === 'audio' || kind === 'prompt')) actions.push('volume');
+  if (
+    kind === 'prompt' &&
+    target.track.kind === 'video' &&
+    !target.track.hidden &&
+    target.asset.kind !== 'audio' &&
+    !target.clip.effects?.disabled
+  ) {
+    actions.push('grade', 'title', 'keyframe');
+    if (target.window.fadeIn) actions.push('transition');
+  }
   if (context.captions.length) {
     if (transcript) actions.push('caption');
     if (kind === 'polish' || kind === 'prompt') {
@@ -203,7 +216,7 @@ export function captureIntent(
     throw Error('选段没有完整台词，请先识别选段字幕。');
   }
   if (kind === 'broll' && !actions.length) throw Error('请先导入可作为空镜的其他图片或视频。');
-  if (!actions.length) throw Error('选段没有可调整的声音或完整台词。');
+  if (!actions.length) throw Error('选段没有可调整的画面、声音或完整台词。');
   return { ...snapshot, scope: selection, intent, actions, transcript, isolatedClip: true };
 }
 
@@ -215,9 +228,10 @@ export function resolveProposal(snapshot: AssistantSnapshot, proposal?: Timeline
   const corrections = new Map<string, string>();
   for (const change of proposal?.changes ?? []) {
     if (!snapshot.actions?.includes(change.type)) throw Error('建议包含本次要求之外的操作，请重试。');
-    if (change.type === 'volume') {
-      if (change.clipId !== selected.id) throw Error('音量调整超出本轮选区，请重试。');
-      if (change.volumeDb === selected.volumeDb) throw Error('建议音量与当前相同，请调整要求后重试。');
+    if ('clipId' in change) {
+      if (change.clipId !== selected.id) throw Error('片段修改超出本轮选区，请重试。');
+      if (change.type === 'volume' && change.volumeDb === selected.volumeDb)
+        throw Error('建议音量与当前相同，请调整要求后重试。');
     } else {
       const id = snapshot.captions.get(change.captionId);
       if (!id) throw Error('建议引用了选区外的台词，请重试。');
@@ -280,7 +294,11 @@ const actionFormats = {
   caption: '{"type":"caption","captionId":"…","text":"…"}',
   volume: '{"type":"volume","clipId":"…","volumeDb":-3}',
   overlay: '{"type":"overlay","captionId":"…","assetId":"…"}',
-};
+  grade: '{"type":"grade","clipId":"…","look":"cinema","intensity":70}',
+  title: '{"type":"title","clipId":"…","text":"…","preset":"title"}',
+  transition: '{"type":"transition","clipId":"…","style":"dissolve","frames":12}',
+  keyframe: '{"type":"keyframe","clipId":"…","channel":"scale","frame":0,"value":100}',
+} satisfies Record<TimelineChange['type'], string>;
 
 type RequestOptions = {
   app: Source & Pick<EditorController, 'editorProject' | 'closePreview' | 'withLocalFiles'>;
@@ -338,18 +356,37 @@ export async function requestEdit({
     const referenced = snapshot.context.assets
       .filter((asset) => referencedAssets.includes(snapshot.slots.get(asset.id) ?? ''))
       .map((asset) => asset.id);
-    const formats = snapshot.actions?.map((type) => actionFormats[type]) ?? Object.values(actionFormats);
+    const actions: TimelineChange['type'][] =
+      snapshot.actions ??
+      (selection.kind === 'captions'
+        ? ['cut', 'caption', 'overlay']
+        : ['cut', 'caption', 'volume', 'overlay', 'grade', 'title', 'transition', 'keyframe']);
+    const formats = actions.map((type) => actionFormats[type]);
     const result = await complete([
       {
         role: 'system',
         content: [
           '你是桌面剪辑软件中的剪辑规划器。只能依据提供的临时编号修改，不得猜测路径、账号或素材内容。',
           '只返回一个 JSON 对象，不要 Markdown，不要解释。格式为 {"kind":"timeline","contextId":"原样复制","changes":[...]}。',
-          'changes 仅可包含以下结构：' + formats.join('、') + '。没有合适修改时返回空数组。',
-          '只使用上下文中的编号，音量是 -60 至 12 的整数分贝。空镜须选择其他图片或视频。',
+          'changes 可组合最多 20 项，仅可包含以下结构，不能增加字段：' +
+            formats.join('、') +
+            '。没有合适修改时返回空数组。',
+          '只用本轮编号。有选中片段时，clipId 只能用该片段的临时编号。不要重复修改同一目标。',
+          actions.includes('volume') && '音量是 -60 至 12 的整数分贝。',
+          actions.includes('overlay') && '空镜须选择其他图片或视频。',
+          actions.includes('grade') &&
+            '视觉动作只用于画面片段。调色 look 仅限 neutral、cinema、warm、cool、mono，intensity 为 0 至 100 的整数。',
+          actions.includes('title') &&
+            '图文从片头开始，最长 3 秒。text 为 1 至 60 个字符，不能全是空白或包含换行、控制字符。preset 仅限 title（标题）、price（价格牌）、badge（角标）。',
+          actions.includes('transition') &&
+            '转场指定同轨相邻的后一段，style 仅限 dissolve（叠化）、black（过黑）、wipe（擦除），frames 为 1 至 60 的整数。选段内只能调整已有重叠，不能扩展选区。',
+          actions.includes('keyframe') &&
+            '关键帧可组合不同通道或不同帧。frame 按原片段从 0 起算，整数且小于 durationFrames。channel 与 value 范围为 x、y 各 -100 至 100，scale 10 至 300，rotation -360 至 360，opacity 0 至 100。',
           referenced.length ? '用户明确引用素材编号：' + referenced.join(', ') : '用户没有额外引用素材。',
           '时间线上下文：' + JSON.stringify(snapshot.context),
-        ].join('\n'),
+        ]
+          .filter(Boolean)
+          .join('\n'),
       },
       { role: 'user', content: draft.text.trim() },
     ]);

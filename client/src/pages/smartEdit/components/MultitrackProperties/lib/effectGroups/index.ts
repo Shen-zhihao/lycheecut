@@ -6,11 +6,12 @@ export const effectGroups = {
     label: '构图与运动',
     keys: ['fit', 'scale', 'x', 'y', 'rotation', 'opacity', 'motion', 'motionOffset', 'motionLength'],
   },
-  playback: { label: '变速与倒放', keys: ['reverse', 'ramp'] },
+  playback: { label: '变速与倒放', keys: ['reverse', 'ramp', 'speedRamp'] },
   freeze: { label: '定格画面', keys: ['freeze'] },
   grade: {
     label: '调色与 LUT',
     keys: [
+      'colorGrade',
       'look',
       'lut',
       'intensity',
@@ -25,7 +26,7 @@ export const effectGroups = {
     ],
   },
   texture: { label: '颗粒与混合', keys: ['grain', 'blend'] },
-  mask: { label: '遮罩与阴影', keys: ['mask', 'feather', 'shadow'] },
+  mask: { label: '遮罩与阴影', keys: ['mask', 'feather', 'shadow', 'regionMask'] },
   chroma: { label: '绿幕抠像', keys: ['chroma', 'similarity'] },
   audioFade: { label: '声音淡变', keys: ['audioIn', 'audioOut', 'audioCurve'] },
   equalizer: { label: '三段均衡', keys: ['bass', 'mid', 'treble'] },
@@ -50,6 +51,8 @@ export function groupValues(group: EffectGroup, effects: ClipEffects = {}): Clip
 
 export function pasteProblem(clip: TimelineClip, copy: EffectCopy) {
   const { values, group } = copy;
+  if (group === 'mask' && values.regionMask?.keyframes?.some((key) => key.frame >= clip.duration))
+    return '蒙版关键帧超出当前片段，请先延长片段。';
   if (group === 'freeze' && values.freeze !== undefined && values.freeze >= clip.duration) {
     return '定格帧超出当前片段，请先延长片段。';
   }

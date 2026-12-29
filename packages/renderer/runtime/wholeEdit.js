@@ -121,6 +121,8 @@ export function checkLinearEdit(timeline) {
         clip.groupId ||
         clip.compoundId ||
         clip.splitLinked ||
+        clip.effects?.speedRamp ||
+        clip.effects?.regionMask?.keyframes?.length ||
         Object.values(clip.effects?.keyframes ?? {}).some((points) => points?.length)
     )
   )

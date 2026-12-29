@@ -81,6 +81,66 @@ pub(super) fn changes(active: &Active, args: &Value) -> Reply {
                     &item["clipId"]
                 )?);
             }
+            "grade" | "title" | "transition" | "keyframe" => {
+                let id = resolve_clip(&active.document, active.snapshot, &item["clipId"])?;
+                match action {
+                    "grade" => {
+                        fields(item, &["type", "clipId", "look", "intensity"])?;
+                        if !matches!(
+                            item["look"].as_str(),
+                            Some("neutral" | "cinema" | "warm" | "cool" | "mono")
+                        ) || !item["intensity"].as_u64().is_some_and(|v| v <= 100)
+                        {
+                            return Err(INVALID);
+                        }
+                    }
+                    "title" => {
+                        fields(item, &["type", "clipId", "text", "preset"])?;
+                        if !matches!(item["preset"].as_str(), Some("title" | "price" | "badge"))
+                            || !item["text"].as_str().is_some_and(|text| {
+                                !text.trim().is_empty()
+                                    && text.chars().count() <= 60
+                                    && !text.chars().any(char::is_control)
+                            })
+                        {
+                            return Err(INVALID);
+                        }
+                    }
+                    "transition" => {
+                        fields(item, &["type", "clipId", "style", "frames"])?;
+                        if !matches!(item["style"].as_str(), Some("dissolve" | "wipe" | "black"))
+                            || !item["frames"]
+                                .as_u64()
+                                .is_some_and(|frames| (1..=60).contains(&frames))
+                        {
+                            return Err(INVALID);
+                        }
+                    }
+                    _ => {
+                        fields(item, &["type", "clipId", "channel", "frame", "value"])?;
+                        let range = match item["channel"].as_str() {
+                            Some("x" | "y") => -100.0..=100.0,
+                            Some("rotation") => -360.0..=360.0,
+                            Some("scale") => 10.0..=300.0,
+                            Some("opacity") => 0.0..=100.0,
+                            _ => return Err(INVALID),
+                        };
+                        let duration = active.document.timeline()?["clips"]
+                            .as_array()
+                            .and_then(|items| items.iter().find(|clip| clip["id"] == id))
+                            .and_then(|clip| clip["duration"].as_u64())
+                            .ok_or(STALE)?;
+                        if !item["value"].as_f64().is_some_and(|v| range.contains(&v))
+                            || !item["frame"]
+                                .as_u64()
+                                .is_some_and(|v| v < duration && v < 108000)
+                        {
+                            return Err(INVALID);
+                        }
+                    }
+                }
+                item["clipId"] = json!(id);
+            }
             "cut_words" => {
                 fields(item, &["type", "reason", "wordIds", "transcriptId"])?;
                 if Some(uuid(&item["transcriptId"])?)
@@ -153,6 +213,9 @@ pub(super) fn changed_tracks(
                 result.push(label);
             }
         }
+    }
+    if original["graphics"] != changed["graphics"] {
+        result.push("图文".into());
     }
     if before.captions() != after.captions() || before.subtitles() != after.subtitles() {
         result.push("字幕".into());
@@ -426,6 +489,17 @@ fn timed_transcript_and_actual_silent_gap_produce_consistent_candidates() {
         json!({"snapshotId":snapshot,"operationId":Uuid::new_v4(),"changes":[{"type":"caption","captionId":"s2","text":"结尾"}]}),
     );
     assert_eq!(change["changes"], 1);
+    let clip_id = format!("{}-0", snapshot.as_str().unwrap());
+    let invalid_visual = json!({"snapshotId":snapshot,"operationId":Uuid::new_v4(),"changes":[{"type":"keyframe","channel":"opacity","value":101,"frame":3,"clipId":clip_id}]});
+    assert_eq!(call!("preview_timeline", invalid_visual), Err(INVALID));
+    let visuals = json!({"snapshotId":snapshot,"operationId":Uuid::new_v4(),"changes":[
+        {"type":"grade","clipId":clip_id,"look":"warm","intensity":70},
+        {"type":"keyframe","clipId":clip_id,"frame":3,"channel":"scale","value":108},
+        {"type":"title","clipId":clip_id,"preset":"badge","text":"临时图文"}
+    ]});
+    let graphic_result = media_result(&mut projects, &grant, &config, "preview_timeline", visuals);
+    assert_eq!(graphic_result["changes"], 3);
+    assert!(!graphic_result.to_string().contains("临时图文"));
     let gaps = call!("detect_pauses", context).unwrap();
     assert_eq!(gaps["total"], 1);
     let request = json!({"operationId":Uuid::new_v4(),"snapshotId":snapshot,"operations":[{"type":"compress_pause","pauseId":gaps["items"][0]["pauseId"]}]});

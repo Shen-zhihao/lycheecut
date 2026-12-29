@@ -1,4 +1,5 @@
 // 按原节目帧统一收拢图文和附加语言轨。桌面、AI 和无界面候选共用同一时间映射。
+import { motionAt } from './graphics.js';
 export function frameAfterCuts(frame, ordered) {
   let remaining = frame;
   for (const range of ordered) {
@@ -15,6 +16,24 @@ export function cutGraphics(graphics, ordered) {
     if (duration < 1) return [];
     if (start === layer.start && duration === layer.duration) return [layer];
     const next = { ...layer, start, duration };
+    if (layer.motionPath?.length && layer.duration !== duration) {
+      const keyframes = new Map();
+      const times = new Set([0, layer.duration - 1, ...layer.motionPath.map((point) => point.frame)]);
+      for (const cut of ordered) {
+        times.add(cut.start - layer.start - 1);
+        times.add(cut.end - layer.start);
+      }
+      for (const time of [...times].sort((a, b) => a - b)) {
+        if (time < 0 || time >= layer.duration) continue;
+        const original = layer.start + time;
+        if (ordered.some((cut) => cut.start <= original && cut.end > original)) continue;
+        const point = motionAt(layer.motionPath, time);
+        const frame = frameAfterCuts(original, ordered) - start;
+        if (frame >= 0 && frame < duration) keyframes.set(frame, { ...point, frame });
+      }
+      if (keyframes.size > 32) throw Error('剪切后图文跟踪超过 32 个位置，请先解除跟踪或缩短范围。');
+      next.motionPath = [...keyframes.values()];
+    }
     if (next.entrance && next.exit && duration === 1) delete next.exit;
     const count = Number(Boolean(next.entrance)) + Number(Boolean(next.exit));
     if (next.motionFrames && count)

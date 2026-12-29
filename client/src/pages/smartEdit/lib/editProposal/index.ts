@@ -1,9 +1,11 @@
 // 在本机把选区映射成临时编号，并将本轮建议转换为可试听、可撤销的多轨编辑副本。
 import {
+  applyVisualChanges,
   timelineContextLimits,
   type TimelineContext,
   type TimelineProposal,
   type TimelineSkillRequest,
+  type VisualChange,
 } from '@/domain/timelineEditing';
 import {
   isTimelineFps,
@@ -22,13 +24,14 @@ import { createTimeMap } from '../../../../../../packages/renderer/runtime/autom
 export type EditScope = { kind: 'all' } | { kind: 'clip'; id: string } | { kind: 'captions'; ids: string[] };
 type Source = Pick<EditorController, 'timeline' | 'assets' | 'editing' | 'editorRevision' | 'subtitles'>;
 
-// 现有模型只认识轨道起止帧与基础音量，不允许根据这个简化视图重建高级片段。
+// 自动剪切使用线性片段时钟，视觉候选不能放宽对已有复杂片段的保护。
 export function automaticCutProblem(timeline: MultitrackTimeline, clip: TimelineClip) {
   const effects = clip.effects;
   if (
     (clip.sourceDuration ?? clip.duration) !== clip.duration ||
     effects?.reverse ||
     effects?.freeze !== undefined ||
+    effects?.speedRamp !== undefined ||
     (effects?.ramp && effects.ramp !== 'normal')
   )
     return '自动剪切无法保留变速、倒放或定格，请先恢复原速。';
@@ -242,11 +245,15 @@ export function partitionClipCaptions(
 }
 
 // 右键只允许在原片段内收拢。原有工程删句仍由 cutSentences 联动全轨。
-function cutInClip(timeline: MultitrackTimeline, editing: Source['editing'], clipId: string, cuts: string[]) {
+function cutInClip(
+  timeline: MultitrackTimeline,
+  editing: Source['editing'],
+  clipId: string,
+  cuts: string[],
+  originalGraphics: MultitrackTimeline['graphics']
+) {
   const clip = timeline.clips.find((item) => item.id === clipId);
   if (!clip) throw Error('所选片段已变化，请重新选择。');
-  const problem = automaticCutProblem(timeline, clip);
-  if (problem) throw Error(problem);
   if (clip.audioDetached) throw Error('原声已分离，请先重新链接音画再精剪。');
   const end = clip.start + clip.duration;
   if (
@@ -261,8 +268,10 @@ function cutInClip(timeline: MultitrackTimeline, editing: Source['editing'], cli
     throw Error('选段与相邻画面叠化，请先调整转场再剪掉台词。');
   const partition = partitionClipCaptions(editing.captions, { start: clip.start, end }, timeline.fps);
   if (typeof partition === 'string') throw Error(partition);
+  // 右键剪切只收拢本轮附在选段上的图文，既有图文仍用原来的工程时钟。
+  const added = timeline.graphics?.slice(originalGraphics?.length ?? 0);
   const part = cutSentences(
-    { ...timeline, clips: [clip] },
+    { ...timeline, clips: [clip], graphics: added },
     { ...editing, captions: partition.within, automation: { version: 1, points: [] } },
     cuts
   );
@@ -279,6 +288,7 @@ function cutInClip(timeline: MultitrackTimeline, editing: Source['editing'], cli
     (left, right) => left.start - right.start
   );
   const result = { ...timeline, clips };
+  if (added?.length) result.graphics = [...(originalGraphics ?? []), ...(part.timeline.graphics ?? [])];
   if (!hasOtherClips && part.timeline.adjustments) result.adjustments = part.timeline.adjustments;
   return { timeline: result, editing: { ...editing, captions } };
 }
@@ -309,6 +319,10 @@ export function planTimeline(
     if (!clip || clip.disabled) throw Error('所选片段已变化或已禁用，请重新选择。');
     const track = app.timeline.tracks.find((item) => item.id === clip.track);
     if (!track || track.locked) throw Error('请先解锁所选片段的轨道。');
+    if (proposal.changes.some((change) => change.type === 'cut')) {
+      const problem = automaticCutProblem(app.timeline, clip);
+      if (problem) throw Error(problem);
+    }
   }
   // 已放宽时码检查的快照只能规划对应技能的动作。
   if (
@@ -323,12 +337,22 @@ export function planTimeline(
   const cuts: string[] = [];
   const replacements = new Map<string, string>();
   const volumes = new Map<string, number>();
+  const visuals: VisualChange[] = [];
   const overlays = new Map<string, { assetId: string; range?: { start: number; duration: number } }>();
   for (const change of proposal.changes) {
-    if (change.type === 'volume') {
+    if ('clipId' in change) {
       const id = snapshot.clips.get(change.clipId);
       if (!id || (scope.kind !== 'all' && (scope.kind !== 'clip' || scope.id !== id)))
-        throw Error('音量调整超出本轮选区。');
+        throw Error(change.type === 'volume' ? '音量调整超出本轮选区。' : '画面修改超出本轮选区。');
+      if (change.type !== 'volume') {
+        if (change.type === 'transition' && scope.kind === 'clip') {
+          const clip = app.timeline.clips.find((item) => item.id === id);
+          if (!clip || change.frames > clip.fade_in)
+            throw Error('转场会超出本轮选区，请在整条时间线上设置。');
+        }
+        visuals.push({ ...change, clipId: id });
+        continue;
+      }
       const clip = app.timeline.clips.find((item) => item.id === id);
       if (!clip || clip.disabled) throw Error('所选声音片段已变化，请重新选择。');
       if (clip.audioDetached) throw Error('原声已分离，请选择对应的独立音频片段调整音量。');
@@ -345,10 +369,29 @@ export function planTimeline(
       else overlays.set(id, { assetId: change.assetId, range: overlayRanges?.get(change.captionId) });
     }
   }
-  const timeline: MultitrackTimeline = {
-    ...app.timeline,
-    clips: app.timeline.clips.map((clip) => ({ ...clip, volume_db: volumes.get(clip.id) ?? clip.volume_db })),
-  };
+  if (cuts.length && !snapshot.isolatedClip) requireSimpleClips(app.timeline);
+  if (cuts.length && visuals.length) {
+    const removed = app.editing.captions.filter((caption) => cuts.includes(caption.id));
+    for (const change of visuals) {
+      if (change.type !== 'keyframe') continue;
+      const clip = app.timeline.clips.find((item) => item.id === change.clipId);
+      if (!clip) throw Error('画面片段已变化，请重新选择。');
+      const frame = clip.start + change.frame;
+      if (removed.some((line) => Math.round(line.start * fps) <= frame && frame < Math.round(line.end * fps)))
+        throw Error('剪切会删除本轮关键帧，请调整勾选项。');
+    }
+  }
+  const timeline: MultitrackTimeline = applyVisualChanges(
+    {
+      ...app.timeline,
+      clips: app.timeline.clips.map((clip) => ({
+        ...clip,
+        volume_db: volumes.get(clip.id) ?? clip.volume_db,
+      })),
+    },
+    visuals,
+    app.assets
+  );
   const editing = {
     ...app.editing,
     captions: app.editing.captions.map((caption) => ({
@@ -356,12 +399,19 @@ export function planTimeline(
       text: replacements.get(caption.id) ?? caption.text,
     })),
   };
-  if (cuts.length && !snapshot.isolatedClip) requireSimpleClips(timeline);
   const next = !cuts.length
     ? { timeline, editing }
     : snapshot.isolatedClip && scope.kind === 'clip'
-      ? cutInClip(timeline, editing, scope.id, cuts)
+      ? cutInClip(timeline, editing, scope.id, cuts, app.timeline.graphics)
       : cutSentences(timeline, editing, cuts);
+  if (cuts.length && visuals.length) {
+    const added = timeline.graphics?.slice(app.timeline.graphics?.length ?? 0);
+    if (
+      visuals.some((change) => !next.timeline.clips.some((clip) => clip.id === change.clipId)) ||
+      added?.some((title) => !next.timeline.graphics?.some((item) => item.id === title.id))
+    )
+      throw Error('剪切会删除本轮修改的画面或图文，请调整勾选项。');
+  }
   // 整句删减可能把原片段切成两段，和空镜一起检查本轮结果，不能截断或部分应用。
   if (next.timeline.clips.length + overlays.size > timelineContextLimits.clips)
     throw Error('剪辑后会超出 100 个片段的上限，请减少勾选。');
@@ -453,8 +503,28 @@ export function planTimeline(
   const result = cuts.length
     ? { ...next.timeline, transcriptSource: transcriptSource(next.timeline, app.assets) }
     : next.timeline;
-  const sourceDuration = Math.max(...result.clips.map((clip) => clip.start + clip.duration)) / fps;
+  const sourceDuration = timelineFrames(result) / fps;
   const timeMap = createTimeMap(next.editing.automation, sourceDuration, fps);
+  for (const change of visuals) {
+    if (change.type !== 'transition') continue;
+    const clip = result.clips.find((item) => item.id === change.clipId);
+    if (
+      !clip ||
+      clip.fade_in !== change.frames ||
+      !result.clips.some(
+        (previous) =>
+          previous.track === clip.track &&
+          previous.start < clip.start &&
+          previous.start + previous.duration === clip.start + change.frames
+      )
+    )
+      throw Error('剪切会破坏本轮转场，请分开处理。');
+    if (
+      Math.round(timeMap.toOutput(clip.start / fps) * fps) >=
+      Math.round(timeMap.toOutput((clip.start + change.frames) / fps) * fps)
+    )
+      throw Error('变速后转场不足一个输出帧，请增加转场时长。');
+  }
   return {
     timeline: result,
     editing: next.editing,

@@ -1,8 +1,26 @@
 // 多轨基础结构、工程素材绑定与分割规则。
 import type { EditorAsset } from './types.ts';
+import type { AdvancedGrade } from '../../renderer/runtime/colorGrade.js';
+import { sampleMask, type RegionMask } from '../../renderer/runtime/regionMask.js';
+import type { SpeedPoint } from '../../renderer/runtime/speedRamp.js';
+export {
+  validateColorGrade,
+  gradeCurve,
+  maxGradePoints,
+  type AdvancedGrade,
+} from '../../renderer/runtime/colorGrade.js';
+export { validateRegionMask, sampleMask, type RegionMask } from '../../renderer/runtime/regionMask.js';
+export { validateSpeedRamp, type SpeedPoint } from '../../renderer/runtime/speedRamp.js';
 import { validClipOverlaps } from '../../renderer/runtime/timelineBounds.js';
 import { graphicEnd, type TimelineGraphic } from '../../renderer/runtime/graphics.js';
-export { graphicEnd, validateGraphics, type TimelineGraphic } from '../../renderer/runtime/graphics.js';
+export {
+  graphicEnd,
+  validateGraphics,
+  motionAt,
+  sliceMotion,
+  type GraphicMotionPoint,
+  type TimelineGraphic,
+} from '../../renderer/runtime/graphics.js';
 
 export interface MixChannel {
   gainDb?: number;
@@ -41,6 +59,9 @@ export type KeyframePoint = {
   ease?: [number, number, number, number];
 };
 export type ClipEffects = {
+  colorGrade?: AdvancedGrade;
+  regionMask?: RegionMask;
+  speedRamp?: SpeedPoint[];
   rotation?: number;
   keyframes?: Partial<Record<KeyframeChannel, KeyframePoint[]>>;
   keyframeOffset?: number;
@@ -317,6 +338,7 @@ export function splitProblem(timeline: Timeline, id: string, frame: number): str
     (clip.effects?.audioOut ?? 0) > clip.start + clip.duration - frame
   )
     return '此处切分会截断独立声音淡变，请先缩短声音淡变。';
+  if (clip.effects?.speedRamp) return '该片段有自由变速曲线，请先恢复原速再分割。';
   if (clip.effects?.keyframes) {
     const offset = (clip.effects.keyframeOffset ?? 0) + frame - clip.start;
     if (!Number.isSafeInteger(offset) || Math.abs(offset) > timelineLimits.projectSeconds * timeline.fps)
@@ -332,6 +354,21 @@ export function splitProblem(timeline: Timeline, id: string, frame: number): str
   }
   return '';
 }
+// 蒙版点按片段局部帧保存，剪头后保留首尾采样，避免剪点附近跳变。
+export function trimRegionMask(mask: RegionMask, from: number, duration: number): RegionMask {
+  if (!mask.keyframes?.length) return mask;
+  const to = from + duration - 1;
+  const keys = mask.keyframes
+    .filter((key) => key.frame >= from && key.frame <= to)
+    .map((key) => ({ ...key, frame: key.frame - from }));
+  const first = sampleMask(mask, from);
+  if (!keys.length || keys[0].frame !== 0) keys.unshift({ frame: 0, points: first });
+  if (duration > 1 && keys.at(-1)?.frame !== duration - 1)
+    keys.push({ frame: duration - 1, points: sampleMask(mask, to) });
+  if (keys.length > 32) throw Error('修剪后蒙版超过 32 个关键帧，请先精简关键帧。');
+  return { ...mask, points: first, keyframes: keys };
+}
+
 export function splitClip(timeline: Timeline, id: string, frame: number): Timeline {
   const problem = splitProblem(timeline, id, frame);
   if (problem) throw Error(problem);
@@ -344,6 +381,8 @@ export function splitClip(timeline: Timeline, id: string, frame: number): Timeli
   const sides = (second: boolean) => {
     if (!fx) return {};
     const effects = { ...fx };
+    if (fx.regionMask)
+      effects.regionMask = trimRegionMask(fx.regionMask, second ? left : 0, second ? right : left);
     if (fx.motion && fx.motion !== 'still') {
       effects.motionLength = fx.motionLength ?? clip.duration;
       effects.motionOffset = (fx.motionOffset ?? 0) + (second ? left : 0);

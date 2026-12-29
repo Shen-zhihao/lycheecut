@@ -33,6 +33,15 @@ function resizeClip(clip: TimelineClip, duration: number, keepPitch: boolean): T
   if (duration === clip.duration || !clip.effects) return next;
 
   const effects = { ...clip.effects };
+  if (effects.regionMask?.keyframes?.length) {
+    const keys = effects.regionMask.keyframes.map((key) => ({
+      ...key,
+      frame: Math.round((key.frame * (duration - 1)) / Math.max(1, clip.duration - 1)),
+    }));
+    if (keys.some((key, index) => key.frame >= duration || (index > 0 && key.frame <= keys[index - 1].frame)))
+      throw Error('变速后蒙版关键帧重合或越界，请先精简轨迹。');
+    effects.regionMask = { ...effects.regionMask, keyframes: keys };
+  }
   if (effects.keyframes) {
     const channels = { ...effects.keyframes };
     for (const key of Object.keys(channels) as KeyframeChannel[]) {

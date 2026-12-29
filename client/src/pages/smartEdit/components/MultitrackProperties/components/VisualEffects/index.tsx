@@ -6,6 +6,7 @@ import {
 } from '@/pages/smartEdit/components/MultitrackProperties/components/InspectorSection';
 import { Choice, Parameter } from '@/pages/smartEdit/components/MultitrackProperties/components/Parameter';
 import { FocusPad } from '@/pages/smartEdit/components/MultitrackProperties/components/FocusPad';
+import ColorGrade from '@/pages/smartEdit/components/MultitrackProperties/components/ColorGrade';
 import { LutImport } from '@/pages/smartEdit/components/MultitrackProperties/components/LutImport';
 
 export function VisualEffects({ editor }: { editor: EffectEditor }) {
@@ -152,29 +153,7 @@ export function VisualEffects({ editor }: { editor: EffectEditor }) {
             change={(value) => change({ [key]: value })}
           />
         ))}
-        <div className="clip-colors">
-          {(
-            [
-              ['shadows', '阴影'],
-              ['midtones', '中间调'],
-              ['highlights', '高光'],
-            ] as const
-          ).map(([key, label]) => {
-            const color = effects[key] ?? '#808080';
-            return (
-              <label key={key}>
-                {label}
-                <Input
-                  type="color"
-                  aria-label={label + '颜色'}
-                  value={color}
-                  onChange={(event) => change({ [key]: event.currentTarget.value.toUpperCase() })}
-                />
-                <span>{color}</span>
-              </label>
-            );
-          })}
-        </div>
+        <ColorGrade editor={editor} />
       </EffectSection>
       <EffectSection editor={editor} group="texture">
         <Choice

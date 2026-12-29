@@ -67,6 +67,8 @@ export function editProgram(
     if (timeline.graphics)
       timeline.graphics = timeline.graphics.map((layer) => {
         if (layer.start + layer.duration <= start) return layer;
+        if (layer.motionPath?.length && layer.start < start)
+          throw Error('跟踪图文跨越插入点，请先调整片段范围或解除跟踪。');
         if (layer.start + layer.duration + duration > maxFrames)
           throw Error('随动图文将超过时间线上限，请先缩短图文。');
         return layer.start >= start

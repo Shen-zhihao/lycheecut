@@ -1,5 +1,6 @@
 // 按变速前的时间轴帧剪掉文稿选区，音画、字幕和全局曲线一起收拢。
 import { validClipOverlaps } from '../../renderer/runtime/timelineBounds.js';
+import { createSpeedRamp } from '../../renderer/runtime/speedRamp.js';
 import { cutGraphics, frameAfterCuts, shiftLanguageCaptions } from '../../renderer/runtime/overlayTiming.js';
 export { shiftLanguageCaptions } from '../../renderer/runtime/overlayTiming.js';
 import type { OriginalSegment } from './editReview.ts';
@@ -55,6 +56,7 @@ export function mainAudioClips(timeline: Timeline) {
 function playback(clip: TimelineClip) {
   const effects = clip.effects;
   if (!effects || effects.disabled) return;
+  if (effects.speedRamp) return { speedRamp: effects.speedRamp, reverse: !!effects.reverse };
   if (effects.reverse) return 'reverse';
   if (effects.ramp && effects.ramp !== 'normal') return effects.ramp;
 }
@@ -87,22 +89,13 @@ export function clipTimeProjection(clip: TimelineClip) {
   const length = clip.sourceDuration ?? clip.duration;
   const effects = clip.effects?.disabled ? undefined : clip.effects;
   const reverse = Boolean(effects?.reverse);
-  const bend = effects?.ramp === 'slowMiddle' ? -0.52 : effects?.ramp === 'fastMiddle' ? 0.52 : 0;
-  const progress = (value: number) => value + (bend * Math.sin(2 * Math.PI * value)) / (2 * Math.PI);
+  const { sourceToTimeline, timelineToSource } = createSpeedRamp(effects);
+  const curved = Boolean(effects?.speedRamp || (effects?.ramp && effects.ramp !== 'normal'));
   function sourceFrameAt(frame: number) {
     const elapsed = Math.max(0, Math.min(clip.duration, frame - clip.start));
-    let offset = (elapsed * length) / clip.duration;
-    if (bend && elapsed > 0 && elapsed < clip.duration) {
-      let left = 0,
-        right = 1;
-      const ratio = elapsed / clip.duration;
-      for (let index = 0; index < 48; index++) {
-        const midpoint = (left + right) / 2;
-        if (progress(midpoint) < ratio) left = midpoint;
-        else right = midpoint;
-      }
-      offset = ((left + right) * length) / 2;
-    }
+    const offset = curved
+      ? timelineToSource(elapsed / clip.duration) * length
+      : (elapsed * length) / clip.duration;
     return clip.in + (reverse ? length - offset : offset);
   }
   function timelineFrameAt(frame: number) {
@@ -111,7 +104,8 @@ export function clipTimeProjection(clip: TimelineClip) {
     if (elapsed === 0) return clip.start;
     if (elapsed === length) return clip.start + clip.duration;
     return (
-      clip.start + (bend ? progress(elapsed / length) * clip.duration : (elapsed * clip.duration) / length)
+      clip.start +
+      (curved ? sourceToTimeline(elapsed / length) * clip.duration : (elapsed * clip.duration) / length)
     );
   }
   return { sourceFrameAt, timelineFrameAt, reverse };
@@ -310,7 +304,12 @@ function checkLinkedCuts(clips: TimelineClip[], ranges: FrameRange[]) {
 // 文稿切点没有人工修边步骤，只有能无损落在整数素材帧上的区间才允许自动保留。
 function keptClip(clip: TimelineClip, duration: number, right: boolean, fps: TimelineFps): TimelineClip {
   const fx = clip.effects;
-  if (fx?.freeze !== undefined || (fx?.ramp && fx.ramp !== 'normal'))
+  if (
+    fx?.freeze !== undefined ||
+    fx?.speedRamp ||
+    fx?.regionMask?.keyframes?.length ||
+    (fx?.ramp && fx.ramp !== 'normal')
+  )
     throw Error('剪切会重置片内曲线变速或定格，请先恢复原速。');
   const original = clip.sourceDuration ?? clip.duration;
   const used = (original * duration) / clip.duration;

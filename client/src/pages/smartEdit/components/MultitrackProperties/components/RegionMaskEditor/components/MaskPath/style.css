@@ -1,0 +1,77 @@
+/* 网格表示归一化画布，手柄位于路径外层，边缘顶点也能完整操作。 */
+.region-mask-path {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.clip-pad.region-mask-canvas {
+  margin: var(--space-3);
+  min-width: 0;
+  width: calc(100% - 2 * var(--space-3));
+  height: auto;
+  min-height: calc(var(--control-small) * 4);
+  aspect-ratio: 16 / 9;
+  background-size: 25% 25%;
+  cursor: default;
+  user-select: none;
+}
+
+.region-mask-canvas[tabindex='0'] {
+  cursor: crosshair;
+}
+
+.region-mask-canvas > svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.region-mask-fill {
+  fill: var(--primary);
+  fill-opacity: 0.28;
+}
+
+.region-mask-outline {
+  fill: none;
+  stroke: var(--primary-strong);
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+}
+
+.region-mask-canvas .region-mask-point {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  width: var(--space-5);
+  height: var(--space-5);
+  transform: translate(-50%, -50%);
+  border: 1px solid var(--primary);
+  border-radius: 50%;
+  color: var(--primary-strong);
+  background: var(--paper);
+  font: 600 var(--font-caption) / 1 var(--mono);
+  padding: 0;
+  cursor: grab;
+  touch-action: none;
+}
+
+.region-mask-canvas .region-mask-point[aria-pressed='true'],
+.region-mask-canvas[tabindex='0'] .region-mask-point:first-of-type {
+  color: var(--on-primary);
+  background: var(--primary);
+  box-shadow: 0 0 0 1px var(--paper);
+  z-index: 1;
+}
+
+.region-mask-canvas .region-mask-point:focus-visible {
+  z-index: 2;
+}
+
+.region-mask-canvas .region-mask-point:active {
+  cursor: grabbing;
+}

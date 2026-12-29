@@ -17,6 +17,7 @@ const COMMON: &[&str] = &[
     "entrance",
     "exit",
     "motionFrames",
+    "motionPath",
 ];
 fn color(raw: &Value) -> bool {
     raw.as_str().is_some_and(|text| {
@@ -61,6 +62,25 @@ pub(crate) fn validate(
                 .is_some_and(|value| !value.is_boolean())
         {
             return Err(INVALID.into());
+        }
+        if let Some(path) = fields.get("motionPath") {
+            let steps = path
+                .as_array()
+                .filter(|keys| (1..=32).contains(&keys.len()))
+                .ok_or(INVALID)?;
+            let mut next = 0;
+            for key in steps {
+                let frame = key["frame"].as_u64().ok_or(INVALID)?;
+                if key.as_object().is_none_or(|item| item.len() != 3)
+                    || frame < next
+                    || frame >= fps * 7200
+                    || !number(&key["x"], -100.0, 100.0)
+                    || !number(&key["y"], -100.0, 100.0)
+                {
+                    return Err(INVALID.into());
+                }
+                next = frame + 1;
+            }
         }
         let mut animations = 0;
         for field in ["entrance", "exit"] {

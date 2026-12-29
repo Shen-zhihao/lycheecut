@@ -1868,3 +1868,31 @@ test('list_jobs 小回执可取 50 条，满质检按双份响应的 64 KiB 上�
   }
   assert.deepEqual(seen, operations);
 });
+
+test('MCP 视觉候选用临时引用且只写候选，复用操作号且回执不泄露文字', async () => {
+  const { call, app, editor, access, close } = fixture(true);
+  app.timeline.tracks[1].name = '内部采访标题';
+  const before = JSON.stringify(app);
+  const { clipId } = access.clips[0];
+  const operationId = crypto.randomUUID();
+  const changes = [
+    { type: 'grade', clipId, look: 'warm', intensity: 70 },
+    { type: 'title', clipId, text: '私有标题', preset: 'badge' },
+    { type: 'keyframe', clipId, channel: 'opacity', frame: 8, value: 80 },
+  ];
+  const job = call('preview_timeline', { operationId, changes });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(call('get_operation', { operationId }).status, 'succeeded');
+  assert.equal(call('preview_timeline', { operationId, changes }).jobId, job.jobId);
+  const result = call('review_edit', { candidateId: job.candidateId });
+  assert.equal(result.review, 'requires_human_review');
+  assert.doesNotMatch(JSON.stringify(result), /私有标题|secret|private/);
+  const summary = call('get_candidate_summary', { candidateId: job.candidateId });
+  assert.deepEqual(summary.affectedTracks, ['V1', '图文']);
+  assert.doesNotMatch(JSON.stringify(summary), /内部采访标题|私有标题/);
+  assert.equal(editor.result.plan.timeline.graphics[0].text, '私有标题');
+  assert.equal(editor.result.plan.timeline.clips[0].effects.look, 'warm');
+  assert.equal(editor.result.plan.timeline.clips[0].effects.keyframes.opacity[0].frame, 8);
+  assert.equal(JSON.stringify(app), before);
+  close();
+});

@@ -1,6 +1,8 @@
 // 生成单路 RGBA 片段滤镜。先在原色上抠像，再调色和加颗粒，保留源片透明度。
-const { writeFileSync } = require('node:fs');
+const { createHash } = require('node:crypto');
+const { existsSync, lstatSync, readFileSync, writeFileSync } = require('node:fs');
 const { join } = require('node:path');
+const { gradeCurve, hueCenters, validateColorGrade } = require('./runtime/colorGrade.js');
 
 const channels = ['r', 'g', 'b'];
 
@@ -15,6 +17,12 @@ function rgb(value) {
   return [1, 3, 5].map((start) => Number.parseInt(value.slice(start, start + 2), 16));
 }
 
+function checkWork(work, index) {
+  if (!Number.isSafeInteger(index) || index < 0 || typeof work !== 'string' || !work) {
+    throw Error('片段 LUT 工作目录或编号无效');
+  }
+}
+
 function cubeFilter(lut, intensity, work, index) {
   const { size, values } = lut ?? {};
   if (
@@ -26,9 +34,7 @@ function cubeFilter(lut, intensity, work, index) {
   ) {
     throw Error('片段三维 LUT 阶数或数据量无效');
   }
-  if (!Number.isSafeInteger(index) || index < 0 || typeof work !== 'string' || !work) {
-    throw Error('片段 LUT 工作目录或编号无效');
-  }
+  checkWork(work, index);
   // .cube 的红轴变化最快。逐项检查（包括稀疏数组），与恒等网格插值，完全忽略原文件名和路径。
   const rows = [`LUT_3D_SIZE ${size}`];
   for (let row = 0; row < size ** 3; row++) {
@@ -40,9 +46,98 @@ function cubeFilter(lut, intensity, work, index) {
     });
     rows.push(output.join(' '));
   }
-  const filename = `clip-grade-${index}.cube`;
-  writeFileSync(join(work, filename), rows.join('\n') + '\n');
+  // 同目录可能先后准备全片与分段，两套图各自从 0 编号。保留已有图引用的表。
+  const contents = rows.join('\n') + '\n';
+  let filename = `clip-grade-${index}.cube`;
+  const path = join(work, filename);
+  const existing = lstatSync(path, { throwIfNoEntry: false });
+  if (
+    existing &&
+    (!existing.isFile() || existing.size !== contents.length || readFileSync(path, 'utf8') !== contents)
+  ) {
+    const hash = createHash('sha256').update(contents).digest('hex');
+    filename = `clip-grade-${index}-${hash}.cube`;
+  }
+  if (!existsSync(join(work, filename))) writeFileSync(join(work, filename), contents, { flag: 'wx' });
   return `lut3d=file=${filename}:interp=trilinear`;
+}
+
+// 每个 8 位输入级独立采样，避免三维网格抹平相邻控制点。先调整单通道，再经过主曲线。
+function curveTable(curves) {
+  const master = gradeCurve(curves.master);
+  const maps = [curves.red, curves.green, curves.blue].map(gradeCurve);
+  const rows = ['LUT_1D_SIZE 256'];
+  for (let level = 0; level <= 255; level++) {
+    // FFmpeg 回写 8 位时截断小数，保留 12 位可让全部 256 个恒等色阶准确往返。
+    rows.push(maps.map((sample) => (Math.round(master(sample(level))) / 255).toFixed(12)).join(' '));
+  }
+  return rows;
+}
+
+function hslTable(hsl) {
+  const bands = Object.entries(hueCenters).map(([name, angle]) => ({ angle, ...hsl[name] }));
+  bands.push({ ...bands[0], angle: 360 });
+  const size = 33;
+  const rows = [`LUT_3D_SIZE ${size}`];
+  // 红轴最快。四面体插值沿灰轴只经过中性色，不会把色相偏移带到黑白画面上。
+  for (let index = 0; index < size ** 3; index++) {
+    const red = (index % size) / (size - 1);
+    const green = (Math.floor(index / size) % size) / (size - 1);
+    const blue = Math.floor(index / (size * size)) / (size - 1);
+    const high = Math.max(red, green, blue);
+    const low = Math.min(red, green, blue);
+    const delta = high - low;
+    if (!delta) {
+      rows.push(`${red} ${green} ${blue}`);
+      continue;
+    }
+    const sector =
+      high === red
+        ? (green - blue) / delta
+        : high === green
+          ? 2 + (blue - red) / delta
+          : 4 + (red - green) / delta;
+    const angle = ((sector + 6) % 6) * 60;
+    const right = bands.findIndex((band) => band.angle > angle);
+    const from = bands[right - 1];
+    const to = bands[right];
+    const t = (angle - from.angle) / (to.angle - from.angle);
+    const weight = t * t * (3 - 2 * t);
+    const mix = (key) => (from[key] ?? 0) * (1 - weight) + (to[key] ?? 0) * weight;
+    const hue = (angle + mix('hue')) / 60 + 6;
+    const lightness = (high + low) / 2;
+    const saturation = delta / (1 - Math.abs(2 * lightness - 1));
+    // 低色度附近渐退明度调节，避免中性灰两边形成亮度断层。
+    const shift = (mix('lightness') / 100) * Math.min(1, delta * 8);
+    const center = lightness + shift * (shift > 0 ? 1 - lightness : lightness);
+    const amplitude = Math.min(1, saturation * (1 + mix('saturation') / 100)) * Math.min(center, 1 - center);
+    const row = [0, 4, 2].map((offset) => {
+      const phase = Math.abs(((hue + offset) % 6) - 3);
+      return (center + amplitude * Math.max(-1, Math.min(1, 2 * phase - 3))).toFixed(8);
+    });
+    rows.push(row.join(' '));
+  }
+  return rows;
+}
+
+function advancedFilters({ curves, hsl }, work, index) {
+  const filters = [];
+  // 仅在本次渲染目录内按校验后的参数复用，片段序号相同也不会覆盖另一组参数或导入的 LUT。
+  function table(kind, values, generate) {
+    checkWork(work, index);
+    const hash = createHash('sha256').update(JSON.stringify(values)).digest('hex');
+    const filename = `clip-${kind}-${hash}.cube`;
+    const path = join(work, filename);
+    if (!existsSync(path)) writeFileSync(path, generate(values).join('\n') + '\n', { flag: 'wx' });
+    return filename;
+  }
+  if (curves && Object.values(curves).some((points) => points.some(({ x, y }) => x !== y))) {
+    filters.push(`lut1d=file=${table('curves', curves, curveTable)}:interp=linear`);
+  }
+  if (hsl && Object.values(hsl).some((band) => Object.values(band).some(Boolean))) {
+    filters.push(`lut3d=file=${table('hsl', hsl, hslTable)}:interp=tetrahedral`);
+  }
+  return filters;
 }
 
 function saturationFilter(saturation) {
@@ -133,12 +228,14 @@ function gradeFilters(effects, { work, index, width, height } = {}) {
   const adjustment = adjustmentFilter(effects);
   const saturation = amount(effects.saturation, -100, 100);
   const grain = amount(effects.grain, 0, 100);
+  const grade = effects.colorGrade === undefined ? undefined : validateColorGrade(effects.colorGrade);
   // 可先选“自定义”再导入。切回原色时面板会保留 LUT 数据，不能继续应用它。
   if (look === 'custom') {
     if (intensity && effects.lut !== undefined) filters.push(cubeFilter(effects.lut, intensity, work, index));
   } else if (intensity && look !== 'neutral') filters.push(lookFilter(look, intensity));
   if (adjustment) filters.push(adjustment);
   if (saturation) filters.push(saturationFilter(1 + saturation / 100));
+  if (grade) filters.push(...advancedFilters(grade, work, index));
   if (grain) {
     const strength = Math.max(3, Math.round(grain * 0.32));
     filters.push('format=gbrap', `noise=c0s=${strength}:c1s=${strength}:c2s=${strength}:c3s=0:allf=t+u`);

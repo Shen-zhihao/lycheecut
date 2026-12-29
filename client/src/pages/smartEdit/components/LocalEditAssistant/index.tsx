@@ -69,6 +69,8 @@ const suggestedPrompts = [
   '把第二句字幕改得更简洁',
   '把主视频音量降低到 -3 dB',
   '给重点句加入合适的空镜',
+  '首段调成 60% 暖调，加标题「周末日记」',
+  '第二段与前段叠化 12 帧，逐渐放大到 115%',
 ];
 
 function providerDraftFromPreset(
@@ -958,10 +960,11 @@ export default function LocalEditAssistant({
             selectedClip: selection.kind === 'clip',
             selectedCaption: selection.kind === 'captions',
           }}
+          // 卡片会把引用拼进可发送的正文。只描述选择，临时编号由发送时的快照提供。
           refs={{
-            clipIds: selection.kind === 'clip' ? [selection.id] : [],
-            captionIds: selection.kind === 'captions' ? selection.ids : [],
-            assetIds: referencedAssets,
+            clipIds: selection.kind === 'clip' ? ['见本轮选中片段'] : [],
+            captionIds: selection.kind === 'captions' ? ['见本轮选中字幕'] : [],
+            assetIds: referencedAssets.length ? ['见本轮引用素材'] : [],
           }}
           onPrompt={(prompt) => {
             setDraft(prompt);
@@ -1035,7 +1038,7 @@ export default function LocalEditAssistant({
                     ))}
                   </span>
                 ) : (
-                  <span>{changeLabel(change, candidate.snapshot)}</span>
+                  <span>{changeLabel(change, candidate.snapshot, app.timeline)}</span>
                 )}
               </label>
             ))}

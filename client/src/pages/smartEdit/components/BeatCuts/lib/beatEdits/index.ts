@@ -36,6 +36,7 @@ function splitRow({ timeline, assets }: Project, lane: TimelineClip[], beat: Bea
     fx &&
     (fx.reverse ||
       fx.freeze !== undefined ||
+      fx.speedRamp ||
       (fx.ramp && fx.ramp !== 'normal') ||
       fx.grain ||
       fx.bass ||

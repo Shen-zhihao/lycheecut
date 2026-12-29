@@ -10,7 +10,8 @@ function compatibleEffects(left: TimelineClip, right: TimelineClip) {
   const after = right.effects ?? {};
   if (left.fade_out || right.fade_in || before.audioOut || after.audioIn || after.transition) return false;
   // 局部曲线和定格按片段重算。分割则为连续运动记下了原长度与各自的偏移。
-  if (before.freeze !== undefined || (before.ramp && before.ramp !== 'normal')) return false;
+  if (before.freeze !== undefined || before.speedRamp || (before.ramp && before.ramp !== 'normal'))
+    return false;
   const moving = before.motion && before.motion !== 'still';
   if (moving && (!before.motionLength || (before.motionOffset ?? 0) + left.duration !== after.motionOffset))
     return false;

@@ -144,7 +144,8 @@ export default function CameraPalette({ app, editing, locked, onDetails, onMixer
                   <dt>
                     {asset.kind === 'image'
                       ? '画面时长'
-                      : effects?.ramp && effects.ramp !== 'normal' && !effects.disabled
+                      : (effects?.speedRamp || (effects?.ramp && effects.ramp !== 'normal')) &&
+                          !effects.disabled
                         ? '平均速度'
                         : '播放速度'}
                   </dt>

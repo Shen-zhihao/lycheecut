@@ -1,6 +1,6 @@
 // 空镜只能使用核对前后仍对应同一段原画面的台词。旧工程缺少可比记录时请用户核对。
 import type { MultitrackTimeline } from '@/domain/multitrack';
-import { timelineLimits, type TimelineFps } from '@/domain/timeline';
+import { timelineLimits, validateSpeedRamp, type TimelineFps } from '@/domain/timeline';
 import { timelineContextLimits } from '@/domain/timelineEditing';
 
 type Range = { asset: string; start: number; end: number; offset: number; rate: number; nonlinear: boolean };
@@ -28,7 +28,21 @@ function readRanges(source: string | undefined, fps: TimelineFps): Range[] {
     const used = typeof fifth === 'number' ? fifth : duration;
     const playback = typeof fifth === 'number' ? sixth : fifth;
     if (row.length === 6 && typeof fifth !== 'number') return [];
-    if (
+    // 自由变速记录同时携带倒放标记。只跳过相交的非线性区间，其他片段仍可比对。
+    if (playback && typeof playback === 'object') {
+      if (
+        Object.keys(playback).length !== 2 ||
+        !('speedRamp' in playback) ||
+        !('reverse' in playback) ||
+        typeof playback.reverse !== 'boolean'
+      )
+        return [];
+      try {
+        validateSpeedRamp(playback.speedRamp);
+      } catch {
+        return [];
+      }
+    } else if (
       playback !== undefined &&
       playback !== 'reverse' &&
       playback !== 'slowMiddle' &&

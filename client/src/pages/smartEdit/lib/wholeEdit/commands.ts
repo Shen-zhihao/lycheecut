@@ -486,9 +486,33 @@ export function createEditingSession(
         report.expires <= Date.now()
       )
         return stale;
-      const tracks = [
-        ...new Set((app.timeline?.tracks ?? []).filter((track) => !track.hidden).map((track) => track.name)),
-      ];
+      const tracks: string[] = [];
+      const before = app.timeline;
+      const plan = report.plan;
+      if (before && plan) {
+        // 与无界面回执保持一致，只报告变化的轨道序号，避免传出自定义名称。
+        const seen = new Set<string>();
+        for (const source of [plan.timeline, before]) {
+          const counters = { video: 0, audio: 0 };
+          for (const track of source.tracks) {
+            const ordinal = ++counters[track.kind];
+            if (seen.has(track.id)) continue;
+            seen.add(track.id);
+            const original = before.clips.filter((clip) => clip.track === track.id);
+            const proposed = plan.timeline.clips.filter((clip) => clip.track === track.id);
+            if (JSON.stringify(original) !== JSON.stringify(proposed))
+              tracks.push((track.kind === 'video' ? 'V' : 'A') + ordinal);
+          }
+        }
+        if (JSON.stringify(before.graphics) !== JSON.stringify(plan.timeline.graphics)) tracks.push('图文');
+        if (
+          app.subtitles !== plan.subtitles ||
+          JSON.stringify(app.editing.captions) !== JSON.stringify(plan.editing.captions) ||
+          JSON.stringify(app.editing.caption_tracks) !== JSON.stringify(plan.editing.caption_tracks) ||
+          JSON.stringify(app.editing.caption_style) !== JSON.stringify(plan.editing.caption_style)
+        )
+          tracks.push('字幕');
+      }
       const changeCount =
         report.semanticProposals?.length ?? report.changes?.length ?? report.rows?.length ?? 0;
       return {

@@ -32,6 +32,7 @@ export function sceneSource(app: EditorController, clip: TimelineClip, locked: b
     app.editing.automation.points.some((point) => point.speed !== 1) ||
     effects?.reverse ||
     effects?.freeze !== undefined ||
+    effects?.speedRamp ||
     (effects?.ramp && effects.ramp !== 'normal')
   )
     return '请先取消变速、倒放或定格。';

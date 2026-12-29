@@ -2,7 +2,7 @@
 const { hasAutomation, normalizeAutomation } = require('./runtime/automation.js');
 const { captionDisplayEnd } = require('./runtime/caption-layer.js');
 const { validClipOverlaps } = require('./runtime/timelineBounds.js');
-const { graphicEnd, graphicMotionFrames } = require('./runtime/graphics.js');
+const { graphicEnd, graphicMotionFrames, sliceMotion } = require('./runtime/graphics.js');
 const { timelineFps, MAX_TIMELINE_SECONDS } = require('./clipClock.cjs');
 
 // 每次打开素材都会按工程帧率重新采样。切点须保持采样相位，不能把变帧率当恒帧率。
@@ -35,6 +35,8 @@ function trimClip(clip, asset, track, streams, left, right, fps) {
     fx?.reverse ||
     fx?.freeze !== undefined ||
     fx?.keyframes ||
+    fx?.speedRamp ||
+    fx?.regionMask?.keyframes?.length ||
     fx?.grain ||
     (fx?.motion && fx.motion !== 'still') ||
     (fx?.ramp && fx.ramp !== 'normal') ||
@@ -151,6 +153,10 @@ function sliceTimeline(job, start, end, probes) {
       const first = Math.max(start, graphic.start);
       const last = Math.min(end, finish);
       const part = { ...graphic, start: first - start, duration: last - first };
+      if (graphic.motionPath) {
+        part.motionPath = sliceMotion(graphic.motionPath, first - graphic.start, part.duration);
+        if (part.motionPath.length > 32) return null;
+      }
       if (first !== graphic.start || last !== finish) {
         // 切掉整段动画后不能在新边界重放。切进斜坡时交给完整工程按原时钟渲染。
         const motion = graphicMotionFrames(graphic);

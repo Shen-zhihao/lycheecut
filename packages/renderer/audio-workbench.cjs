@@ -245,6 +245,7 @@ async function runAudio(request, signal) {
       mode === 'sync' &&
       ((clip.sourceDuration ?? clip.duration) !== clip.duration ||
         fx?.reverse ||
+        fx?.speedRamp ||
         (fx?.ramp && fx.ramp !== 'normal') ||
         clip.stem ||
         clip.disabled)

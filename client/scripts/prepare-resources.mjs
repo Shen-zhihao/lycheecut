@@ -246,6 +246,7 @@ export async function prepareResources({
     'timeline',
     'timelineEditing',
     'timelineSpeech',
+    'visualActions',
   ]) {
     const fileName = path.join(coreSource, name + '.ts');
     const { outputText } = typescript.transpileModule(fs.readFileSync(fileName, 'utf8'), {

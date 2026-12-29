@@ -2,7 +2,7 @@
 import { useLayoutEffect, useRef, useState, type PointerEvent } from 'react';
 import { Icon } from '@/components/ui';
 import { frameTime } from '@/hooks/useEditorPlayback';
-import { timelineLimits, type TimelineGraphic } from '@/domain/timeline';
+import { timelineLimits, sliceMotion, type TimelineGraphic } from '@/domain/timeline';
 import { extendedOutput, extendedSource } from '@/pages/smartEdit/lib/timelineInteraction/runtime';
 import type { EditorController } from '@/pages/smartEdit/lib/editorController';
 import { useBindings } from '@/shortcuts/bindings';
@@ -55,6 +55,17 @@ export default function GraphicLayers({ app, pxSec, selected, select, locked }: 
     if (Math.abs(current.x - event.clientX) < 2) return;
     const updated = calculate(current, event.clientX);
     if (updated.start !== current.layer.start || updated.duration !== current.layer.duration) {
+      if (current.layer.motionPath && current.edge !== 'move') {
+        updated.motionPath = sliceMotion(
+          current.layer.motionPath,
+          updated.start - current.layer.start,
+          updated.duration
+        );
+        if (updated.motionPath.length > 32) {
+          app.setError('修剪后图文跟踪超过 32 个位置，请先解除跟踪。');
+          return;
+        }
+      }
       app.setTimeline({
         ...timeline,
         graphics: graphics.map((layer) => (layer === current.layer ? updated : layer)),

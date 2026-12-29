@@ -1,0 +1,105 @@
+/* 色阶图以左下角为原点，端点留出完整的指针命中区。 */
+.grade-curves {
+  --curve-color: var(--ink);
+}
+.grade-curves[data-channel='red'] {
+  --curve-color: var(--err);
+}
+.grade-curves[data-channel='green'] {
+  --curve-color: var(--ok);
+}
+.grade-curves[data-channel='blue'] {
+  --curve-color: var(--run);
+}
+.grade-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: var(--muted);
+  font-size: var(--font-caption);
+}
+.grade-heading strong {
+  color: var(--curve-color);
+  font-family: var(--mono);
+}
+.grade-plot {
+  position: relative;
+  margin: var(--space-2) var(--space-3);
+  height: clamp(125px, 70cqi, 230px);
+  background-color: var(--sunk);
+  background-image:
+    linear-gradient(to right, var(--line2) 1px, transparent 1px),
+    linear-gradient(var(--line2) 1px, transparent 1px);
+  background-size: 25% 25%;
+  box-shadow: 0 0 0 1px var(--line2);
+  cursor: crosshair;
+  user-select: none;
+}
+.grade-plot[aria-disabled='true'] {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.grade-plot > svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  fill: none;
+  overflow: visible;
+  pointer-events: none;
+}
+.grade-plot path,
+.grade-plot polyline {
+  vector-effect: non-scaling-stroke;
+  stroke: var(--muted);
+  stroke-width: 1;
+}
+.grade-plot path {
+  stroke-dasharray: 4 4;
+}
+.grade-plot .grade-guides {
+  stroke: var(--primary);
+  stroke-dasharray: 2 3;
+}
+.grade-plot polyline {
+  stroke-width: 2;
+  stroke: var(--curve-color);
+}
+.grade-plot .grade-point {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  padding: 0;
+  touch-action: none;
+  cursor: grab;
+}
+.grade-plot .grade-point::after {
+  content: '';
+  width: var(--space-2);
+  height: var(--space-2);
+  border: 2px solid var(--curve-color);
+  background: var(--paper);
+  border-radius: 50%;
+}
+.grade-plot .grade-point[aria-pressed='true'] {
+  z-index: 1;
+  cursor: grabbing;
+}
+.grade-plot .grade-point[aria-pressed='true']::after {
+  background: var(--curve-color);
+  border-color: var(--paper);
+  outline: 2px solid var(--curve-color);
+}
+.grade-coordinates {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+.grade-coordinates .keyframe-input {
+  display: grid;
+  align-content: start;
+  min-width: 0;
+  gap: var(--space-1);
+  font-size: var(--font-caption);
+}

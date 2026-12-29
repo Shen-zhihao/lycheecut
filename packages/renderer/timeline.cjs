@@ -6,6 +6,9 @@ const { analysisProfile, FPS } = require('./analysis-profile.cjs');
 const { compactVolumeKeys } = require('./volume-envelope.cjs');
 const { validMixChannel, validStem } = require('./runtime/mixerBounds.js');
 const { validClipOverlaps } = require('./runtime/timelineBounds.js');
+const { validateColorGrade } = require('./runtime/colorGrade.js');
+const { validateRegionMask } = require('./runtime/regionMask.js');
+const { validateSpeedRamp } = require('./runtime/speedRamp.js');
 const { validateGraphics, graphicEnd } = require('./runtime/graphics.js');
 const { timelineFps, MAX_TIMELINE_SECONDS } = require('./clipClock.cjs');
 const ID = /^[a-zA-Z0-9_-]{1,80}$/;
@@ -105,6 +108,15 @@ function validateTimeline(t, assets) {
       c.volume_db > 12
     )
       throw Error('片段时间或音量无效');
+    if (c.effects?.colorGrade !== undefined) validateColorGrade(c.effects.colorGrade);
+    if (c.effects?.speedRamp !== undefined) {
+      validateSpeedRamp(c.effects.speedRamp);
+      if (c.effects.freeze !== undefined || a.kind === 'image') throw Error('自由变速不能用于定格或静图。');
+    }
+    if (c.effects?.regionMask !== undefined) {
+      const mask = validateRegionMask(c.effects.regionMask);
+      if (mask.keyframes?.some((key) => key.frame >= c.duration)) throw Error('蒙版关键帧超出当前片段。');
+    }
     const sourceDuration = c.sourceDuration === undefined ? c.duration : c.sourceDuration;
     if (
       !integer(sourceDuration, 1, maxFrames) ||

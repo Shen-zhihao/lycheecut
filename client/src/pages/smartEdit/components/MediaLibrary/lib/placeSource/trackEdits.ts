@@ -76,7 +76,7 @@ function keepRange(
   const offset = frame - clip.start;
   const effects = clip.effects;
   if (effects && !effects.disabled) {
-    if (effects.freeze !== undefined || (effects.ramp && effects.ramp !== 'normal'))
+    if (effects.freeze !== undefined || effects.speedRamp || (effects.ramp && effects.ramp !== 'normal'))
       throw Error('剪点会改变片内曲线变速或定格，请先调整效果。');
   }
   if (!Number.isSafeInteger(((clip.sourceDuration ?? clip.duration) * offset) / clip.duration))

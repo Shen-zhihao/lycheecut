@@ -89,6 +89,19 @@ Mac 用户在完整时间线勾选整片授权后，可使用[口播精剪](../.
 
 异步操作传独立 UUID 作为 `operationId`。按 `jobId` 调用 `get_job`，按 `operationId` 调用 `get_operation`，或用 `list_jobs` 查看当前连接内的记录。同号同参返回原任务。同号异参拒绝。结果不明时核对原操作，不自动重放。`cancel_job` 可取消转写和停顿试剪；`preview_caption_style` 与 `preview_transcript_edits` 只提交同步候选，不成为可取消的媒体任务。每个连接最多 100 次操作，同时仅一个任务，关闭清空连接内任务和候选引用。客户端断开不会撤销用户已经确认启动的文件导出。
 
+## 视觉预演
+
+在 `get_capabilities` 确认可用操作并取得正文授权后，用 `read_timeline` 返回的当前快照 `clipId`。桌面使用本轮 UUID。下列动作放入 `preview_timeline.changes`，连同其他动作每批共 1 至 20 项。`cut_words` 单独成批。
+
+| type         | 额外参数                    | 语义                                                                                                             |
+| ------------ | --------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `grade`      | `look`、`intensity`         | `neutral`、`cinema`、`warm`、`cool`、`mono` 之一，强度为 0 至 100 的整数                                         |
+| `title`      | `preset`、`text`            | `title`、`price`、`badge` 之一，文字为 1 至 60 个非空单行字符。图文从指定片段起点开始，最长 3 秒                 |
+| `transition` | `style`、`frames`           | 后一段的 `clipId`，同轨相邻且素材余量足够。`dissolve`、`black`、`wipe` 之一，时长为 1 至 60 帧                   |
+| `keyframe`   | `channel`、`frame`、`value` | 片段首帧为 0。`x`、`y` 为 −100 至 100，`scale` 为 10 至 300，`rotation` 为 −360 至 360 度，`opacity` 为 0 至 100 |
+
+只提交参数和本轮编号。不要传文件路径、内部素材槽位、任意滤镜或令牌。查询原 `operationId` 核对受理结果，再用 `review_edit` 核对候选范围。应用沿用当前连接的确认策略。切换快照会使旧编号失效。
+
 ## 成片质检与修复候选
 
 用当前快照、最新一次导出的 `outputId` 和新的 `operationId` 调用 `verify_export`。只在 `status: "succeeded"` 且 `fullDecode: true` 的核验回执中读取可选的 `quality`。当前连接的 `get_job`、`get_operation` 和 `list_jobs.items` 遵守同一规则。普通导出、运行中、失败、取消和历史回执都没有该字段。旧回执仍有效，缺少报告时应说明质检结果未知。`list_jobs` 的 `limit` 默认 20，取 1 至 50。整帧上限为 64 KiB，按 UTF-8 计入 JSON 文本、结构化结果、最长请求 ID 的转义和换行，实际条数可能少于 `limit`。将返回的 `nextOffset` 作为下一页的 `offset`，直到 `nextOffset` 为 `null`。

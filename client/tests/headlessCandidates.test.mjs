@@ -748,3 +748,24 @@ test('本轮校对锁定字幕编号和唯一原词，拒绝跨句、过期和�
   original.speech.captions[2].text = '原转写原转写';
   reject('invalid_input', () => change([rule]));
 });
+
+test('无界面视觉动作在无字幕时间线上预演，保护锁轨与非法帧', () => {
+  const src = project();
+  src.editing.captions = [];
+  delete src.speech;
+  const clipId = 'actual-ID',
+    original = structuredClone(src);
+  const grade = { type: 'grade', clipId, look: 'cinema', intensity: 64 };
+  const keyframe = { type: 'keyframe', clipId, channel: 'scale', frame: 10, value: 105 };
+  const title = { type: 'title', clipId, preset: 'price', text: '新品' };
+  const candidate = plan(src, grade, keyframe, title);
+  assert.equal(candidate.timeline.graphics[0].text, '新品');
+  assert.equal(candidate.timeline.clips[0].effects.look, 'cinema');
+  assert.equal(candidate.timeline.clips[0].effects.keyframes.scale[0].value, 105);
+  assert.deepEqual(src, original);
+  assert.throws(() => plan(src, { ...keyframe, frame: 240 }));
+  assert.throws(() => plan(src, { ...grade, path: 'foo' }));
+  assert.throws(() => plan(src, { ...title, text: 'x'.repeat(61) }));
+  src.timeline.tracks[1].locked = true;
+  assert.throws(() => plan(src, grade));
+});

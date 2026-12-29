@@ -151,7 +151,8 @@ export function restoreVoice(app: ClipProject, id: string): VoiceChange {
       (first.sourceDuration ?? first.duration) !== (other.sourceDuration ?? other.duration) ||
       (first.keepPitch ?? true) !== (other.keepPitch ?? true) ||
       Boolean(voiceEffects?.reverse) !== Boolean(backgroundEffects?.reverse) ||
-      (voiceEffects?.ramp ?? 'normal') !== (backgroundEffects?.ramp ?? 'normal')
+      (voiceEffects?.ramp ?? 'normal') !== (backgroundEffects?.ramp ?? 'normal') ||
+      JSON.stringify(voiceEffects?.speedRamp) !== JSON.stringify(backgroundEffects?.speedRamp)
     )
       throw Error('声部已移动、修剪或变速，请先对齐两条声部。');
   }

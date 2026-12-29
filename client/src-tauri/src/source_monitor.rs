@@ -197,12 +197,51 @@ pub(crate) fn serve(
             read_stream(&request, file, mime)
         })
     });
-    found.unwrap_or_else(|| {
+    if let Some(mut data) = found {
+        // 让主窗口在本机画布读取已经授权的音视频帧。绝不将其他网页的来源回填。
+        if let Some(origin) = request.headers().get(header::ORIGIN) {
+            let expected = if tauri::is_dev() {
+                app.config()
+                    .build
+                    .dev_url
+                    .as_ref()
+                    .map(|url| url.origin().ascii_serialization())
+            } else if cfg!(windows) {
+                app.config()
+                    .app
+                    .windows
+                    .iter()
+                    .find(|window| window.label == "main")
+                    .map(|window| {
+                        if window.use_https_scheme {
+                            "https://tauri.localhost".to_string()
+                        } else {
+                            "http://tauri.localhost".to_string()
+                        }
+                    })
+            } else {
+                Some("tauri://localhost".to_string())
+            };
+            if expected
+                .as_deref()
+                .is_some_and(|value| origin.as_bytes() == value.as_bytes())
+            {
+                data.headers_mut()
+                    .insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, origin.clone());
+                data.headers_mut().insert(
+                    header::VARY,
+                    tauri::http::HeaderValue::from_static("Origin"),
+                );
+            }
+        }
+        return data;
+    }
+    {
         response()
             .status(StatusCode::NOT_FOUND)
             .body(Vec::new())
             .expect("valid source monitor response")
-    })
+    }
 }
 
 fn read_still(file: File) -> Option<Vec<u8>> {
