@@ -205,6 +205,14 @@ function createReader(url: string, fps: number, offset: number, duration: number
     }
   }
 
+  async function readColor(frame: number, signal: AbortSignal) {
+    await seek(frame, signal);
+    signal.throwIfAborted();
+    if (!context) throw new MotionError('无法读取视频像素。');
+    const data = await paint(context, signal);
+    return { width: canvas.width, height: canvas.height, pixels: Uint8Array.from(data) };
+  }
+
   return {
     async preview(frame: number, target: HTMLCanvasElement, signal: AbortSignal) {
       await seek(frame, signal);
@@ -217,17 +225,16 @@ function createReader(url: string, fps: number, offset: number, duration: number
       await paint(preview, signal);
       return { width, height };
     },
+    readColor,
     async read(frame: number, signal: AbortSignal) {
-      await seek(frame, signal);
-      signal.throwIfAborted();
-      if (!context) throw new MotionError('无法读取视频像素。');
-      const data = await paint(context, signal);
+      const color = await readColor(frame, signal);
       const pixels = new Uint8Array(canvas.width * canvas.height);
       for (let i = 0; i < pixels.length; i++) {
         const index = i * 4;
-        pixels[i] = (data[index] * 77 + data[index + 1] * 150 + data[index + 2] * 29) >> 8;
+        pixels[i] =
+          (color.pixels[index] * 77 + color.pixels[index + 1] * 150 + color.pixels[index + 2] * 29) >> 8;
       }
-      return { width: canvas.width, height: canvas.height, pixels };
+      return { width: color.width, height: color.height, pixels };
     },
     close() {
       video.pause();

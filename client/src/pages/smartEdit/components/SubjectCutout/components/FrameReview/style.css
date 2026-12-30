@@ -1,0 +1,45 @@
+/* 复查区在横竖片和窄屏下保留独立的帧选择控件。 */
+.subject-review-stage {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+}
+.subject-review-picture {
+  display: grid;
+  place-items: center;
+  position: relative;
+  min-height: min(34vh, 260px);
+  background: var(--ed-screen);
+  overflow: hidden;
+  border-radius: var(--radius-input);
+}
+.subject-review-picture canvas {
+  max-width: 100%;
+  max-height: min(52vh, max(30vh, calc(100vh - 300px)));
+  object-fit: contain;
+  background: conic-gradient(var(--line) 25%, transparent 0 50%, var(--line) 0 75%, transparent 0) 0 0/24px
+    24px var(--paper);
+}
+.subject-review-picture[aria-busy='true'] canvas {
+  visibility: hidden;
+}
+.subject-review-picture [role='status'] {
+  position: absolute;
+  color: var(--ed-clip-text);
+  font-size: var(--font-caption);
+}
+.subject-review-picture [role='alert'] {
+  color: var(--ed-clip-text);
+  padding: var(--space-3);
+}
+.subject-review-dialog .ui-dialog-actions .subject-cutout-frame {
+  flex: 1 1 250px;
+  min-width: 0;
+  gap: var(--space-3);
+  margin-right: var(--space-2);
+}
+.subject-review-dialog .ui-dialog-actions .subject-cutout-frame input {
+  min-width: 0;
+}

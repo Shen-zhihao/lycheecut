@@ -1,5 +1,6 @@
 // 剪辑工程的素材校验、素材库去重与槽位绑定。
 import type { LocalAsset } from '@/native';
+import type { TimelineBook } from '@/domain/timelineBook';
 import { checkedMediaDuration } from '../../../../packages/renderer/runtime/mediaDuration.js';
 import type { TemplateSelection } from '@/templates';
 import type { MultitrackTimeline } from '../../../../packages/editor-core/src/multitrack.ts';
@@ -65,10 +66,18 @@ export function relinkLibraryAsset(
   assets: Record<string, LocalAsset>,
   slot: string,
   file: LocalAsset,
-  timeline?: MultitrackTimeline
+  timeline?: MultitrackTimeline,
+  book?: TimelineBook
 ) {
-  const chosen = keepLibraryName(assets, file);
   const previous = assets[slot];
+  const usesMask = (source?: MultitrackTimeline) =>
+    source?.clips.some((clip) => clip.asset === slot && !!clip.effects?.subjectMask);
+  if (
+    (!previous || mediaKey(previous) !== mediaKey(file)) &&
+    (usesMask(timeline) || book?.tabs.some((tab) => usesMask(tab.draft?.timeline)))
+  )
+    throw Error('这份素材已有主体蒙版，请先在引用它的时间线移除主体蒙版，再关联不同的视频。');
+  const chosen = keepLibraryName(assets, file);
   let next = { ...assets, [slot]: chosen };
   for (const [key, item] of Object.entries(assets)) {
     if (item.missing && mediaKey(item) === mediaKey(chosen)) next[key] = chosen;

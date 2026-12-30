@@ -1,5 +1,6 @@
 // 在构建后的独立前端复现四项编辑回归，原生 IPC、媒体就绪和模型回复仅在本进程模拟。
 import { chromium } from 'playwright';
+import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import { dirname, resolve, sep } from 'node:path';
@@ -21,6 +22,7 @@ function installBridge({
   range,
   automation,
   sourceMonitor,
+  subjectFrames,
   multicam,
   compound,
 }) {
@@ -158,6 +160,11 @@ function installBridge({
     ],
     transcriptSource: JSON.stringify([['sample', 0, 0, 300]]),
   };
+  if (subjectFrames) {
+    timeline.clips[0].duration = subjectFrames;
+    timeline.width = 854;
+    timeline.height = 480;
+  }
   if (compound) {
     const clip = { ...timeline.clips[0], duration: 150, compoundId: 'angleGroup', compoundName: '开场' };
     timeline.clips = [clip, { ...clip, id: 'clip02', in: 150, start: 150 }];
@@ -211,6 +218,7 @@ function installBridge({
   let revision = 1,
     render,
     task = 0;
+  if (subjectFrames) draft.editing.captions = [];
   window.savedDraft = () => structuredClone(draft);
   window.handled = [];
   window.audioCalls = [];
@@ -253,9 +261,31 @@ function installBridge({
       },
     },
     core: {
-      convertFileSrc: (path, protocol) => 'https://' + protocol + '.invalid/' + path,
+      convertFileSrc: (path, protocol) =>
+        'https://' + protocol + (subjectFrames ? '.localhost/' : '.invalid/') + path,
       invoke: async (name, args) => {
         window.handled.push(name);
+        if (name === 'segment_subject' && subjectFrames) {
+          const { width, height, workspaceId, mode, region, rgba } = args.request;
+          if (
+            workspaceId !== 'c0dd69ef-88b5-4e0e-8caa-31fd2d87e8fc' ||
+            args.request.path ||
+            atob(rgba).length !== width * height * 4
+          )
+            throw Error('主体分析测试范围无效');
+          const frame = (window.subjectCalls ??= []).push({ mode, region }) - 1;
+          if (window.deferSubject)
+            await new Promise((resolve) => {
+              window.continueSubject = resolve;
+            });
+          const alpha = new Uint8Array(width * height);
+          const left = window.unstableSubject && frame === 2 ? 106 : 44;
+          for (let y = 32; y < 108; y++) alpha.fill(255, y * width + left, y * width + left + 110);
+          let raw = '';
+          for (let index = 0; index < alpha.length; index += 8192)
+            raw += String.fromCharCode(...alpha.subarray(index, index + 8192));
+          return { width, height, alpha: btoa(raw) };
+        }
         const saved = {
           id: 'sample-project',
           revision: 'r' + revision,
@@ -791,13 +821,37 @@ async function exercise(t, action, simulateMcp = false, music = false, options =
   page.on('pageerror', (error) => errors.push(error.message));
   page.setDefaultTimeout(6500);
   await page.addInitScript(installBridge, { simulateMcp, music, ...options });
-  const sample =
-    options.sourceMonitor && process.env.CC_SOURCE_SAMPLE
+  const sample = options.subjectFrames
+    ? execFileSync(process.env.LIKEAI_FFMPEG || 'ffmpeg', [
+        '-nostdin',
+        '-v',
+        'error',
+        '-f',
+        'lavfi',
+        '-i',
+        'testsrc2=size=854x480:rate=30:duration=1',
+        '-an',
+        '-c:v',
+        'libx264',
+        '-bf',
+        '0',
+        '-movflags',
+        ['frag_keyframe', 'empty_moov'].join('+'),
+        '-f',
+        'mp4',
+        'pipe:1',
+      ])
+    : options.sourceMonitor && process.env.CC_SOURCE_SAMPLE
       ? readFileSync(process.env.CC_SOURCE_SAMPLE)
       : undefined;
   await page.route('**/*', (route) => {
     const url = new URL(route.request().url());
-    if (url.origin === 'https://talkpreview.invalid' && url.pathname.startsWith('/source/') && sample) {
+    if (
+      url.origin ===
+        (options.subjectFrames ? 'https://talkpreview.localhost' : 'https://talkpreview.invalid') &&
+      url.pathname.startsWith('/source/') &&
+      sample
+    ) {
       const match = /^bytes=(\d+)-(\d*)$/.exec(route.request().headers().range ?? '');
       const start = match ? Number(match[1]) : 0;
       const end = Math.min(sample.length, match?.[2] ? Number(match[2]) + 1 : sample.length);
@@ -806,6 +860,7 @@ async function exercise(t, action, simulateMcp = false, music = false, options =
         contentType: 'video/mp4',
         body: sample.subarray(start, end),
         headers: {
+          'access-control-allow-origin': origin,
           'accept-ranges': 'bytes',
           ...(match ? { 'content-range': 'bytes ' + start + '-' + (end - 1) + '/' + sample.length } : {}),
         },
@@ -4547,6 +4602,238 @@ test('多语言 · SRT 导入和隐藏轨独立导出使用同一编号，主字
       trackId: id,
     });
   }));
+
+async function inspectSubject(page, button) {
+  await page.locator('.editor-track-row.video .editor-track-clip').first().click();
+  if (!(await page.locator('.clip-inspector').isVisible())) await button('片段属性').click();
+  const group = page.locator('.clip-inspector').getByRole('region', { name: '主体抠图', exact: true });
+  const toggle = group.locator('button[aria-expanded]').first();
+  if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
+  return group;
+}
+
+test('主体抠图 · 取消分析丢弃迟到结果，逐帧复查后保存、重开和撤销', (t) =>
+  exercise(
+    t,
+    async ({ page, button, open }) => {
+      const group = await inspectSubject(page, button);
+      const action = (name) => group.getByRole('button', { name, exact: true });
+      await page.evaluate(() => {
+        window.deferSubject = true;
+      });
+      await action('开始抠图').click();
+      await page.waitForFunction(() => !!window.continueSubject);
+      await action('取消分析').click();
+      await page.evaluate(() => {
+        window.deferSubject = false;
+        window.continueSubject();
+      });
+      await action('开始抠图').click();
+      await group.getByRole('img', { name: '逐帧主体蒙版预览' }).waitFor();
+      assert.equal(await page.evaluate(() => window.subjectCalls.length), 13);
+      assert.equal(
+        await page.evaluate(() => window.savedDraft().timeline.clips[0].effects?.subjectMask),
+        undefined
+      );
+      await action('复查第 11 帧').click();
+      await group.getByText(/来源帧 11/).waitFor();
+      await action('确认并保存蒙版').click();
+      await page.waitForFunction(
+        () => window.savedDraft().timeline.clips[0].effects?.subjectMask?.frames.length === 12
+      );
+      await button('撤销').click();
+      await page.waitForFunction(() => !window.savedDraft().timeline.clips[0].effects?.subjectMask);
+      await button('重做').click();
+      await page.waitForFunction(() => !!window.savedDraft().timeline.clips[0].effects?.subjectMask);
+      await open();
+      await inspectSubject(page, button);
+      await action('移除已存蒙版').click();
+      await action('取消移除').click();
+      assert.equal(
+        await page.evaluate(() => window.savedDraft().timeline.clips[0].effects.subjectMask.frames.length),
+        12
+      );
+      await action('移除已存蒙版').click();
+      await action('确认移除').click();
+      await page.waitForFunction(() => !window.savedDraft().timeline.clips[0].effects?.subjectMask);
+    },
+    false,
+    false,
+    { sourceMonitor: true, subjectFrames: 12 }
+  ));
+
+test('主体抠图 · 低置信度逐帧复核前不能写入，未经确认不能绑定轨迹', (t) =>
+  exercise(
+    t,
+    async ({ page, button }) => {
+      const group = await inspectSubject(page, button);
+      const action = (name) => group.getByRole('button', { name, exact: true });
+      await page.evaluate(() => {
+        window.unstableSubject = true;
+      });
+      await action('开始抠图').click();
+      await group.getByText(/2 帧主体轮廓变化较大/).waitFor();
+      assert.ok(await action('确认并保存蒙版').isDisabled());
+      assert.ok(await action('绑定跟踪轨迹').isDisabled());
+      await action('跳到待复核帧').click();
+      await group.getByText(/来源帧 2/).waitFor();
+      await action('确认此帧').click();
+      assert.ok(await action('确认并保存蒙版').isDisabled());
+      await group.getByText(/来源帧 3/).waitFor();
+      await action('确认此帧').click();
+      assert.ok(await action('绑定跟踪轨迹').isDisabled());
+      await action('确认并保存蒙版').click();
+      await page.waitForFunction(
+        () => window.savedDraft().timeline.clips[0].effects?.subjectMask?.frames.length === 12
+      );
+    },
+    false,
+    false,
+    { sourceMonitor: true, subjectFrames: 12 }
+  ));
+
+test('主体抠图 · 物体选框、放大比较与复用已存蒙版的轨迹，取消不写入', (t) =>
+  exercise(
+    t,
+    async ({ page, button, open }) => {
+      const group = await inspectSubject(page, button);
+      const act = (name) => group.getByRole('button', { name, exact: true });
+      await act('框选物体').click();
+      assert.ok(await act('开始抠图').isDisabled());
+      const select = group.getByLabel('源画面框选');
+      await select.focus();
+      await select.press('Home');
+      await act('开始抠图').click();
+      await group.getByRole('img', { name: '逐帧主体蒙版预览' }).waitFor();
+      const calls = await page.evaluate(() => window.subjectCalls);
+      assert.deepEqual(calls[0], { mode: 'object', region: { x: 50, y: 50, width: 24, height: 24 } });
+      assert.equal(calls.length, 12);
+      await act('放大复查').click();
+      const dialog = page.getByRole('dialog', { name: '主体复查' });
+      const view = (name) => dialog.getByRole('button', { name, exact: true });
+      await view('原片').click();
+      await view('黑白蒙版').click();
+      const large = dialog.getByRole('img', { name: '放大画面' });
+      const controlsVisible = () =>
+        view('下一帧').evaluate((button) => {
+          const rect = button.getBoundingClientRect();
+          return button.contains(
+            document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2)
+          );
+        });
+      assert.ok(await controlsVisible(), '初次放大时换帧控件必须可见');
+      await page.waitForFunction(() => {
+        const canvas = document.querySelector('dialog canvas[aria-label="放大画面"]');
+        if (!canvas) return false;
+        const ctx = canvas.getContext('2d');
+        const subject = ctx.getImageData(
+          Math.floor(canvas.width * 0.23),
+          Math.floor(canvas.height * 0.3),
+          1,
+          1
+        ).data;
+        return subject[0] === 255 && subject[3] === 255 && ctx.getImageData(10, 10, 1, 1).data[0] === 0;
+      });
+      await view('下一帧').click();
+      await dialog.getByText(/片内第 1 帧/).waitFor();
+      await page.setViewportSize({ width: 700, height: 680 });
+      await large.waitFor();
+      assert.ok(await controlsVisible(), '窄屏放大时换帧控件必须可见');
+      assert.ok(await dialog.evaluate((node) => node.scrollWidth <= node.clientWidth + 1));
+      await page.keyboard.press('Escape');
+      await dialog.waitFor({ state: 'detached' });
+      await page.setViewportSize({ width: 1360, height: 900 });
+      await act('确认并保存蒙版').click();
+      await page.waitForFunction(() => !!window.savedDraft().timeline.clips[0].effects?.subjectMask);
+      await open();
+      await inspectSubject(page, button);
+      await act('从蒙版绑定轨迹').click();
+      const binding = page.getByRole('dialog', { name: '绑定跟踪轨迹' });
+      await binding.getByRole('button', { name: '取消', exact: true }).click();
+      assert.equal(await page.evaluate(() => window.subjectCalls.length), 12);
+      assert.equal(
+        await page.evaluate(() => window.savedDraft().timeline.clips[0].effects.regionMask),
+        undefined
+      );
+      await act('从蒙版绑定轨迹').click();
+      await binding.getByRole('button', { name: '应用到时间线', exact: true }).click();
+      await page.waitForFunction(
+        () => window.savedDraft().timeline.clips[0].effects?.regionMask?.mode === 'blur'
+      );
+      await button('撤销').click();
+      await page.waitForFunction(
+        () =>
+          !window.savedDraft().timeline.clips[0].effects?.regionMask &&
+          !!window.savedDraft().timeline.clips[0].effects?.subjectMask
+      );
+    },
+    false,
+    false,
+    { sourceMonitor: true, subjectFrames: 12 }
+  ));
+
+test('主体抠图 · 缺少画布滤镜时仍可预览真实羽化与局部模糊，调整只影响蒙版内像素', (t) =>
+  exercise(
+    t,
+    async ({ page, button }) => {
+      await page.evaluate(() => {
+        Object.defineProperty(CanvasRenderingContext2D.prototype, 'filter', {
+          get: () => undefined,
+          set: () => {},
+          configurable: true,
+        });
+      });
+      const group = await inspectSubject(page, button);
+      const action = (name) => group.getByRole('button', { name, exact: true });
+      await action('开始抠图').click();
+      const canvas = group.getByRole('img', { name: '逐帧主体蒙版预览' });
+      await canvas.waitFor();
+      const feather = group.getByLabel('蒙版羽化数值', { exact: true });
+      await feather.fill('64');
+      await feather.press('Enter');
+      const fringe = await canvas.evaluate((node) => {
+        const ctx = node.getContext('2d');
+        return [64, 82, 96, 195].map((x) => ctx.getImageData(x, 125, 1, 1).data[3]);
+      });
+      assert.ok(
+        fringe[0] > 5 && fringe[0] < fringe[1] && fringe[1] < fringe[2] && fringe[2] < fringe[3],
+        fringe.toString()
+      );
+      await selectDeliveryOption(page, '蒙版用途', '局部模糊');
+      const pixels = await canvas.evaluate((node) => {
+        const source = document.querySelector('canvas[aria-label="源画面框选"]');
+        const data = (canvas) => canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
+        const input = data(source),
+          result = data(node);
+        let before = 0,
+          after = 0,
+          difference = 0;
+        for (let y = 99; y < 155; y++)
+          for (let x = 132; x < 240; x++) {
+            const at = (y * node.width + x) * 4;
+            for (let c = 0; c < 3; c++) {
+              // 一条被平滑的单调色阶仍有相同的总变化量，使用梯度能量衡量高频衰减。
+              before += (input[at + c] - input[at + 4 + c]) ** 2;
+              after += (result[at + c] - result[at + 4 + c]) ** 2;
+              difference += Math.abs(result[at + c] - input[at + c]);
+            }
+          }
+        return { before, after, difference, outside: result[2400] === input[2400] };
+      });
+      assert.ok(
+        pixels.outside && pixels.difference > 0 && pixels.after < pixels.before * 0.55,
+        JSON.stringify(pixels)
+      );
+      await action('取消修改').click();
+      assert.equal(
+        await page.evaluate(() => window.savedDraft().timeline.clips[0].effects?.subjectMask),
+        undefined
+      );
+    },
+    false,
+    false,
+    { sourceMonitor: true, subjectFrames: 12 }
+  ));
 
 test('专业影像 · 调色、蒙版、运动与视频示波器入口可打开，蒙版和撤销写入同一片段', (t) =>
   exercise(t, async ({ page, button }) => {

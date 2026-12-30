@@ -1,6 +1,6 @@
 // 只移除不改变源时码、效果进度和外侧淡变的切点。
 import type { MultitrackTimeline } from '@/domain/multitrack';
-import type { ClipEffects, TimelineClip } from '@/domain/timeline';
+import { trimSubjectMask, validateSubjectMask, type ClipEffects, type TimelineClip } from '@/domain/timeline';
 import { cleanMembership } from '@/pages/smartEdit/lib/clipCollections';
 import { mergeEffects } from '@/pages/smartEdit/components/MultitrackProperties/lib/effectGroups';
 import { checkClip, selectedClips, type ClipProject } from './selection.ts';
@@ -21,6 +21,19 @@ function compatibleEffects(left: TimelineClip, right: TimelineClip) {
   }
   const keys = Object.keys({ ...before, ...after }) as (keyof ClipEffects)[];
   return keys.every((key) => {
+    if (key === 'subjectMask') {
+      const a = before.subjectMask,
+        b = after.subjectMask;
+      return (
+        !!a &&
+        !!b &&
+        a.width === b.width &&
+        a.height === b.height &&
+        a.mode === b.mode &&
+        a.feather === b.feather &&
+        a.inverted === b.inverted
+      );
+    }
     if (key === 'keyframes' || key === 'keyframeOffset') return true;
     if (key === 'audioIn' || key === 'audioOut' || key === 'transition' || (key === 'motionOffset' && moving))
       return true;
@@ -94,6 +107,19 @@ export function joinClips(app: ClipProject, ids: string[]): MultitrackTimeline {
     }),
   };
   const effects = mergeEffects(first.effects, { audioOut: last.effects?.audioOut });
+  if (effects?.subjectMask) {
+    const sourceOrder = reverse ? [...clips].reverse() : clips;
+    const frames = sourceOrder.flatMap((clip) => {
+      const mask = clip.effects?.subjectMask;
+      if (!mask) throw Error('请先统一各段主体遮罩。');
+      return trimSubjectMask(mask, clip.in, clip.sourceDuration ?? clip.duration).frames;
+    });
+    effects.subjectMask = validateSubjectMask(
+      { ...effects.subjectMask, start: joined.in, frames },
+      joined,
+      timeline.fps
+    );
+  }
   if (effects) joined.effects = effects;
   else delete joined.effects;
   const next = {

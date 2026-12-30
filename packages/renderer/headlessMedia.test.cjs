@@ -1388,6 +1388,17 @@ test('图文升起与淡变使用元素局部帧，变速后按同一时钟投�
 });
 
 test('透明素材和色键片段不经过有损预览代理，保留原始采样相位', async (context) => {
+  const { encodeSubjectFrame } = require('./runtime/subjectMask.js');
+  const subjectMask = {
+    version: 1,
+    width: 16,
+    height: 16,
+    mode: 'cutout',
+    inverted: false,
+    feather: 0,
+    start: 0,
+    frames: Array(30).fill(encodeSubjectFrame(new Uint8Array(256).fill(200))),
+  };
   const { root, asset } = nestedRender(context);
   const movie = asset('green', 300);
   const signal = AbortSignal.timeout(12000);
@@ -1397,6 +1408,7 @@ test('透明素材和色键片段不经过有损预览代理，保留原始采�
     ['gbrap10le', undefined],
     ['yuv420p', { chroma: '#00ff00' }],
     ['yuv420p', { alphaMode: 'premultiplied' }],
+    ['yuv420p', { subjectMask }],
   ]) {
     const source = {
       timeline: { ...timeline, clips: [{ ...clip, effects }] },

@@ -2,7 +2,7 @@
 import { displacement, selectBlocks, type GrayFrame, type Region } from './blocks';
 
 export type { Region };
-type Sample = { frame: number; x: number; y: number; confidence: number };
+type Sample = { frame: number; x: number; y: number; confidence: number; width?: number; height?: number };
 export type MotionResult = {
   clipId: string;
   kind: 'track' | 'stabilize';
@@ -20,7 +20,7 @@ type MotionRequest = Pick<MotionResult, 'clipId' | 'kind' | 'width' | 'height'> 
 
 export class MotionError extends Error {}
 
-function simplify(points: Sample[], anchor: number, tolerance: number) {
+export function simplifyTrajectory(points: Sample[], anchor: number, tolerance: number) {
   const selected = points.filter((p, i) => !i || i === points.length - 1 || p.frame === anchor);
   const weakest = points.reduce((a, b) => (a.confidence < b.confidence ? a : b));
   if (weakest.confidence < 0.65 && !selected.includes(weakest)) {
@@ -36,7 +36,13 @@ function simplify(points: Sample[], anchor: number, tolerance: number) {
       const from = selected[segment - 1],
         to = selected[segment];
       const t = (p.frame - from.frame) / (to.frame - from.frame);
-      const error = Math.hypot(p.x - from.x - t * (to.x - from.x), p.y - from.y - t * (to.y - from.y));
+      const deviation = (start = 0, end = 0, actual = 0) => actual - start - t * (end - start);
+      const error = Math.hypot(
+        deviation(from.x, to.x, p.x),
+        deviation(from.y, to.y, p.y),
+        deviation(from.width, to.width, p.width) / 2,
+        deviation(from.height, to.height, p.height) / 2
+      );
       if (error > worst) {
         worst = error;
         split = p;
@@ -103,7 +109,7 @@ export async function analyzeMotion(
       throw new MotionError(`片段第 ${frame} 帧位移超出画面，请缩短片段。`);
     return position;
   });
-  const keys = new Set(simplify(points, anchor, stabilize ? 0.45 : 1).map((p) => p.frame));
+  const keys = new Set(simplifyTrajectory(points, anchor, stabilize ? 0.45 : 1).map((p) => p.frame));
   const samples = normalized
     .filter((p) => keys.has(p.frame))
     .map(({ frame, x, y, confidence }) => ({

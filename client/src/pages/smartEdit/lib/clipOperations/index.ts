@@ -149,6 +149,8 @@ export function replaceClip(app: ClipProject, id: string, slot: string): Multitr
   } = selectedClips(app, [id]);
   if (clip.stem) throw Error('请先恢复完整声音再替换素材。');
   if (clip.detachedFrom || clip.audioDetached) throw Error('画面与原声已分离，请先重新链接再替换。');
+  if (clip.effects?.subjectMask && slot !== clip.asset)
+    throw Error('请先移除主体遮罩，再替换为其他视频素材。');
   const replacement = { ...clip, asset: slot, in: 0 };
   const asset = checkClip(timeline, app.assets, replacement);
   if (asset.kind !== app.assets[clip.asset].kind) throw Error('请选择同类型的工程素材。');

@@ -423,11 +423,14 @@ pub(super) fn validate_project(draft: &ProjectDraft) -> Result<(), String> {
     {
         return Err(REFERENCE.into());
     }
-    let is_image = |slot: &str| {
+    let matches_kind = |slot: &str, kind: &str| {
+        if slot == "main" && kind == "video" {
+            return bound_slot(draft, slot);
+        }
         draft
             .assets
             .get(slot)
-            .is_some_and(|asset| asset.kind == "image")
+            .is_some_and(|asset| asset.kind == kind)
     };
     let timelines = draft
         .timeline
@@ -439,7 +442,7 @@ pub(super) fn validate_project(draft: &ProjectDraft) -> Result<(), String> {
             .is_some_and(|value| value.as_array().is_none_or(|items| !items.is_empty()))
     }) {
         for timeline in timelines {
-            validate_timeline(timeline, is_image)?;
+            validate_timeline(timeline, matches_kind)?;
         }
         return Ok(());
     }
@@ -472,7 +475,7 @@ pub(super) fn validate_project(draft: &ProjectDraft) -> Result<(), String> {
             source_fields(content)?;
             (&content["timeline"], &content["editing"])
         };
-        let fps = validate_timeline(timeline, is_image)?;
+        let fps = validate_timeline(timeline, matches_kind)?;
         validate_content(timeline, editing, fps, false)?;
         for slot in media_slots(timeline) {
             let slot = slot.as_str().ok_or(REFERENCE)?;
@@ -595,10 +598,8 @@ pub(crate) fn validate_job(job: &Value) -> Result<(), String> {
         if timeline["version"] != 1 || timeline.get("fps").is_none() {
             return Err(INVALID.into());
         }
-        let fps = validate_timeline(timeline, |slot| {
-            assets
-                .get(slot)
-                .is_some_and(|asset| asset["kind"] == "image")
+        let fps = validate_timeline(timeline, |slot, kind| {
+            assets.get(slot).is_some_and(|asset| asset["kind"] == kind)
         })?;
         let tracks = timeline["tracks"].as_array().ok_or(INVALID)?;
         let items = timeline["clips"].as_array().ok_or(INVALID)?;

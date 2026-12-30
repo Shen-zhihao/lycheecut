@@ -22,6 +22,7 @@ mod compositing;
 pub(crate) mod graphics;
 mod relink;
 pub(crate) mod sequences;
+mod subject_matte;
 pub(crate) mod visual_effects;
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -177,7 +178,7 @@ fn valid_source_id(value: &str) -> bool {
 }
 fn validate_timeline(
     timeline: &serde_json::Value,
-    is_image: impl Fn(&str) -> bool,
+    matches_kind: impl Fn(&str, &str) -> bool,
 ) -> Result<u64, String> {
     let invalid = "工程时间线的帧率、轨道、片段数量或时长无效。";
     let fields = timeline.as_object().ok_or(invalid)?;
@@ -189,7 +190,7 @@ fn validate_timeline(
             .ok_or(invalid)?,
     };
     if let Some(layers) = fields.get("graphics") {
-        graphics::validate(layers, fps, is_image)?;
+        graphics::validate(layers, fps, |slot| matches_kind(slot, "image"))?;
     }
     if let Some(tracks) = fields.get("tracks") {
         let tracks = tracks
@@ -221,6 +222,12 @@ fn validate_timeline(
             if let Some(effects) = clip.get("effects") {
                 compositing::validate(effects)?;
                 visual_effects::validate(effects, duration)?;
+                if let Some(mask) = effects.get("subjectMask") {
+                    if !matches_kind(clip["asset"].as_str().ok_or(invalid)?, "video") {
+                        return Err("主体遮罩只能用于视频片段。".into());
+                    }
+                    subject_matte::validate(mask, clip, timeline, fps)?;
+                }
             }
             if duration == 0
                 || start
@@ -234,6 +241,9 @@ fn validate_timeline(
     if let Some(layers) = fields.get("adjustments") {
         for layer in layers.as_array().ok_or(invalid)? {
             graphics::reject_binding(layer)?;
+            if layer["effects"].get("subjectMask").is_some() {
+                return Err("主体遮罩只能用于视频片段。".into());
+            }
             compositing::validate(&layer["effects"])?;
         }
     }
@@ -1894,6 +1904,62 @@ mod tests {
             json!("../../input");
         assert!(sequences::validate_job(&nested_job(&draft)).is_err());
         assert!(validate(&serde_json::from_value(draft).unwrap()).is_err());
+    }
+
+    #[test]
+    fn subject_frames_are_bounded_and_portable_in_nested_jobs_and_legacy_projects() {
+        use base64::{engine::general_purpose::URL_SAFE, Engine};
+        let source = "/timeline_book/tabs/1/draft/timeline";
+        let mut draft = nested_project();
+        let valid = |data: &serde_json::Value| {
+            validate(&serde_json::from_value(data.clone()).unwrap()).is_ok()
+        };
+        assert!(valid(&draft));
+        let frame = URL_SAFE.encode([255, 0, 1, 0, 135]);
+        let mask = json!({"version":1,"width":16,"height":16,"frames":vec![frame.clone();30],"mode":"cutout","start":0,"inverted":false,"feather":1.5});
+        draft.pointer_mut(source).unwrap()["clips"][0]["effects"] = json!({"subjectMask":mask});
+        assert!(valid(&draft));
+        assert!(crate::validate_render_input(&nested_job(&draft)).is_ok());
+        for kind in ["image", "audio"] {
+            let mut wrong = draft.clone();
+            wrong["assets"]["lib_shot"]["kind"] = json!(kind);
+            assert!(!valid(&wrong), "accepted a subject mask for {kind}");
+            let mut job = nested_job(&draft);
+            job["assets"]["lib_shot"]["kind"] = json!(kind);
+            assert!(crate::validate_render_input(&job).is_err());
+        }
+        for (key, invalid) in [
+            ("version", json!(0)),
+            ("height", json!(0)),
+            ("width", json!(512)),
+            ("start", json!(1)),
+            ("frames", json!(vec![frame.clone(); 29])),
+            ("frames", json!(vec![frame.clone(); 361])),
+            ("frames", json!(vec!["AAAA"; 30])),
+            ("frames", json!(vec!["/wABAIM="; 30])),
+            (
+                "frames",
+                json!(vec![URL_SAFE.encode([255, 255, 255, 255, 0]); 30]),
+            ),
+            (
+                "frames",
+                json!(vec![URL_SAFE.encode([255, 0, 1, 0, 0, 0]); 30]),
+            ),
+            ("feather", json!(101)),
+            ("mode", json!("copy")),
+            ("inverted", json!(0)),
+            ("filename", json!("file.mov")),
+        ] {
+            let mut bad = draft.clone();
+            bad.pointer_mut(source).unwrap()["clips"][0]["effects"]["subjectMask"][key] = invalid;
+            assert!(!valid(&bad), "accepted {key}");
+            assert!(
+                crate::validate_render_input(&nested_job(&bad)).is_err(),
+                "job accepted {key}"
+            );
+        }
+        draft.pointer_mut(source).unwrap()["clips"][0]["sourceDuration"] = json!(31);
+        assert!(!valid(&draft));
     }
 
     #[test]

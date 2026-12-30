@@ -1,0 +1,24 @@
+/* 将透明主体放在高对比棋盘格上，窄检查器内的逐帧操作允许换行。 */
+.subject-cutout-matte .motion-picture {
+  background-color: var(--paper);
+  background-image: conic-gradient(var(--line) 25%, transparent 0 50%, var(--line) 0 75%, transparent 0);
+  background-size: 16px 16px;
+}
+
+.subject-cutout-frame {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.subject-cutout-frame input {
+  width: 100%;
+  min-width: 0;
+  accent-color: var(--primary);
+}
+
+.subject-cutout-controls {
+  display: grid;
+  gap: var(--space-2);
+}

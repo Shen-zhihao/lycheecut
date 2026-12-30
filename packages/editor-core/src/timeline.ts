@@ -2,6 +2,15 @@
 import type { EditorAsset } from './types.ts';
 import type { AdvancedGrade } from '../../renderer/runtime/colorGrade.js';
 import { sampleMask, type RegionMask } from '../../renderer/runtime/regionMask.js';
+import { trimSubjectMask, type SubjectMask } from '../../renderer/runtime/subjectMask.js';
+export {
+  decodeSubjectFrame,
+  encodeSubjectFrame,
+  validateSubjectMask,
+  subjectCovers,
+  trimSubjectMask,
+  type SubjectMask,
+} from '../../renderer/runtime/subjectMask.js';
 import type { SpeedPoint } from '../../renderer/runtime/speedRamp.js';
 import type { blendModes } from '../../renderer/runtime/compositing.js';
 export { blendModes, validCompositing, validLayerBindings } from '../../renderer/runtime/compositing.js';
@@ -78,6 +87,7 @@ export type KeyframePoint = {
 export type ClipEffects = {
   colorGrade?: AdvancedGrade;
   regionMask?: RegionMask;
+  subjectMask?: SubjectMask;
   speedRamp?: SpeedPoint[];
   rotation?: number;
   keyframes?: Partial<Record<KeyframeChannel, KeyframePoint[]>>;
@@ -422,6 +432,14 @@ export function splitClip(timeline: Timeline, id: string, frame: number): Timeli
     const effects = { ...fx };
     if (fx.regionMask)
       effects.regionMask = trimRegionMask(fx.regionMask, second ? left : 0, second ? right : left);
+    if (fx.subjectMask) {
+      const offset = fx.reverse && !fx.disabled ? (second ? 0 : rightMedia) : second ? leftMedia : 0;
+      effects.subjectMask = trimSubjectMask(
+        fx.subjectMask,
+        clip.in + offset,
+        second ? rightMedia : leftMedia
+      );
+    }
     if (fx.motion && fx.motion !== 'still') {
       effects.motionLength = fx.motionLength ?? clip.duration;
       effects.motionOffset = (fx.motionOffset ?? 0) + (second ? left : 0);

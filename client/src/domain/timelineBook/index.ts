@@ -10,6 +10,7 @@ import {
   validLayerBindings,
   validateColorGrade,
   validateRegionMask,
+  validateSubjectMask,
   validateSpeedRamp,
 } from '../../../../packages/editor-core/src/timeline.ts';
 import { createTimeMap } from '../../../../packages/renderer/runtime/automation.js';
@@ -245,7 +246,8 @@ function validAdjustments(layers: unknown, maxFrames: number) {
       !bounded(layer.duration, 1, maxFrames - layer.start) ||
       !Number.isInteger(layer.duration) ||
       (layer.disabled !== undefined && typeof layer.disabled !== 'boolean') ||
-      !record(layer.effects)
+      !record(layer.effects) ||
+      layer.effects.subjectMask !== undefined
     )
       return false;
     ids.add(layer.id);
@@ -326,6 +328,20 @@ function validTimeline(value: unknown): value is MultitrackTimeline {
   if (value.tracks.some((track) => track.duckUnder !== undefined && !tracks.has(track.duckUnder)))
     return false;
   for (const clip of value.clips) {
+    if (record(clip) && record(clip.effects) && clip.effects.subjectMask !== undefined) {
+      if (
+        !value.tracks.some((track) => track.id === clip.track && track.kind === 'video') ||
+        typeof clip.in !== 'number' ||
+        typeof clip.duration !== 'number' ||
+        (clip.sourceDuration !== undefined && typeof clip.sourceDuration !== 'number')
+      )
+        return false;
+      validateSubjectMask(
+        clip.effects.subjectMask,
+        { in: clip.in, duration: clip.duration, sourceDuration: clip.sourceDuration },
+        value.fps
+      );
+    }
     if (
       !record(clip) ||
       typeof clip.id !== 'string' ||

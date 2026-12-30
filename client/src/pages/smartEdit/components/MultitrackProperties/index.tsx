@@ -2,6 +2,7 @@
 import { useState, useLayoutEffect } from 'react';
 import MotionAnalysis, { type MotionResult } from '@/pages/smartEdit/components/MotionAnalysis';
 import MotionBinding from '@/pages/smartEdit/components/MotionBinding';
+import SubjectCutout from '@/pages/smartEdit/components/SubjectCutout';
 import RegionMaskEditor from '@/pages/smartEdit/components/MultitrackProperties/components/RegionMaskEditor';
 import { OptionSelect, Button, Icon, IconButton, Switch } from '@/components/ui';
 import { BusyButton } from '@/components/Loading';
@@ -262,7 +263,9 @@ export function MultitrackProperties({ app, editing, onSplit, locked }: Multitra
                         ))
                     )
                       throw Error('素材时长不足，无法覆盖工程中的全部引用。');
-                    app.setAssets(relinkLibraryAsset(app.assets, clip.asset, replacement, t));
+                    app.setAssets(
+                      relinkLibraryAsset(app.assets, clip.asset, replacement, t, app.timelineBook)
+                    );
                   })
                 }
               >
@@ -320,6 +323,9 @@ export function MultitrackProperties({ app, editing, onSplit, locked }: Multitra
                   locked={editor.disabled}
                   onResult={setMotion}
                 />
+              )}
+              {!image && (
+                <SubjectCutout app={app} editor={editor} frame={editing.frame} onResult={setMotion} />
               )}
               {motion && motion.clipId === clip.id && (
                 <MotionBinding

@@ -11,6 +11,8 @@ import type { EditorAsset, TranscriptPart } from './types.ts';
 import {
   timelineFrames,
   timelineLimits,
+  subjectCovers,
+  trimSubjectMask,
   type Timeline,
   type TimelineClip,
   type TimelineFps,
@@ -67,6 +69,8 @@ function playback(clip: TimelineClip) {
 
 export function clipFitsSource(clip: TimelineClip, asset: EditorAsset, fps: TimelineFps = 30) {
   const used = clip.sourceDuration ?? clip.duration;
+  if (clip.effects?.subjectMask && (asset.kind !== 'video' || !subjectCovers(clip.effects.subjectMask, clip)))
+    return false;
   if (
     !Number.isSafeInteger(clip.start) ||
     clip.start < 0 ||
@@ -331,6 +335,7 @@ function keptClip(clip: TimelineClip, duration: number, right: boolean, fps: Tim
   if (fx) {
     const effects = { ...fx };
     const elapsed = right ? clip.duration - duration : 0;
+    if (fx.subjectMask) effects.subjectMask = trimSubjectMask(fx.subjectMask, result.in, used);
     if (fx.motion && fx.motion !== 'still') {
       effects.motionLength = fx.motionLength ?? clip.duration;
       effects.motionOffset = (fx.motionOffset ?? 0) + elapsed;

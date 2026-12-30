@@ -8,6 +8,7 @@ const { mixOutputs } = require('./audioMixGraph.cjs');
 const { keyframeExpressions, transformFilters } = require('./clipMotion.cjs');
 const { gradeFilters, sourceAlphaFilters } = require('./clipGrade.cjs');
 const { appendRegionMask } = require('./regionMask.cjs');
+const { appendSubjectMask, appendSubjectMaskInput } = require('./subjectMask.cjs');
 const { appendGraphics } = require('./graphics.cjs');
 const { mltRuntime, videoArgs } = require('./media-encoding.cjs');
 const { analysisProfile } = require('./analysis-profile.cjs');
@@ -171,11 +172,19 @@ function blendLayer(graph, background, foreground, mode, delay, { index, alpha }
 }
 
 function videoLayer(graph, background, ref, clip, fx, clock, options) {
-  const { width, height, fps, work, index, inFrames, outFrames, black, keys } = options;
+  const { width, height, fps, work, index, inFrames, outFrames, black, keys, subject } = options;
   const frames = clock.frames;
   const sourceFrames = clip.sourceDuration ?? clip.duration;
-  const motion = motionFilters(fx, clip, clock, options);
   const filters = ['setpts=PTS-STARTPTS', 'fps=' + clock.projectFps, 'trim=end_frame=' + sourceFrames];
+  if (subject) {
+    // 在主体蒙版前解释源 Alpha，后续画幅适配保留计算好的透明区。
+    const input = `[subjectSource${index}]`;
+    filters.push(...sourceAlphaFilters(fx.alphaMode, index), 'format=gbrap');
+    graph.push(ref + filters.join(',') + input);
+    ref = appendSubjectMask(graph, input, subject, index);
+    filters.length = 0;
+  }
+  const motion = motionFilters(subject ? { ...fx, alphaMode: undefined } : fx, clip, clock, options);
   if (fx.freeze !== undefined) {
     if (!Number.isSafeInteger(fx.freeze)) throw Error('定格位置必须是片段内的整数帧。');
     const local = value(fx.freeze, 0, clip.duration - 1, 0);
@@ -195,7 +204,7 @@ function videoLayer(graph, background, ref, clip, fx, clock, options) {
     'setpts=PTS-STARTPTS',
     ...motion.filters
   );
-  // 输入的 Alpha 已在适配画幅时处理，后续仅叠加键、蒙版和调色。
+  // 源 Alpha 只解释一次，后续仅叠加键、蒙版和调色。
   filters.push(...gradeFilters({ ...fx, alphaMode: undefined }, { work, index, width, height }));
   filters.push('format=rgba', ...videoFade(fx, inFrames, outFrames, frames, black), 'format=rgba');
   const opacity = value(fx.opacity, 0, 100, 100) / 100;
@@ -463,7 +472,7 @@ function compositionGraph(job, probes, map, total, { work, prepared, video, vide
   const sounds = [];
   const solo = timeline.tracks.some((t) => t.solo === true);
   let background = '[canvas]',
-    index = 0;
+    inputIndex = 0;
   for (const track of timeline.tracks) {
     if (videoOnly && (track.kind !== 'video' || track.hidden)) continue;
     const clips = timeline.clips
@@ -501,7 +510,18 @@ function compositionGraph(job, probes, map, total, { work, prepared, video, vide
       const inputOffset =
         probes.get(clip.asset)?.find((stream) => stream.codec_type === 'video')?.inputOffset ?? 0;
       appendInput(inputs, asset, clip, reversed, inputOffset, projectFps);
+      const index = inputIndex++;
       if (visible) {
+        const subject =
+          fx.subjectMask === undefined
+            ? undefined
+            : appendSubjectMaskInput(inputs, fx.subjectMask, {
+                work,
+                index: inputIndex++,
+                clip,
+                projectFps,
+                preparedReverse: Boolean(reversed),
+              });
         const prev = lane[pos - 1];
         const incoming = prev && prev.start + prev.duration > clip.start;
         const frames = (n) => Math.max(0, Math.round(clock.clock(n / projectFps) * fps));
@@ -518,29 +538,29 @@ function compositionGraph(job, probes, map, total, { work, prepared, video, vide
           clip,
           incoming ? fx : { ...fx, transition: undefined },
           clock,
-          { width, height, fps, work, index, inFrames, outFrames, black, keys, map, alpha }
+          { width, height, fps, work, index, inFrames, outFrames, black, keys, map, alpha, subject }
         );
       }
       if (audible) {
+        let audioIndex = index;
         if (reversed && clip.stem) {
           appendInput(inputs, asset, clip, undefined, inputOffset, projectFps);
-          index++;
+          audioIndex = inputIndex++;
         }
         sounds.push(
           audioLayer(
             graph,
-            `[${index}:a:0]`,
+            `[${audioIndex}:a:0]`,
             clip,
             clip.stem ? effects : fx,
             clock,
-            index,
+            audioIndex,
             overlap,
             track,
             keys
           )
         );
       }
-      index++;
     }
   }
   if (video) {
@@ -553,7 +573,7 @@ function compositionGraph(job, probes, map, total, { work, prepared, video, vide
       background = appendGraphics(job, {
         graph,
         inputs,
-        inputIndex: index,
+        inputIndex,
         background,
         alpha,
         width,
@@ -576,7 +596,11 @@ function compositionGraph(job, probes, map, total, { work, prepared, video, vide
       graph.push(
         `[checker]${background}overlay=0:0:format=rgb:alpha=straight:shortest=1,format=yuv420p[video]`
       );
-    } else graph.push(background + 'format=' + format + '[video]');
+    } else {
+      // 全范围的源片可能把范围标签带到 RGB 合成结果。显式转换亮度范围，避免普通导出成为 yuvj420p。
+      const conversion = format === 'yuv420p' ? 'scale=iw:ih:out_range=tv,' : '';
+      graph.push(background + conversion + 'format=' + format + '[video]');
+    }
   }
   const outputs = videoOnly
     ? []

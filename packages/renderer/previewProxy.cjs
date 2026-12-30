@@ -278,12 +278,12 @@ function createPreviewSession(
   const fps = timelineFps(job.timeline);
   requireGraphicText(job.timeline.graphics);
   const video = { ...renderSize(job.timeline, true, settings.maxSide), fps, alphaView: settings.alphaView };
-  // 现有预览代理为 4:2:0，不携带 Alpha。色键也必须按原始色值计算，避免代理压缩改变边界。
+  // 代理没有 Alpha，且会将片段入点改写为代理局部帧。主体遮罩必须对齐原素材时钟。
   const originalOnly = new Set(
     job.timeline.clips
       .filter((clip) => {
         const effects = clip.effects;
-        return !effects?.disabled && (effects?.chroma || effects?.alphaMode);
+        return effects?.subjectMask || (!effects?.disabled && (effects?.chroma || effects?.alphaMode));
       })
       .map((clip) => clip.asset)
   );

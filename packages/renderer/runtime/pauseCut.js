@@ -1,4 +1,5 @@
 // 桌面预览与实际渲染共用半开帧区间。字幕占用不足一整帧时保留该帧。
+import { trimSubjectMask } from './subjectMask.js';
 const tolerance = 1e-9;
 export function pauseBounds(captions, scope) {
   const { start, end, fps, keepFrames } = scope;
@@ -45,6 +46,14 @@ export function projectPause(clips, captions, cut, fps = 30) {
           in: clip.in + from - clip.start,
           duration: finish - from,
         });
+      }
+      for (const part of kept) {
+        if (part.effects?.subjectMask) {
+          part.effects = {
+            ...part.effects,
+            subjectMask: trimSubjectMask(part.effects.subjectMask, part.in, part.duration),
+          };
+        }
       }
       return kept;
     }),

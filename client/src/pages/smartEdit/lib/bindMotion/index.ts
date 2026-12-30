@@ -31,14 +31,19 @@ function projectTrack(timeline: Timeline, clip: TimelineClip, analysis: MotionRe
         (i > 0 && sample.frame <= samples[i - 1].frame) ||
         !bounded(sample.x, 0, 100) ||
         !bounded(sample.y, 0, 100) ||
-        !bounded(sample.confidence, 0, 1)
+        !bounded(sample.confidence, 0, 1) ||
+        (sample.width !== undefined && !bounded(sample.width, 0.01, 100)) ||
+        (sample.height !== undefined && !bounded(sample.height, 0.01, 100))
     )
   )
     throw Error('轨迹未覆盖完整片段或坐标无效，请重新分析。');
   const fx = clip.effects;
+  const subject =
+    analysis.kind === 'track' &&
+    samples.every((sample) => sample.width !== undefined && sample.height !== undefined);
   if (
     fx?.disabled ||
-    fx?.reverse ||
+    (fx?.reverse && !subject) ||
     fx?.freeze !== undefined ||
     fx?.speedRamp ||
     (fx?.ramp && fx.ramp !== 'normal') ||
@@ -46,9 +51,7 @@ function projectTrack(timeline: Timeline, clip: TimelineClip, analysis: MotionRe
   )
     throw Error('请先恢复正常播放并启用片段效果。');
   if (
-    fx?.rotation ||
-    (fx?.motion && fx.motion !== 'still') ||
-    (fx?.scale ?? 100) !== 100 ||
+    (!subject && (fx?.rotation || (fx?.motion && fx.motion !== 'still') || (fx?.scale ?? 100) !== 100)) ||
     [fx?.keyframes?.scale, fx?.keyframes?.rotation, fx?.keyframes?.x, fx?.keyframes?.y].some(
       (keys) => keys?.length
     )
@@ -62,12 +65,42 @@ function projectTrack(timeline: Timeline, clip: TimelineClip, analysis: MotionRe
   const factorY = (height * scale) / timeline.height;
   const anchorX = cover ? 50 + (fx?.x ?? 0) / 2 : 50;
   const anchorY = cover ? 50 + (fx?.y ?? 0) / 2 : 50;
-  const points = samples.map(({ frame, x, y }) => ({
-    frame,
-    x: rounded((x - anchorX) * factorX + anchorX),
-    y: rounded((y - anchorY) * factorY + anchorY),
-  }));
-  return { points, boxWidth: box.width * factorX, boxHeight: box.height * factorY };
+  // 抠图以源画面为准，图文和钢笔框以画布为准，按合成器的顺序做适配、缩放和旋转。
+  const angle = ((fx?.rotation ?? 0) * Math.PI) / 180;
+  const sine = Math.sin(angle),
+    cosine = Math.cos(angle);
+  const aspect = timeline.width / timeline.height;
+  const movement = fx?.motion;
+  const initialScale = (fx?.scale ?? 100) / 100;
+  const ordered = fx?.reverse ? [...samples].reverse() : samples;
+  return ordered.map((sample) => {
+    const frame = fx?.reverse ? clip.duration - 1 - sample.frame : sample.frame;
+    let zoom = initialScale;
+    if (initialScale > 1 && movement && movement !== 'still') {
+      const time = Math.min(
+        1,
+        ((fx?.motionOffset ?? 0) + frame) / Math.max(1, (fx?.motionLength ?? clip.duration) - 1)
+      );
+      const amount =
+        movement === 'pulse'
+          ? Math.min(1, 3 * Math.min(time, 1 - time))
+          : movement === 'out'
+            ? 1 - time
+            : time;
+      zoom = 1 + (initialScale - 1) * amount * amount * (3 - 2 * amount);
+    }
+    const x = (sample.x - anchorX) * factorX + anchorX - 50;
+    const y = (sample.y - anchorY) * factorY + anchorY - 50;
+    const w = (sample.width ?? box.width) * factorX;
+    const h = (sample.height ?? box.height) * factorY;
+    return {
+      frame,
+      x: rounded(50 + ((1 - zoom) * (fx?.x ?? 0)) / 2 + zoom * (x * cosine - (y * sine) / aspect)),
+      y: rounded(50 + ((1 - zoom) * (fx?.y ?? 0)) / 2 + zoom * (x * sine * aspect + y * cosine)),
+      width: zoom * (Math.abs(cosine) * w + (Math.abs(sine) * h) / aspect),
+      height: zoom * (Math.abs(cosine) * h + Math.abs(sine) * w * aspect),
+    };
+  });
 }
 
 function stabilize(
@@ -124,7 +157,7 @@ export function bindMotion<T extends Timeline>(timeline: T, analysis: MotionResu
   if (!clip || !track || track.locked || track.hidden || track.kind !== 'video' || clip.disabled)
     throw Error('片段或轨道状态已变化，请重新选取。');
   if ((analysis.kind === 'stabilize') !== (target.kind === 'stabilize')) throw Error('请重新选择轨迹用途。');
-  const { points, boxWidth, boxHeight } = projectTrack(timeline, clip, analysis);
+  const points = projectTrack(timeline, clip, analysis);
   if (target.kind === 'stabilize') {
     if (clip.effects?.regionMask) throw Error('请先完成防抖再跟踪蒙版，避免错位。');
     const changed = stabilize(clip, points, timeline.fps, target.strength);
@@ -135,11 +168,11 @@ export function bindMotion<T extends Timeline>(timeline: T, analysis: MotionResu
   if (target.kind === 'blur') {
     if (!bounded(target.strength, 1, 100)) throw Error('请设置模糊强度。');
     if (clip.effects?.regionMask) throw Error('片段已有钢笔蒙版，请先移除或在副本上操作。');
-    const keys = points.map(({ frame, x, y }) => {
-      const left = clamp(x - boxWidth / 2),
-        right = clamp(x + boxWidth / 2);
-      const top = clamp(y - boxHeight / 2),
-        bottom = clamp(y + boxHeight / 2);
+    const keys = points.map(({ frame, x, y, width, height }) => {
+      const left = clamp(x - width / 2),
+        right = clamp(x + width / 2);
+      const top = clamp(y - height / 2),
+        bottom = clamp(y + height / 2);
       return {
         frame,
         points: [
@@ -212,7 +245,7 @@ export function bindMotion<T extends Timeline>(timeline: T, analysis: MotionResu
     start: clip.start,
     duration: clip.duration,
     x: first.x,
-    y: clamp(first.y - boxHeight / 2 - 6),
+    y: clamp(first.y - first.height / 2 - 6),
     width: 32,
     height: 9,
     opacity: 100,

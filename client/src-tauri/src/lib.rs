@@ -42,6 +42,7 @@ mod session;
 mod source_monitor;
 mod speech_cache;
 mod storage;
+mod subject_mask;
 mod ui_diagnostics;
 mod visuals;
 mod workspace_account;
@@ -1679,6 +1680,7 @@ pub fn run() {
             export_queue::enqueue_exports,
             export_queue::list_export_queue,
             export_queue::control_export_queue,
+            subject_mask::segment_subject,
             start_render,
             cancel_render,
             show_output,

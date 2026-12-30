@@ -12,7 +12,7 @@ async function timelineCacheSpec(job, map, workDir, signal, report, runtime = ti
   return {
     identity: {
       policy: VERSION,
-      purpose: runtime.tool === 'ffmpeg' ? 'clip-effects-v3' : 'timeline-final-base',
+      purpose: runtime.tool === 'ffmpeg' ? 'clip-effects-v4' : 'timeline-final-base',
       timeline,
       automation,
       assets,

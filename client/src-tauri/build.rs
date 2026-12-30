@@ -22,7 +22,7 @@ fn main() {
             .file("src/framing.m")
             .flag("-fobjc-arc")
             .compile("lycheecut_framing");
-        for framework in ["Foundation", "CoreGraphics", "Vision"] {
+        for framework in ["Foundation", "CoreGraphics", "CoreVideo", "Vision"] {
             println!("cargo:rustc-link-lib=framework={framework}");
         }
         println!("cargo:rustc-link-lib=objc");

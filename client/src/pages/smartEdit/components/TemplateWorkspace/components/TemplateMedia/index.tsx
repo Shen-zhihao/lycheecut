@@ -81,7 +81,9 @@ export default function TemplateMedia({ app, locked }: { app: EditorController; 
                   void app.run(async () => {
                     const selected = choices.find((item) => item.asset_id === id);
                     if (!selected) throw Error('该素材已不可用，请重新选择。');
-                    app.setAssets(relinkLibraryAsset(app.assets, slot.id, selected, app.timeline));
+                    app.setAssets(
+                      relinkLibraryAsset(app.assets, slot.id, selected, app.timeline, app.timelineBook)
+                    );
                   })
                 }
               >

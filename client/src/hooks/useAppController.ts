@@ -859,7 +859,7 @@ export function useAppController(
       const expected = aiSource?.assets[slot];
       if (expected && !matchesSource(file, expected))
         throw Error('所选文件与这份 AI 方案的原始素材不一致。请选择原文件；要使用其他素材，请新建工程。');
-      setAssets(relinkLibraryAsset(assets, slot, file, timeline));
+      setAssets(relinkLibraryAsset(assets, slot, file, timeline, timelineBook));
       setNotice('素材副本已存入工作目录。原文件不会被修改。');
     }
   }
