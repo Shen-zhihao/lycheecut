@@ -593,6 +593,7 @@ function installBridge({
             return !window.movieChanged && args.id === saved.id && args.revision === saved.revision;
           case 'start_render': {
             const id = 'render' + ++task;
+            if (args.preview) window.lastPreviewSettings = args.job.previewSettings;
             if (args.preview && args.job.timeline?.nested?.length)
               window.nestedPreview = structuredClone(args.job);
             if (args.job.kind === 'review-timeline' && args.job.framing === true) {
@@ -659,11 +660,27 @@ function installBridge({
               return new Promise((resolve) => audioTasks.set(r.id, resolve));
             }
             if (r.mode === 'meters') {
-              const frames = Math.max(...r.timeline.clips.map((clip) => clip.start + clip.duration));
+              const frames = Math.max(
+                ...[...r.timeline.clips, ...(r.timeline.nested ?? [])].map(
+                  (clip) => clip.start + clip.duration
+                )
+              );
               const ticks = Math.ceil((frames * 20) / 30);
+              const groups = r.timeline.master?.buses ?? [];
               return {
                 rate: 20,
-                channels: [...r.timeline.tracks.map((track) => track.id), null].map((id, index) => ({
+                loudness: {
+                  integrated: -19.5,
+                  truePeak: -1.4,
+                  range: 5.2,
+                  momentary: Array(Math.ceil(frames / 3)).fill(-22),
+                  shortTerm: Array(Math.ceil(frames / 3)).fill(-18),
+                },
+                channels: [
+                  ...r.timeline.tracks.map((track) => track.id),
+                  ...groups.map((bus) => bus.id),
+                  null,
+                ].map((id, index) => ({
                   id,
                   peaks: Array.from(
                     { length: ticks * 2 },
@@ -869,6 +886,13 @@ test('父时间线只有嵌套序列时可预览、返回、撤销和重开，�
       () => window.nestedPreview?.timeline?.sequenceSources?.main?.timeline?.clips?.length === 1
     );
     assert.deepEqual(await page.evaluate(() => Object.keys(window.nestedPreview.assets)), ['asset_test']);
+    await button('调音台').click();
+    await button('主输出 导出 WAV').click();
+    const mix = await page.evaluate(() => window.audioCalls.find((call) => call.mode === 'export'));
+    assert.deepEqual(mix.assets, { asset_test: 'sample' });
+    assert.equal(mix.timeline.sequenceSources.main.timeline.clips[0].asset, 'asset_test');
+    assert.doesNotMatch(JSON.stringify(mix), /这是开头|\/fixture|video\.mp4/);
+    await button('关闭调音台').click();
     await button('撤销').click();
     await page.waitForFunction(
       () =>
@@ -3022,6 +3046,67 @@ test('混音 · 窄窗控制不溢出，关闭会取消旧测量，再开使用�
     assert.equal(await page.evaluate(() => new Set(window.audioCalls.map((r) => r.id)).size), 2);
     assert.equal(await writes(), before);
   }));
+test('混音 · 参数均衡、降噪排序、总线分轨、自动化和主输出响度共用工程快照', (t) =>
+  timelineCase(t, async ({ page, button, open }) => {
+    await button('调音台').click();
+    const panel = page.locator('.audio-mixer');
+    const tab = (name) => panel.getByRole('tab', { name, exact: true }).click();
+    async function change(label, value) {
+      const input = panel.getByLabel(label, { exact: true });
+      await input.fill(value);
+      await input.press('Enter');
+    }
+    await button('选择通道 A2 音频 1').click();
+    await change('A2 音频 1 频谱降噪数值', '28');
+    await button('上移去混响').click();
+    await page.waitForFunction(
+      () => window.savedDraft().timeline.tracks[1].processorOrder?.[0] === 'dereverb'
+    );
+    await button('旁通频谱降噪').click();
+    await page.waitForFunction(() =>
+      window.savedDraft().timeline.tracks[1].disabledProcessors?.includes('noiseReduction')
+    );
+    await button('撤销').click();
+    await page.waitForFunction(() => !window.savedDraft().timeline.tracks[1].disabledProcessors?.length);
+    await tab('均衡');
+    await change('均衡 增益数值', '-4');
+    await page.waitForFunction(
+      () => window.savedDraft().timeline.tracks[1].equalizer?.bands[0].gainDb === -4
+    );
+    await tab('自动化');
+    await button('写入关键帧').click();
+    await change('A2 音频 1 自动化增益数值', '-5');
+    await page.waitForFunction(() => window.savedDraft().timeline.tracks[1].mixAutomation?.[0].gainDb === -5);
+    await tab('路由');
+    await panel.getByLabel('总线名称').fill('环境');
+    await button('创建总线').click();
+    await page.waitForFunction(() => window.savedDraft().timeline.master?.buses?.length === 1);
+    const bus = await page.evaluate(() => window.savedDraft().timeline.master.buses[0]);
+    await button('B1 环境 导出 WAV').click();
+    await page.waitForFunction(() => window.audioCalls.at(-1).mode === 'export');
+    const snapshot = await page.evaluate(() => window.audioCalls.at(-1));
+    assert.equal(snapshot.trackId, bus.id);
+    assert.equal(snapshot.timeline.tracks[1].busId, bus.id);
+    assert.equal(snapshot.timeline.tracks[1].noiseReduction, 28);
+    assert.equal(snapshot.timeline.tracks[1].equalizer.bands[0].gainDb, -4);
+    await tab('响度');
+    await panel.getByText(/-19.5/).waitFor();
+    await button('关闭调音台').click();
+    await open();
+    await button('调音台').click();
+    await button('选择通道 B1 环境').click();
+    await tab('路由');
+    await button('删除总线').click();
+    const confirmation = page.getByRole('alertdialog', { name: '请确认' });
+    await confirmation.getByRole('button', { name: '取消', exact: true }).click();
+    assert.equal(await page.evaluate(() => window.savedDraft().timeline.tracks[1].busId), bus.id);
+    await button('删除总线').click();
+    await confirmation.getByRole('button', { name: '确认', exact: true }).click();
+    await page.waitForFunction(
+      () =>
+        !window.savedDraft().timeline.master?.buses?.length && !window.savedDraft().timeline.tracks[1].busId
+    );
+  }));
 test('混音 · 多段 LUFS 匹配先保护真峰，调整目标不重测，确认后一次撤销', (t) =>
   timelineCase(t, async ({ page, button, music, right, click, menu, saved, writes }) => {
     const before = await writes();
@@ -4225,6 +4310,147 @@ test('三点覆盖 · 取消无写入，确认后一步撤销片段和字幕', (
         window.savedDraft().editing.captions.length === 2 &&
         window.savedDraft().timeline.clips[0].id === 'clip01'
     );
+  }));
+
+test('视觉合成 · 网格和遮罩只改变预览，透明母版明确写入 4444 MOV', (t) =>
+  exercise(t, async ({ page, button }) => {
+    await button('预览设置').click();
+    await button('透明网格').click();
+    await page.waitForFunction(() => window.lastPreviewSettings?.alphaView === 'grid');
+    await page.locator('.editor-playback button[aria-label=播放]:enabled').waitFor();
+    await button('黑白遮罩').click();
+    await page.waitForFunction(() => window.lastPreviewSettings?.alphaView === 'matte');
+    await page.keyboard.press('Escape');
+    await prepareSegmentExport(page, button);
+    await page.evaluate(() => {
+      window.exportChoices = ['/fixture/composite.mov'];
+    });
+    await selectDeliveryOption(page, '导出预设', '透明母版');
+    await button('导出所选版本').click();
+    await page.waitForFunction(() => window.exportCalls?.length === 1);
+    const job = await page.evaluate(() => window.exportCalls[0].job);
+    assert.equal(job.previewSettings, undefined);
+    assert.equal(job.delivery.profile.codec, 'prores4444');
+    assert.equal(job.delivery.profile.container, 'mov');
+    assert.equal(job.delivery.profile.audio, 'pcm');
+    assert.equal(job.output.path, '/fixture/composite.mov');
+  }));
+
+test('视觉合成 · 抠像柔化、溢色、透明模式和 XY 曲线写回工程并重开', (t) =>
+  exercise(t, async ({ page, button, open }) => {
+    const panel = page.locator('.clip-inspector');
+    await page.locator('.editor-track-row.video .editor-track-clip').first().click();
+    if (!(await panel.isVisible())) await button('片段属性').click();
+    async function section(title) {
+      const group = panel.getByRole('region', { name: title, exact: true });
+      const toggle = group.locator('button[aria-expanded]').first();
+      if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
+      return group;
+    }
+    const chroma = await section('绿幕抠像');
+    await chroma.locator('label.ui-switch').filter({ hasText: '启用色度抠像' }).click();
+    await button('蓝幕').click();
+    for (const [label, value] of [
+      ['边缘柔化数值', '28'],
+      ['溢色抑制数值', '68'],
+    ]) {
+      const control = chroma.getByLabel(label, { exact: true });
+      await control.fill(value);
+      await control.press('Enter');
+    }
+    await chroma.locator('label.ui-switch').filter({ hasText: '反转抠像' }).click();
+    await section('颗粒与混合');
+    await selectDeliveryOption(page, '混合模式', '柔光');
+    await selectDeliveryOption(page, 'Alpha 输入', '预乘');
+    await section('关键帧与曲线');
+    await button('位置路径').click();
+    await button('添加路径点').click();
+    const position = panel.getByLabel('路径 X（%）', { exact: true });
+    await position.fill('31');
+    await position.press('Enter');
+    await page.waitForFunction(
+      () => window.savedDraft().timeline.clips[0].effects?.keyframes?.x?.[0]?.value === 31
+    );
+    const result = await page.evaluate(() => window.savedDraft().timeline.clips[0].effects);
+    assert.deepEqual(
+      [
+        result.chroma,
+        result.chromaSoftness,
+        result.spillSuppression,
+        result.invertKey,
+        result.blend,
+        result.alphaMode,
+      ],
+      ['#0000FF', 28, 68, true, 'softlight', 'premultiplied']
+    );
+    assert.equal(result.keyframes.y[0].frame, result.keyframes.x[0].frame);
+    await open();
+    await page.locator('.editor-track-row.video .editor-track-clip').first().click();
+    if (!(await panel.isVisible())) await button('片段属性').click();
+    await section('绿幕抠像');
+    assert.equal(await panel.getByLabel('溢色抑制数值', { exact: true }).inputValue(), '68');
+  }));
+
+test('视觉合成 · 父级菜单在滚动定位后可打开，用户继续滚动或按 Esc 会关闭', (t) =>
+  exercise(t, async ({ page, button }) => {
+    await button('图文').click();
+    await button('添加矩形').click();
+    await button('添加角标').click();
+    await page.locator('.editor-playback button[aria-label=播放]:enabled').waitFor();
+    const select = page.getByRole('combobox', { name: '父级图层' });
+    await select.click();
+    const option = page.getByRole('option', { name: /矩形/ });
+    await option.waitFor();
+    await page.keyboard.press('Escape');
+    await option.waitFor({ state: 'detached' });
+    await select.click();
+    await option.waitFor();
+    await select.evaluate((el) => {
+      const area = el.closest('.workbench-scroll');
+      area.scrollTop = 0;
+    });
+    await option.waitFor({ state: 'detached' });
+    assert.equal(await select.getAttribute('aria-expanded'), 'false');
+  }));
+
+test('视觉合成 · 父级关联、路径写入、重开和移除父层后撤销', (t) =>
+  exercise(t, async ({ page, button, open }) => {
+    await button('图文').click();
+    await button('添加矩形').click();
+    const panel = page.locator('.graphics-workspace');
+    await button('添加标题').click();
+    await panel.getByRole('combobox', { name: '父级图层' }).click();
+    await page.getByRole('option', { name: /矩形/ }).click();
+    await page.waitForFunction(() => window.savedDraft().timeline.graphics?.[1]?.parentId);
+    await panel.locator('label.ui-switch').filter({ hasText: '画布写入路径' }).click();
+    await button('添加路径点').click();
+    await page.waitForFunction(() => window.savedDraft().timeline.graphics[1].motionPath?.length === 1);
+    const handle = button('写入图文路径位置');
+    await handle.press('Shift+ArrowRight');
+    await page.waitForFunction(() => window.savedDraft().timeline.graphics[1].motionPath?.[0]?.x === 5);
+    const target = panel.getByLabel('路径帧', { exact: true });
+    await target.fill('44');
+    await target.press('Enter');
+    await page.waitForFunction(() => document.querySelector('input[aria-label="路径帧"]')?.value === '44');
+    await handle.press('Shift+ArrowDown');
+    await page.waitForFunction(() => window.savedDraft().timeline.graphics[1].motionPath?.[1]?.frame === 44);
+    await button('上一图文路径点').click();
+    await page.waitForFunction(() => document.querySelector('input[aria-label="路径帧"]')?.value === '0');
+    const before = await page.evaluate(() => window.savedDraft().timeline.graphics);
+    assert.equal(before[1].parentId, before[0].id);
+    assert.equal(before[1].x, 50);
+    await open();
+    await button('图文').click();
+    await panel.locator('.graphic-layer').filter({ hasText: '矩形' }).click();
+    await button('删除图文').click();
+    await page.waitForFunction(() => window.savedDraft().timeline.graphics?.length === 1);
+    const [rest] = await page.evaluate(() => window.savedDraft().timeline.graphics);
+    assert.equal(rest.parentId, undefined);
+    assert.equal(rest.x, 55);
+    assert.ok(rest.motionPath.some((point) => point.frame === 44 && point.y === 5));
+    await button('撤销').click();
+    await page.waitForFunction(() => window.savedDraft().timeline.graphics?.[1]?.parentId);
+    assert.deepEqual(await page.evaluate(() => window.savedDraft().timeline.graphics), before);
   }));
 
 test('图文轨 · 拖动与裁剪只提交一次，撤销重做且重开仍能独立修改', (t) =>

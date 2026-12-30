@@ -14,9 +14,9 @@ const hooks = registerHooks({
   },
 });
 after(() => hooks.deregister());
-const { channelsFor, keyframeTrack, moveHandle } = await import('./index.ts');
+const { channelsFor, keyframeTrack, moveHandle, positionTrack } = await import('./index.ts');
 const { keyframeBatch } = await import('./batch.ts');
-const { curveSamples } = await import('./curveSamples.ts');
+const { curveSamples, graphSamples } = await import('./curveSamples.ts');
 
 function setup(points = []) {
   const clip = {
@@ -252,6 +252,219 @@ test('拖拽限制控制点在单位方格中且横坐标不交叉，不改动�
   assert.deepEqual(moveHandle(original, 2, -1, 2), [0.2, 0.2, 0.2, 1]);
   assert.deepEqual(moveHandle(original, 2, 0.046, -0.2), [0.2, 0.2, 0.846, 0.5]);
   assert.deepEqual(moveHandle([0.12345, 0.5, 0.7, 0.8], 0, 0, -0.1), [0.12345, 0.4, 0.7, 0.8]);
+});
+
+test('时间曲线同时调整时间和值，草稿不写入，提交保留插值并拒绝碰撞和非法值', () => {
+  const point = { frame: 25, value: 110, curve: 'bezier', ease: [0.25, 0.1, 0.8, 1] };
+  const { editor, clip, changes } = setup([point, { frame: 48, value: 170 }]);
+  const before = structuredClone(clip);
+  const track = keyframeTrack(editor, 'scale', 120, 25);
+  for (const [frame, value] of [
+    [10, 110],
+    [33, 150],
+    [-1, 150],
+    [60, 150],
+    [5, 301],
+    [3, NaN],
+  ]) {
+    assert.equal(track.move(frame, value), false);
+  }
+  const expected = [
+    { ...point, frame: 21, value: 125.5 },
+    { frame: 48, value: 170 },
+  ];
+  assert.deepEqual(track.previewMove(6, 125.5), expected);
+  assert.deepEqual(changes, []);
+  assert.ok(track.move(6, 125.5));
+  assert.ok(track.move(10, 120));
+  assert.deepEqual(
+    changes.map((change) => change.keyframes.scale),
+    [
+      expected,
+      [
+        { ...point, value: 120 },
+        { frame: 48, value: 170 },
+      ],
+    ]
+  );
+  assert.deepEqual(clip, before);
+});
+
+test('路径按两轴各自的曲线取样，负偏移添加成对点且保留其他通道和原来的逐帧位置', async () => {
+  const { sampleKeyframes } = await import('@/pages/smartEdit/lib/timelineInteraction/runtime.ts');
+  const { editor, clip, changes } = setup([{ frame: 12, value: 120 }]);
+  clip.effects.keyframeOffset = -12;
+  clip.effects.reverse = true;
+  const keys = clip.effects.keyframes;
+  keys.x = [
+    { frame: -12, value: -80, curve: 'bezier', ease: [0.2, 0, 0.8, 1] },
+    { frame: 8, value: 40 },
+  ];
+  keys.y = [
+    { frame: -15, value: 34, curve: 'hold' },
+    { frame: 23, value: -2 },
+  ];
+  const before = structuredClone(clip);
+  const path = positionTrack(editor, 130, 25);
+  assert.equal(path.frame, -2);
+  assert.ok(Math.abs(path.position.x + 20) < 1e-5);
+  assert.equal(path.position.y, 34);
+  assert.equal(path.occupied, false);
+  assert.equal(path.move({ x: 0, y: 0 }), false);
+  assert.equal(path.remove(), false);
+  assert.ok(path.add());
+  assert.equal(changes.length, 1);
+  const saved = changes[0].keyframes;
+  assert.deepEqual(
+    saved.x.map(({ frame, curve }) => [frame, curve]),
+    [
+      [-12, 'bezier'],
+      [-2, 'bezier'],
+      [8, undefined],
+    ]
+  );
+  assert.deepEqual(saved.y, [keys.y[0], { frame: -2, value: 34, curve: 'hold' }, keys.y[1]]);
+  assert.deepEqual(saved.volume, keys.volume);
+  assert.deepEqual(saved.scale, keys.scale);
+  for (const axis of ['x', 'y']) {
+    for (let at = -12; at <= 47; at++)
+      assert.ok(Math.abs(sampleKeyframes(saved[axis], at, 0) - sampleKeyframes(keys[axis], at, 0)) < 0.0001);
+  }
+  assert.deepEqual(clip, before);
+});
+
+test('路径拖动补齐缺轴并保留当前出段，重复点击、预览或取消不产生额外写入', () => {
+  const { editor, clip, changes } = setup();
+  clip.effects.y = 7.25;
+  const point = { frame: 25, value: 10, curve: 'bezier', ease: [0.1, 0.4, 0.6, 1] };
+  clip.effects.keyframes.x = [point, { frame: 80, value: 60 }];
+  const before = structuredClone(clip);
+  const path = positionTrack(editor, 130, 30);
+  assert.ok(path.occupied && !path.paired);
+  assert.deepEqual(path.position, { x: 10, y: 7.25 });
+  const preview = path.preview({ x: -100, y: 100 });
+  assert.deepEqual(preview.x, [
+    { ...point, value: -100 },
+    { frame: 80, value: 60 },
+  ]);
+  assert.deepEqual(preview.y, [{ frame: 25, value: 100 }]);
+  assert.deepEqual(clip, before);
+  assert.deepEqual(changes, []);
+  assert.ok(path.move({ x: -100, y: 100 }));
+  assert.deepEqual(changes, [{ keyframes: preview }]);
+  clip.effects.keyframes = preview;
+  const paired = positionTrack(editor, 130, 30);
+  assert.ok(paired.paired);
+  assert.equal(paired.add(), false);
+  assert.equal(paired.move(paired.position), false);
+  assert.ok(paired.remove());
+  assert.deepEqual(changes[1], {
+    keyframes: { ...before.effects.keyframes, x: [{ frame: 80, value: 60 }] },
+  });
+  assert.equal(changes.length, 2);
+});
+
+test('片外、只读、非整数、存档越界和任一轴容量不足时禁止部分改写，已有满载点仍可移动', () => {
+  const { editor, clip, changes } = setup();
+  const keys = clip.effects.keyframes;
+  keys.x = [
+    { frame: 15, value: 0 },
+    { frame: 25, value: 3 },
+  ];
+  keys.y = Array.from({ length: 32 }, (_, frame) => ({ frame: frame + 25, value: frame }));
+  assert.match(positionTrack(editor, 120, 30).problem, /32/);
+  assert.equal(positionTrack(editor, 120, 30).move({ x: 10, y: 20 }), false);
+  for (const at of [119, 180, 120.1, NaN, 179]) assert.equal(positionTrack(editor, at, 30).add(), false);
+  for (const layer of [clip, clip.effects, editor]) {
+    layer.disabled = true;
+    const locked = positionTrack(editor, 130, 30);
+    assert.equal(locked.move({ x: 10, y: 12 }), false);
+    assert.equal(locked.remove(), false);
+    delete layer.disabled;
+  }
+  const path = positionTrack(editor, 130, 30);
+  for (const point of [
+    { x: NaN, y: 1 },
+    { x: 101, y: 0 },
+    { x: 0, y: -101 },
+    { x: 0, y: Infinity },
+  ])
+    assert.equal(path.move(point), false);
+  assert.deepEqual(changes, []);
+  assert.ok(path.move({ x: 1, y: 1 }));
+  assert.equal(changes[0].keyframes.y.length, 32);
+  clip.effects.keyframes = {};
+  clip.effects.keyframeOffset = 172799;
+  assert.equal(positionTrack(editor, 122, 24).add(), false);
+  assert.ok(positionTrack(editor, 121, 24).add({ x: 10, y: -10 }));
+  assert.deepEqual(changes[1].keyframes, {
+    x: [{ frame: 172800, value: 10 }],
+    y: [{ frame: 172800, value: -10 }],
+  });
+});
+
+test('路径删除只作用于片内同帧的两轴，清空最后的点时连同偏移一起移除', () => {
+  const { editor, clip, changes } = setup();
+  clip.effects.keyframes = { x: [{ frame: 14, value: 0 }], y: [{ frame: 15, value: 1 }] };
+  assert.equal(positionTrack(editor, 119, 30).remove(), false);
+  assert.ok(positionTrack(editor, 120, 30).remove());
+  assert.deepEqual(changes, [{ keyframes: { x: [{ frame: 14, value: 0 }] } }]);
+  clip.effects.keyframes = { x: [{ frame: 15, value: 0 }], y: [{ frame: 15, value: 1 }] };
+  assert.ok(positionTrack(editor, 120, 30).remove());
+  assert.deepEqual(changes[1], { keyframes: undefined, keyframeOffset: undefined });
+});
+
+test('长片段曲线取样覆盖两轴错开和片外保持跳变，不为每一帧建点', () => {
+  const x = [
+    { frame: -8, value: 1, curve: 'hold' },
+    { frame: 3, value: 2 },
+    { frame: 4, value: 3 },
+  ];
+  const y = [
+    { frame: 4, value: 2, curve: 'hold' },
+    { frame: 400000, value: 3 },
+  ];
+  const samples = graphSamples(-5, 400006, x, y);
+  assert.ok(samples.length < 160);
+  assert.equal(samples[0].frame, -5);
+  assert.equal(samples.at(-1).frame, 400000);
+  assert.deepEqual(
+    samples.filter((item) => item.jump).map((item) => item.frame),
+    [3, 400000]
+  );
+  assert.deepEqual(
+    samples.filter((item) => item.key).map((item) => item.frame),
+    [3, 4, 400000]
+  );
+  assert.ok(samples.some((item) => item.frame === 2) && samples.some((item) => item.frame === 399999));
+  assert.deepEqual(
+    graphSamples(7, 1).map((item) => item.frame),
+    [7]
+  );
+});
+
+test('长片段中的短贝塞尔区间仍显示中间轨迹，跨裁剪边界只采样可见部分', () => {
+  const x = [
+    { frame: -10, value: -90, curve: 'bezier' },
+    { frame: 10, value: 0 },
+    { frame: 25, value: 20, curve: 'bezier' },
+    { frame: 45, value: 70 },
+  ];
+  const y = [
+    { frame: 399990, value: 40, curve: 'bezier' },
+    { frame: 400010, value: 100 },
+  ];
+  const samples = graphSamples(0, 400001, x, y);
+  for (const [from, to] of [
+    [0, 10],
+    [25, 45],
+    [399990, 400000],
+  ]) {
+    assert.ok(samples.filter(({ frame }) => frame > from && frame < to).length >= 4);
+  }
+  assert.equal(samples[0].frame, 0);
+  assert.equal(samples.at(-1).frame, 400000);
+  assert.equal(samples.filter(({ key }) => key).length, 4);
 });
 
 test('跨通道整组移动只写一次，能占用同时移走的旧帧，原有插值、片外点和未选点可往返', () => {

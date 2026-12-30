@@ -7,9 +7,21 @@ import {
   type TimelineTrack,
 } from '@/domain/timeline';
 import { invoke, isDesktop } from '@/native';
+import { resolveSequences } from '@/domain/timelineBook';
 import type { EditorController } from '@/pages/smartEdit/lib/editorController';
 
-export type MeterEnvelope = { rate: number; channels: { id: string | null; peaks: number[] }[] };
+export type ProgramLoudness = {
+  integrated: number | null;
+  truePeak: number | null;
+  range: number | null;
+  momentary: (number | null)[];
+  shortTerm: (number | null)[];
+};
+export type MeterEnvelope = {
+  rate: number;
+  channels: { id: string | null; peaks: number[] }[];
+  loudness?: ProgramLoudness;
+};
 export type ClipLoudness = { id: string; integrated: number | null; truePeak: number | null };
 export type WaveformMatch = { offsetFrames: number; confidence: number; matchedFrames: number };
 
@@ -108,6 +120,13 @@ function channelFields(track: TimelineTrack) {
   return {
     id,
     kind,
+    busId: track.busId,
+    equalizer: track.equalizer,
+    noiseReduction: track.noiseReduction,
+    dereverb: track.dereverb,
+    processorOrder: track.processorOrder,
+    disabledProcessors: track.disabledProcessors,
+    mixAutomation: track.mixAutomation,
     hidden,
     muted,
     solo,
@@ -122,8 +141,41 @@ function channelFields(track: TimelineTrack) {
     bypass,
   };
 }
+function soundTimeline(timeline: Timeline, selection = timeline.clips) {
+  const { width, height, version, fps = 30, tracks, master, nested } = timeline;
+  // 图文可能决定片尾。仅保留所占时长，避免把文案、图片路径带入混音请求。
+  const end = Math.max(0, ...(timeline.graphics ?? []).map((item) => item.start + item.duration));
+  return {
+    version,
+    fps,
+    width,
+    height,
+    tracks: tracks.map(channelFields),
+    master,
+    clips: selection.map(audioFields),
+    ...(nested?.length && { nested }),
+    ...(end > 0 && {
+      graphics: [
+        {
+          id: 'mixEnd',
+          kind: 'shape',
+          shape: 'rectangle',
+          color: '#000000',
+          x: 50,
+          y: 50,
+          width: 50,
+          height: 50,
+          opacity: 100,
+          start: 0,
+          duration: end,
+          disabled: true,
+        },
+      ],
+    }),
+  };
+}
 function snapshot(app: EditorController, timeline: Timeline, clipIds: string[]) {
-  const { width, height, version, fps = 30, tracks, master } = timeline;
+  const { fps = 30, tracks } = timeline;
   if (
     !isTimelineFps(fps) ||
     tracks.length > timelineLimits.tracks ||
@@ -137,7 +189,28 @@ function snapshot(app: EditorController, timeline: Timeline, clipIds: string[]) 
         return item;
       })
     : timeline.clips;
-  const refs = Array.from(new Set(selection.map((clip) => clip.asset))).map((slot) => {
+  const all = new Set(selection.map((clip) => clip.asset));
+  const sources =
+    !clipIds.length && timeline.nested?.length
+      ? resolveSequences(app.timelineBook, { timeline, editing: app.editing, subtitles: app.subtitles })
+          .sources
+      : undefined;
+  const sequenceSources =
+    sources &&
+    Object.fromEntries(
+      Object.entries(sources).map(([id, child]) => {
+        for (const clip of child.timeline.clips) all.add(clip.asset);
+        return [
+          id,
+          {
+            timeline: soundTimeline(child.timeline),
+            editing: { automation: child.editing.automation },
+            subtitles: false,
+          },
+        ];
+      })
+    );
+  const refs = Array.from(all).map((slot) => {
     const asset = app.assets[slot];
     if (!asset?.asset_id || asset.missing || !asset.path) throw Error(messages.get('offline'));
     return { slot, kind: asset.kind, id: asset.asset_id };
@@ -145,13 +218,11 @@ function snapshot(app: EditorController, timeline: Timeline, clipIds: string[]) 
   return {
     assets: Object.fromEntries(refs.map((item) => [item.slot, item.id])),
     timeline: {
-      version,
-      fps,
-      width,
-      height,
-      tracks: tracks.map(channelFields),
-      master,
-      clips: selection.map(audioFields),
+      ...soundTimeline(
+        clipIds.length ? { ...timeline, nested: undefined, graphics: undefined } : timeline,
+        selection
+      ),
+      ...(sequenceSources && { sequenceSources }),
       mediaKinds: Object.fromEntries(refs.map((item) => [item.slot, item.kind])),
     },
   };
@@ -168,9 +239,12 @@ async function request(
   const timeline = app.timeline;
   if (
     !app.timelineActive ||
-    !timeline?.clips.length ||
+    !timeline ||
+    (!timeline.clips.length && !timeline.nested?.length) ||
     new Set(clipIds).size !== clipIds.length ||
-    (trackId !== null && !timeline.tracks.some((track) => track.id === trackId)) ||
+    (trackId !== null &&
+      !timeline.tracks.some((track) => track.id === trackId) &&
+      !timeline.master?.buses?.some((bus) => bus.id === trackId)) ||
     (mode === 'loudness' && !clipIds.length)
   )
     throw Error(messages.get('invalid'));
@@ -215,7 +289,7 @@ export async function readMeters(app: EditorController, signal: AbortSignal): Pr
     result.rate > 30 ||
     !Array.isArray(result.channels) ||
     !result.channels.length ||
-    result.channels.length > timelineLimits.tracks + 1
+    result.channels.length > timelineLimits.tracks + (app.timeline?.master?.buses?.length ?? 0) + 1
   )
     throw invalid();
   const rate = result.rate;
@@ -226,7 +300,10 @@ export async function readMeters(app: EditorController, signal: AbortSignal): Pr
     if (!record(row)) throw invalid();
     const { id, peaks } = row;
     if (
-      (id !== null && (typeof id !== 'string' || !app.timeline?.tracks.some((track) => track.id === id))) ||
+      (id !== null &&
+        (typeof id !== 'string' ||
+          (!app.timeline?.tracks.some((track) => track.id === id) &&
+            !app.timeline?.master?.buses?.some((bus) => bus.id === id)))) ||
       ids.has(id) ||
       !Array.isArray(peaks) ||
       peaks.length !== expected ||
@@ -237,7 +314,25 @@ export async function readMeters(app: EditorController, signal: AbortSignal): Pr
     channels.push({ id, peaks });
   }
   if (!ids.has(null)) throw invalid();
-  return { rate, channels };
+  if (result.loudness === undefined) return { rate, channels };
+  if (!record(result.loudness)) throw invalid();
+  const { integrated, truePeak, range, momentary, shortTerm } = result.loudness;
+  const validReading = (value: unknown): value is number | null =>
+    value === null || (typeof value === 'number' && Number.isFinite(value) && value >= -200 && value <= 120);
+  if (
+    !validReading(integrated) ||
+    !validReading(truePeak) ||
+    !validReading(range) ||
+    (range !== null && range < 0) ||
+    !Array.isArray(momentary) ||
+    !Array.isArray(shortTerm) ||
+    momentary.length !== shortTerm.length ||
+    Math.abs(momentary.length - (frames * 10) / fps) > 1 ||
+    !momentary.every(validReading) ||
+    !shortTerm.every(validReading)
+  )
+    throw invalid();
+  return { rate, channels, loudness: { integrated, truePeak, range, momentary, shortTerm } };
 }
 export async function exportWave(
   app: EditorController,

@@ -6,7 +6,7 @@ const { clipClock, retimeAudio, number, timelineFps, MAX_TIMELINE_SECONDS } = re
 const { renderSize } = require('./timeline.cjs');
 const { mixOutputs } = require('./audioMixGraph.cjs');
 const { keyframeExpressions, transformFilters } = require('./clipMotion.cjs');
-const { gradeFilters } = require('./clipGrade.cjs');
+const { gradeFilters, sourceAlphaFilters } = require('./clipGrade.cjs');
 const { appendRegionMask } = require('./regionMask.cjs');
 const { appendGraphics } = require('./graphics.cjs');
 const { mltRuntime, videoArgs } = require('./media-encoding.cjs');
@@ -27,6 +27,11 @@ function requiresEffects(timeline) {
         track.duckUnder ||
         track.duckDb ||
         track.pan !== undefined ||
+        track.noiseReduction ||
+        track.dereverb ||
+        track.equalizer ||
+        track.busId ||
+        track.mixAutomation?.length ||
         track.compressor !== undefined ||
         track.deEss !== undefined ||
         track.reverb !== undefined ||
@@ -70,7 +75,7 @@ function smooth(x, curve) {
   if (curve === 'smooth') return `pow(${x},2)*(3-2*(${x}))`;
   return x;
 }
-function motionFilters(fx, clip, clock, width, height, keys) {
+function motionFilters(fx, clip, clock, { width, height, keys, index }) {
   const scale = value(fx.scale, 10, 300, 100) / 100;
   const rotation = value(fx.rotation, -360, 360, 0);
   const transform = Boolean(keys.x || keys.y || keys.scale || keys.rotation || rotation);
@@ -81,9 +86,11 @@ function motionFilters(fx, clip, clock, width, height, keys) {
   const filters = [
     `scale=${width}:${height}:force_original_aspect_ratio=${fit}:force_divisible_by=2`,
     'setsar=1',
+    ...sourceAlphaFilters(fx.alphaMode, index),
+    'format=rgba',
   ];
   if (cover) filters.push(`crop=${width}:${height}:(iw-ow)*${keys.x ? 0.5 : x}:(ih-oh)*${keys.y ? 0.5 : y}`);
-  else filters.push(`pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2:color=black`);
+  else filters.push(`pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2:color=black@0`);
   const movement = ['in', 'out', 'pulse'].includes(fx.motion);
   let zoom = scale;
   if (scale > 1 && !keys.scale) {
@@ -129,28 +136,45 @@ function videoFade(fx, inFrames, outFrames, frames, previousBlack) {
     );
   return list;
 }
-const gradeKeys = [
-  'colorGrade',
-  'look',
-  'lut',
-  'exposure',
-  'contrast',
-  'saturation',
-  'temperature',
-  'tint',
-  'shadows',
-  'midtones',
-  'highlights',
-  'chroma',
-  'grain',
-  'mask',
-  'feather',
-];
+// 先在平面 RGB 中计算混合色，再以底图的覆盖率插值，最后由 overlay 做一次直通 Alpha 合成。
+function blendLayer(graph, background, foreground, mode, delay, { index, alpha }) {
+  const under = `[under${index}]`;
+  const copy = `[copy${index}]`;
+  const merged = `[merged${index}]`;
+  graph.push(`${background}split${under}${copy}`);
+  if (alpha) {
+    // Cs' = (1 - Ab) * Cs + Ab * B(Cb, Cs)。底图透明处保留源色，第四平面始终取前景。
+    graph.push(
+      `${copy}format=gbrap,split[back${index}][coverage${index}]`,
+      `[coverage${index}]alphaextract,format=gbrap[weight${index}]`,
+      `${foreground}format=gbrap,split[original${index}][front${index}]`,
+      `[back${index}][front${index}]blend=all_mode=${mode}:shortest=1[mixed${index}]`
+    );
+    // maskedmerge 等待第一路起帧时会积压整段底图。入点前只引用首帧，实际叠加仍受外层区间限制。
+    let original = `[original${index}]`;
+    if (delay) {
+      graph.push(`${original}tpad=start_mode=clone:start=${delay},setpts=N[aligned${index}]`);
+      original = `[aligned${index}]`;
+    }
+    graph.push(
+      `${original}[mixed${index}][weight${index}]maskedmerge=planes=7:enable='gte(n,${delay})',format=rgba${merged}`
+    );
+  } else {
+    // 不透明底图无需插值。仅混合前三个平面，第四平面以零权重取第二路的源 Alpha。
+    graph.push(
+      `${copy}format=gbrap[back${index}]`,
+      `${foreground}format=gbrap[front${index}]`,
+      `[back${index}][front${index}]blend=c0_mode=${mode}:c1_mode=${mode}:c2_mode=${mode}:c3_opacity=0:shortest=1,format=rgba${merged}`
+    );
+  }
+  return { background: under, foreground: merged };
+}
+
 function videoLayer(graph, background, ref, clip, fx, clock, options) {
   const { width, height, fps, work, index, inFrames, outFrames, black, keys } = options;
   const frames = clock.frames;
   const sourceFrames = clip.sourceDuration ?? clip.duration;
-  const motion = motionFilters(fx, clip, clock, width, height, keys);
+  const motion = motionFilters(fx, clip, clock, options);
   const filters = ['setpts=PTS-STARTPTS', 'fps=' + clock.projectFps, 'trim=end_frame=' + sourceFrames];
   if (fx.freeze !== undefined) {
     if (!Number.isSafeInteger(fx.freeze)) throw Error('定格位置必须是片段内的整数帧。');
@@ -171,8 +195,8 @@ function videoLayer(graph, background, ref, clip, fx, clock, options) {
     'setpts=PTS-STARTPTS',
     ...motion.filters
   );
-  if (gradeKeys.some((key) => fx[key] !== undefined))
-    filters.push(...gradeFilters(fx, { work, index, width, height }));
+  // 输入的 Alpha 已在适配画幅时处理，后续仅叠加键、蒙版和调色。
+  filters.push(...gradeFilters({ ...fx, alphaMode: undefined }, { work, index, width, height }));
   filters.push('format=rgba', ...videoFade(fx, inFrames, outFrames, frames, black), 'format=rgba');
   const opacity = value(fx.opacity, 0, 100, 100) / 100;
   if (keys.opacity) {
@@ -181,13 +205,30 @@ function videoLayer(graph, background, ref, clip, fx, clock, options) {
     const amount = keys.opacity.replaceAll(',', '\\\\,');
     filters.push(`sendcmd=c='0 [expr] ${target} aa (${amount})/100'`, `${target}=aa=1`);
   } else if (opacity !== 1) filters.push('colorchannelmixer=aa=' + opacity);
-  if (motion.transform.length) filters.push(...motion.transform);
-  else if (fx.scale < 100) {
+  // 抠掉的幕色仍留在透明像素的 RGB 中。几何插值前预乘，插值后还原直通色，避免轮廓染色。
+  if (motion.transform.length) {
+    filters.push(
+      'format=gbrap',
+      'premultiply=inplace=1',
+      ...motion.transform,
+      'format=gbrap',
+      'unpremultiply=inplace=1',
+      'format=rgba'
+    );
+  } else if (fx.scale < 100) {
     const w = 2 * Math.max(1, Math.round((width * fx.scale) / 200)),
       h = 2 * Math.max(1, Math.round((height * fx.scale) / 200));
     const x = Math.round(((width - w) * ((fx.x ?? 0) + 100)) / 200),
       y = Math.round(((height - h) * ((fx.y ?? 0) + 100)) / 200);
-    filters.push(`scale=${w}:${h},format=rgba,pad=${width}:${height}:${x}:${y}:color=black@0`);
+    filters.push(
+      'format=gbrap16le',
+      'premultiply=inplace=1',
+      `scale=${w}:${h}:flags=area`,
+      'format=gbrap16le',
+      'unpremultiply=inplace=1',
+      'format=rgba',
+      `pad=${width}:${height}:${x}:${y}:color=black@0`
+    );
   }
   if (fx.regionMask) {
     const input = `[maskSource${index}]`;
@@ -212,7 +253,7 @@ function videoLayer(graph, background, ref, clip, fx, clock, options) {
   filters.push(`settb=1/${fps}`, `setpts=PTS-STARTPTS+${delay}`);
   let foreground = `[layer${index}]`;
   graph.push(ref + filters.join(',') + foreground);
-  const gate = `:eof_action=pass:repeatlast=0:enable='between(n,${delay},${clock.first + frames - 1})'`;
+  const gate = `:alpha=straight:eof_action=pass:repeatlast=0:enable='between(n,${delay},${clock.first + frames - 1})'`;
   const shadow = value(fx.shadow, 0, 100, 0);
   if (shadow) {
     graph.push(`${foreground}split[orig${index}][shade${index}]`);
@@ -225,17 +266,8 @@ function videoLayer(graph, background, ref, clip, fx, clock, options) {
     background = `[shadow${index}]`;
     foreground = `[orig${index}]`;
   }
-  if (['multiply', 'screen', 'overlay'].includes(fx.blend)) {
-    graph.push(`${background}split[under${index}][copy${index}]`);
-    graph.push(`${foreground}split[fg${index}][alpha${index}]`);
-    graph.push(`[alpha${index}]alphaextract[mask${index}]`);
-    graph.push(
-      `[copy${index}][fg${index}]blend=all_mode=${fx.blend}:shortest=1,format=rgb24,trim=start_frame=${delay}[blend${index}]`
-    );
-    graph.push(`[blend${index}][mask${index}]alphamerge[merged${index}]`);
-    background = `[under${index}]`;
-    foreground = `[merged${index}]`;
-  }
+  if (fx.blend && fx.blend !== 'normal')
+    ({ background, foreground } = blendLayer(graph, background, foreground, fx.blend, delay, options));
   const result = `[base${index}]`;
   const blackout =
     fx.transition === 'black' && inFrames
@@ -419,10 +451,14 @@ function compositionGraph(job, probes, map, total, { work, prepared, video, vide
     throw Error('嵌套时间线需要先合成子序列。');
   const projectFps = timelineFps(timeline);
   const { width, height, fps = projectFps } = video ?? {};
+  const alpha = video?.alpha === true || !!video?.alphaView;
+  const canvasFormat = alpha ? 'rgba' : 'rgb24';
   const canMerge = map.points.every((point) => point.speed === 1 && point.gain === 1);
   const graph = [];
   if (video)
-    graph.push(`color=black:s=${width}x${height}:r=${fps},trim=end_frame=${total},format=rgb24[canvas]`);
+    graph.push(
+      `color=${alpha ? 'black@0' : 'black'}:s=${width}x${height}:r=${fps},format=${canvasFormat},trim=end_frame=${total}[canvas]`
+    );
   const inputs = ['-hide_banner', '-loglevel', 'error', '-nostdin', '-filter_complex_threads', '2'];
   const sounds = [];
   const solo = timeline.tracks.some((t) => t.solo === true);
@@ -482,7 +518,7 @@ function compositionGraph(job, probes, map, total, { work, prepared, video, vide
           clip,
           incoming ? fx : { ...fx, transition: undefined },
           clock,
-          { width, height, fps, work, index, inFrames, outFrames, black, keys, map }
+          { width, height, fps, work, index, inFrames, outFrames, black, keys, map, alpha }
         );
       }
       if (audible) {
@@ -510,7 +546,7 @@ function compositionGraph(job, probes, map, total, { work, prepared, video, vide
   if (video) {
     const adjustments = adjustmentFilters(timeline.adjustments, map, fps, total, projectFps);
     if (adjustments.length) {
-      graph.push(background + [...adjustments, 'format=rgb24[graded]'].join(','));
+      graph.push(background + [...adjustments, `format=${canvasFormat}[graded]`].join(','));
       background = '[graded]';
     }
     if (timeline.graphics?.length)
@@ -519,6 +555,7 @@ function compositionGraph(job, probes, map, total, { work, prepared, video, vide
         inputs,
         inputIndex: index,
         background,
+        alpha,
         width,
         height,
         fps,
@@ -527,12 +564,23 @@ function compositionGraph(job, probes, map, total, { work, prepared, video, vide
         total,
         work,
       });
-    const format = video.losslessRgb ? 'rgb24' : video.prores ? 'yuv422p10le' : 'yuv420p';
-    graph.push(background + 'format=' + format + '[video]');
+    const format = alpha ? 'rgba' : video.losslessRgb ? 'rgb24' : video.prores ? 'yuv422p10le' : 'yuv420p';
+    if (video.alphaView === 'matte')
+      graph.push(background + 'format=rgba,alphaextract,format=gray,format=yuv420p[video]');
+    else if (video.alphaView === 'grid') {
+      // 只把网格合到预览流，导出画面和缓存母版保留原来的 RGBA。
+      const cell = Math.max(8, Math.round(Math.min(width, height) / 36));
+      graph.push(
+        `nullsrc=s=${width}x${height}:r=${fps},format=gray,trim=end_frame=1,geq=lum='64+40*mod(floor(X/${cell})+floor(Y/${cell}),2)',format=rgb24,tpad=stop_mode=clone:stop=${total - 1},settb=1/${fps},setpts=N[checker]`
+      );
+      graph.push(
+        `[checker]${background}overlay=0:0:format=rgb:alpha=straight:shortest=1,format=yuv420p[video]`
+      );
+    } else graph.push(background + 'format=' + format + '[video]');
   }
   const outputs = videoOnly
     ? []
-    : mixOutputs(graph, sounds, timeline, Math.round((total * 48000) / fps), { trackId, meters });
+    : mixOutputs(graph, sounds, timeline, Math.round((total * 48000) / fps), { trackId, meters, map });
   return { inputs, graph, outputs };
 }
 
@@ -555,7 +603,7 @@ function makeRender(
   const { inputs, graph } = compositionGraph(job, probes, map, total, {
     work,
     prepared,
-    video: size,
+    video: preview === true ? { ...size, alphaView: job.previewSettings?.alphaView } : size,
     videoOnly,
   });
   const videoLabel = outputVideo?.filters.length ? '[outputVideo]' : '[video]';

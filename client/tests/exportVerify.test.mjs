@@ -74,7 +74,7 @@ test('H.264 和 AAC 并行解码时两路统计各自连续，不混写或丢计
     });
   }));
 
-test('HEVC 必须为 hvc1 且无声导出不能出现音轨，ProRes 仅接受 422 HQ 10 位与 24 位 PCM', () =>
+test('HEVC 必须为 hvc1 且无声导出不能出现音轨，422 母版须为 HQ 10 位与所选 24 位 PCM', () =>
   fixture(async (encode) => {
     const hevc = { ...video, codec: 'hevc', fps: 60, audio: 'none' };
     const hevcOptions = { ...options, profile: hevc, frames: 2 };
@@ -114,6 +114,74 @@ test('HEVC 必须为 hvc1 且无声导出不能出现音轨，ProRes 仅接受 4
     });
     await assert.rejects(verifyEncodedFile(mov('standard.mov', '2', 'pcm_s24le'), proresOptions));
     await assert.rejects(verifyEncodedFile(mov('16bit.mov', '3', 'pcm_s16le'), proresOptions));
+  }));
+
+test('4444 核验要求真实 Alpha 平面，拒绝同标签无 Alpha、XQ、422 HQ 和中途丢失 Alpha', () =>
+  fixture(async (encode, work) => {
+    const profile = { ...video, container: 'mov', codec: 'prores4444', fps: 30, audio: 'none' };
+    const spec = { ...options, profile, frames: 2, sourceFrames: 2 };
+    const mov = (name, level, alpha) =>
+      encode(name, [
+        '-f',
+        'lavfi',
+        '-i',
+        'color=red@0.5:s=96x64:r=30,format=rgba,trim=end_frame=2',
+        '-c:v',
+        'prores_ks',
+        '-profile:v',
+        level,
+        '-pix_fmt',
+        level === '3' ? 'yuv422p10le' : 'yuva444p10le',
+        '-alpha_bits',
+        alpha,
+      ]);
+    const file = mov('alpha.mov', '4', '16');
+    const noAlpha = mov('no-alpha.mov', '4', '0');
+    assert.deepEqual(await verifyEncodedFile(file, spec), { verifiedFrames: 2, audioSamples: null });
+    await assert.rejects(verifyEncodedFile(file, { ...spec, profile: { ...profile, codec: 'prores' } }));
+    for (const invalid of [noAlpha, mov('hq.mov', '3', '0'), mov('xq.mov', '5', '16')]) {
+      await assert.rejects(verifyEncodedFile(invalid, spec), /编码、色深或画幅/);
+    }
+    writeFileSync(join(work, 'files.txt'), 'file alpha.mov\nfile no-alpha.mov\n');
+    const mixed = encode('mixed.mov', ['-f', 'concat', '-i', 'files.txt', '-c', 'copy']);
+    for (const collectQuality of [true, false]) {
+      const stages = [];
+      await assert.rejects(
+        verifyEncodedFile(mixed, {
+          ...spec,
+          frames: 4,
+          sourceFrames: 4,
+          collectQuality,
+          report: ({ stage }) => stages.push(stage),
+        })
+      );
+      assert.ok(stages.includes('verify-decode'));
+    }
+  }));
+
+test('4444 允许全不透明画面，真实黑场仍进入质检报告', () =>
+  fixture(async (encode) => {
+    const file = encode('black.mov', [
+      '-f',
+      'lavfi',
+      '-i',
+      'color=black:s=96x64:r=30:d=1,format=rgba',
+      '-c:v',
+      'prores_ks',
+      '-profile:v',
+      '4',
+      '-pix_fmt',
+      'yuva444p10le',
+    ]);
+    const result = await verifyEncodedFile(file, {
+      ...options,
+      frames: 30,
+      sourceFrames: 30,
+      collectQuality: true,
+      profile: { ...video, container: 'mov', codec: 'prores4444', fps: 30, audio: 'none' },
+    });
+    assert.equal(result.verifiedFrames, 30);
+    assert.ok(result.signals.issues.some((issue) => issue.kind === 'black_frames'));
   }));
 
 test('独立 WAV、MP3、M4A 核对极短片与非整音频包长度，不把编码延迟算进选区', () =>

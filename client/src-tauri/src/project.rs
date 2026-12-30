@@ -18,6 +18,7 @@ pub mod archive;
 pub(crate) mod background;
 mod backup;
 mod catalog;
+mod compositing;
 pub(crate) mod graphics;
 mod relink;
 pub(crate) mod sequences;
@@ -191,15 +192,18 @@ fn validate_timeline(
         graphics::validate(layers, fps, is_image)?;
     }
     if let Some(tracks) = fields.get("tracks") {
-        let tracks = tracks.as_array().ok_or(invalid)?;
-        if tracks.len() > 24
-            || tracks.iter().any(|track| {
-                track
-                    .get("syncLocked")
-                    .is_some_and(|flag| !flag.is_boolean())
-            })
-        {
-            return Err(invalid.into());
+        let tracks = tracks
+            .as_array()
+            .filter(|items| items.len() <= 24)
+            .ok_or(invalid)?;
+        for track in tracks {
+            graphics::reject_binding(track)?;
+            if track
+                .get("syncLocked")
+                .is_some_and(|flag| !flag.is_boolean())
+            {
+                return Err(invalid.into());
+            }
         }
     }
     if let Some(clips) = fields.get("clips") {
@@ -208,12 +212,16 @@ fn validate_timeline(
             return Err(invalid.into());
         }
         for clip in clips {
+            graphics::reject_binding(clip)?;
             let start = match clip.get("start") {
                 Some(value) => value.as_u64().ok_or(invalid)?,
                 None => 0,
             };
             let duration = clip["duration"].as_u64().ok_or(invalid)?;
-            visual_effects::validate(&clip["effects"], duration)?;
+            if let Some(effects) = clip.get("effects") {
+                compositing::validate(effects)?;
+                visual_effects::validate(effects, duration)?;
+            }
             if duration == 0
                 || start
                     .checked_add(duration)
@@ -221,6 +229,12 @@ fn validate_timeline(
             {
                 return Err(invalid.into());
             }
+        }
+    }
+    if let Some(layers) = fields.get("adjustments") {
+        for layer in layers.as_array().ok_or(invalid)? {
+            graphics::reject_binding(layer)?;
+            compositing::validate(&layer["effects"])?;
         }
     }
     Ok(fps)
@@ -1413,15 +1427,20 @@ mod tests {
         assert!(!same_movie_source(&saved, &job));
     }
 
-    #[test]
-    fn nested_movie_matches_full_reachable_drafts_and_bound_media_only() {
-        let draft = nested_project();
-        let saved: ProjectDraft = serde_json::from_value(draft.clone()).unwrap();
-        let mut job = json!({"kind":"timeline","verifyMovie":true,"timeline":draft["timeline"],"assets":{"lib_shot":{
+    fn nested_job(draft: &serde_json::Value) -> serde_json::Value {
+        let mut job = json!({"schema_version":1,"kind":"timeline","verifyMovie":true,"timeline":draft["timeline"],"assets":{"lib_shot":{
             "asset_id":draft["assets"]["lib_shot"]["asset_id"],"kind":"video"}},"editing":draft["editing"],"subtitles":false});
         job["timeline"].as_object_mut().unwrap().remove("markers");
         job["timeline"]["sequenceSources"] =
             json!({"sub":draft["timeline_book"]["tabs"][1]["draft"]});
+        job
+    }
+
+    #[test]
+    fn nested_movie_matches_full_reachable_drafts_and_bound_media_only() {
+        let draft = nested_project();
+        let saved: ProjectDraft = serde_json::from_value(draft.clone()).unwrap();
+        let mut job = nested_job(&draft);
         assert!(same_movie_source(&saved, &job));
         let mut changed = job.clone();
         changed["assets"]["lib_shot"]["proxyPath"] = json!("other.mp4");
@@ -1783,6 +1802,101 @@ mod tests {
     }
 
     #[test]
+    fn compositing_checks_optional_effects_in_active_inactive_and_nested_timelines() {
+        let mut draft = nested_project();
+        let source = "/timeline_book/tabs/1/draft/timeline";
+        let valid = |data: &serde_json::Value| {
+            validate(&serde_json::from_value(data.clone()).unwrap()).is_ok()
+        };
+        for blend in [
+            "normal",
+            "screen",
+            "multiply",
+            "overlay",
+            "darken",
+            "lighten",
+            "addition",
+            "difference",
+            "softlight",
+            "hardlight",
+            "exclusion",
+        ] {
+            let clip = &mut draft.pointer_mut(source).unwrap()["clips"][0];
+            clip["effects"] = json!({"blend":blend,"similarity":1,"chroma":"#aA00Ff",
+                "chromaSoftness":0,"spillSuppression":100,"invertKey":false,"alphaMode":"premultiplied"});
+            assert!(valid(&draft), "{blend}");
+            assert!(crate::validate_render_input(&nested_job(&draft)).is_ok());
+        }
+        for effects in [
+            json!({"similarity":100}),
+            json!({"alphaMode":"straight","blend":"normal"}),
+            json!({"alphaMode":"opaque","chroma":"#00ff00","similarity":12.5,
+                "chromaSoftness":100,"spillSuppression":0,"invertKey":true}),
+        ] {
+            draft.pointer_mut(source).unwrap()["clips"][0]["effects"] = effects;
+            assert!(valid(&draft));
+        }
+        for effects in [
+            json!(null),
+            json!([]),
+            json!("../source.mov"),
+            json!({"chroma":"#abc"}),
+            json!({"chroma":"#aabbccdd"}),
+            json!({"chroma":"#00g000"}),
+            json!({"chroma":"file:///input"}),
+            json!({"chroma":null}),
+            json!({"similarity":0}),
+            json!({"similarity":100.01}),
+            json!({"similarity":"25"}),
+            json!({"chromaSoftness":-0.1}),
+            json!({"chromaSoftness":101}),
+            json!({"spillSuppression":-1}),
+            json!({"spillSuppression":100.01}),
+            json!({"invertKey":1}),
+            json!({"invertKey":"false"}),
+            json!({"alphaMode":null}),
+            json!({"alphaMode":"Premultiplied"}),
+            json!({"alphaMode":"../opaque"}),
+            json!({"blend":"normal,scale=2"}),
+            json!({"blend":"softLight"}),
+            json!({"blend":[]}),
+            json!({"disabled":true,"chromaSoftness":false}),
+        ] {
+            let mut bad = draft.clone();
+            bad.pointer_mut(source).unwrap()["clips"][0]["effects"] = effects.clone();
+            assert!(!valid(&bad), "nested draft {effects}");
+            let mut job = nested_job(&bad);
+            for kind in ["timeline", "review-timeline"] {
+                job["kind"] = json!(kind);
+                assert!(
+                    crate::validate_render_input(&job).is_err(),
+                    "{kind} {effects}"
+                );
+            }
+            bad["timeline"]["nested"] = json!([]);
+            assert!(!valid(&bad), "inactive {effects}");
+            bad["timeline"] = bad.pointer(source).unwrap().clone();
+            bad.as_object_mut().unwrap().remove("timeline_book");
+            job["timeline"] = bad["timeline"].clone();
+            assert!(!valid(&bad), "active {effects}");
+            assert!(sequences::validate_job(&job).is_err(), "flat {effects}");
+        }
+    }
+
+    #[test]
+    fn compositing_adjustments_do_not_bypass_effect_checks_when_disabled() {
+        let mut draft = nested_project();
+        let source = "/timeline_book/tabs/1/draft/timeline";
+        draft.pointer_mut(source).unwrap()["adjustments"] = json!([{"id":"grade","name":"调色",
+            "start":0,"duration":10,"disabled":true,"effects":{"exposure":1}}]);
+        assert!(sequences::validate_job(&nested_job(&draft)).is_ok());
+        draft.pointer_mut(source).unwrap()["adjustments"][0]["effects"]["blend"] =
+            json!("../../input");
+        assert!(sequences::validate_job(&nested_job(&draft)).is_err());
+        assert!(validate(&serde_json::from_value(draft).unwrap()).is_err());
+    }
+
+    #[test]
     fn visual_effects_validate_shape_in_all_saved_timelines() {
         let mut d = legacy("test")["draft"].clone();
         let mask = json!({"points":[{"x":20,"y":30},{"x":30,"y":20},{"x":60,"y":50}],"mode":"blur","feather":10,"blur":35,"inverted":false});
@@ -1803,6 +1917,125 @@ mod tests {
             assert!(
                 validate(&serde_json::from_value(d.clone()).unwrap()).is_err(),
                 "accepted {key}"
+            );
+        }
+    }
+
+    fn graphic_chain(edges: usize) -> serde_json::Value {
+        let mut layers = vec![];
+        for index in 0..=edges {
+            let mut layer = json!({"id":format!("G{index}"),"kind":"shape","shape":"ellipse",
+                "color":"#aabbcc","start":0,"duration":30,"x":50,"y":50,"width":10,"height":10,"opacity":100});
+            if index < edges {
+                layer["parentId"] = json!(format!("G{}", index + 1));
+                layer["parentAnchor"] = json!({"x":-1800,"y":1800});
+            }
+            layers.push(layer);
+        }
+        json!(layers)
+    }
+
+    #[test]
+    fn compositing_graphics_check_every_edge_and_preserve_motion_limits() {
+        let valid = |layers: &serde_json::Value| graphics::validate(layers, 30, |_| false).is_ok();
+        let mut layers = graphic_chain(8);
+        layers[1]["disabled"] = json!(true);
+        layers[1]["parentAnchor"] = json!({"x":-120.5,"y":0.125});
+        layers[0]["motionPath"] = json!((0..32)
+            .map(|frame| json!({"frame":frame,"x":-100,"y":100}))
+            .collect::<Vec<_>>());
+        assert!(valid(&layers));
+        assert!(!valid(&graphic_chain(9)));
+        let mut reversed = graphic_chain(9);
+        reversed.as_array_mut().unwrap().reverse();
+        assert!(!valid(&reversed));
+        for (key, value) in [
+            ("parentId", json!(null)),
+            ("parentId", json!("G0")),
+            ("parentId", json!("g1")),
+            ("parentId", json!("../G1")),
+            ("parentId", json!("")),
+            ("parentId", json!(1)),
+            ("parentAnchor", json!(null)),
+            ("parentAnchor", json!([0, 1])),
+            ("parentAnchor", json!({"x":1})),
+            ("parentAnchor", json!({"x":-1800.01,"y":0})),
+            ("parentAnchor", json!({"x":0,"y":1801})),
+            ("parentAnchor", json!({"x":0,"y":"1"})),
+            ("parentAnchor", json!({"x":0,"y":0,"z":0})),
+            ("motionPath", json!("file:///input")),
+            (
+                "motionPath",
+                json!([{"x":0,"y":0,"frame":0,"path":"../input"}]),
+            ),
+            (
+                "motionPath",
+                json!([{"x":0,"y":0,"frame":1},{"x":1,"y":1,"frame":1}]),
+            ),
+        ] {
+            let mut bad = layers.clone();
+            bad[0][key] = value.clone();
+            assert!(!valid(&bad), "{key} {value}");
+        }
+        for key in ["parentId", "parentAnchor"] {
+            let mut bad = layers.clone();
+            bad[0].as_object_mut().unwrap().remove(key);
+            assert!(!valid(&bad), "missing {key}");
+        }
+        let mut cycle = layers.clone();
+        cycle[2]["parentId"] = json!("G1");
+        assert!(!valid(&cycle));
+        layers[0]["motionPath"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"frame":32,"x":0,"y":0}));
+        assert!(!valid(&layers));
+    }
+
+    #[test]
+    fn compositing_only_allows_graphic_layers_to_bind_to_a_parent() {
+        let mut draft = nested_project();
+        let source = "/timeline_book/tabs/1/draft/timeline";
+        let timeline = draft.pointer_mut(source).unwrap();
+        timeline["graphics"] = graphic_chain(1);
+        timeline["adjustments"] =
+            json!([{"id":"grade","name":"调色","start":0,"duration":30,"effects":{}}]);
+        assert!(crate::validate_render_input(&nested_job(&draft)).is_ok());
+        for key in ["tracks", "clips", "adjustments"] {
+            let mut bad = draft.clone();
+            let layer = &mut bad.pointer_mut(source).unwrap()[key][0];
+            layer["parentId"] = json!("G1");
+            layer["parentAnchor"] = json!({"x":10,"y":20});
+            assert!(
+                crate::validate_render_input(&nested_job(&bad)).is_err(),
+                "{key}"
+            );
+            assert!(
+                validate(&serde_json::from_value(bad).unwrap()).is_err(),
+                "{key}"
+            );
+        }
+    }
+
+    #[test]
+    fn compositing_nested_parents_are_local_even_when_disabled() {
+        let mut draft = nested_project();
+        draft["timeline"]["graphics"] = graphic_chain(2);
+        draft["timeline"]["nested"][0]["disabled"] = json!(true);
+        let source = "/timeline_book/tabs/1/draft/timeline";
+        draft.pointer_mut(source).unwrap()["graphics"] = graphic_chain(1);
+        let saved: ProjectDraft = serde_json::from_value(draft.clone()).unwrap();
+        assert!(validate(&saved).is_ok());
+        assert!(same_movie_source(&saved, &nested_job(&draft)));
+        for parent in ["G2", "shot", "v", "sub", "../G1"] {
+            draft.pointer_mut(source).unwrap()["graphics"][0]["parentId"] = json!(parent);
+            assert!(
+                validate(&serde_json::from_value(draft.clone()).unwrap()).is_err(),
+                "{parent}"
+            );
+            assert!(
+                sequences::validate_job(&nested_job(&draft)).is_err(),
+                "{parent}"
             );
         }
     }

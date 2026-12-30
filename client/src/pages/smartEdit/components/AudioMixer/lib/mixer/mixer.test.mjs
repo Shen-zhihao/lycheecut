@@ -3,6 +3,10 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   applyMix,
+  createBus,
+  removeBus,
+  writePoint,
+  sampleMix,
   channelList,
   decibels,
   exportProblem,
@@ -35,6 +39,37 @@ function session() {
   const channels = () => channelList(timeline, rows);
   return { video, audio, timeline, clips, rows, channels };
 }
+
+test('总线可接收多条轨道，复位与删除不覆盖轨道参数或锁定的路由', () => {
+  const { timeline, rows } = session();
+  let next = createBus(timeline, '环境组', 'v');
+  const id = next.master.buses[0].id;
+  assert.equal(next.tracks[1].busId, id);
+  next = applyMix(next, 'a', { busId: id });
+  next = applyMix(next, id, { gainDb: -4, dereverb: 32 });
+  assert.equal(next.master.buses[0].gainDb, -4);
+  assert.equal(channelList(next, rows).at(-2).id, id);
+  next = applyMix(next, id, 'reset');
+  assert.deepEqual(next.master.buses[0], { id, name: '环境组' });
+  const locked = structuredClone(next);
+  locked.tracks[0].locked = true;
+  assert.throws(() => removeBus(locked, id), /锁/);
+  assert.deepEqual(removeBus(next, id), timeline);
+});
+test('在同帧重复写增益和声像只更新一个点，保持模式不提前跳变', () => {
+  let mix = {};
+  for (const point of [
+    { frame: 30, gainDb: 0, pan: 100 },
+    { frame: 0, gainDb: -12, pan: -100 },
+    { frame: 0, gainDb: -6, pan: -100 },
+  ])
+    mix = writePoint(mix, point);
+  assert.equal(mix.mixAutomation.length, 2);
+  assert.deepEqual(sampleMix(mix, 15), { gainDb: -3, pan: 0 });
+  mix = writePoint(mix, { ...mix.mixAutomation[0], curve: 'hold' });
+  assert.equal(sampleMix(mix, 29).pan, -100);
+  assert.equal(sampleMix(mix, 30).pan, 100);
+});
 
 test('以输出帧读取交错 L/R，在 20 Hz 的边界向下取整并支持其他采样频率', () => {
   const source = signal('v', [0.5, 0.25, 1.2, 0.1, 0, 0]);

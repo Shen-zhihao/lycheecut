@@ -59,6 +59,12 @@ function fadeOut(timeline: MultitrackTimeline, clip: TimelineClip) {
 export function sameMix(left: TimelineTrack, right: TimelineTrack) {
   return (
     left.muted === right.muted &&
+    left.busId === right.busId &&
+    left.noiseReduction === right.noiseReduction &&
+    left.dereverb === right.dereverb &&
+    ['equalizer', 'disabledProcessors', 'processorOrder', 'mixAutomation'].every(
+      (key) => JSON.stringify(Reflect.get(left, key)) === JSON.stringify(Reflect.get(right, key))
+    ) &&
     Boolean(left.solo) === Boolean(right.solo) &&
     (left.gainDb ?? 0) === (right.gainDb ?? 0) &&
     (left.pan ?? 0) === (right.pan ?? 0) &&
@@ -129,6 +135,13 @@ function separateAudio(
       ...(track.solo && { solo: true }),
       ...(track.gainDb !== undefined && { gainDb: track.gainDb }),
       ...(track.pan !== undefined && { pan: track.pan }),
+      ...(track.busId && { busId: track.busId }),
+      ...(track.equalizer && { equalizer: structuredClone(track.equalizer) }),
+      ...(track.dereverb !== undefined && { dereverb: track.dereverb }),
+      ...(track.noiseReduction !== undefined && { noiseReduction: track.noiseReduction }),
+      ...(track.processorOrder && { processorOrder: track.processorOrder.slice() }),
+      ...(track.disabledProcessors && { disabledProcessors: track.disabledProcessors.slice() }),
+      ...(track.mixAutomation && { mixAutomation: structuredClone(track.mixAutomation) }),
       ...(track.compressor && { compressor: { ...track.compressor } }),
       ...(track.limiterDb !== undefined && { limiterDb: track.limiterDb }),
       ...(track.reverb !== undefined && { reverb: track.reverb }),

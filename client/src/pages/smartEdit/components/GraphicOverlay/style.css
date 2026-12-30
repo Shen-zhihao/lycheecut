@@ -10,6 +10,27 @@
   inset: 5%;
   border: 1px dashed color-mix(in srgb, var(--monitor-text) 60%, transparent);
 }
+.graphic-guide {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.graphic-guide polyline,
+.graphic-guide circle {
+  vector-effect: non-scaling-stroke;
+  fill: none;
+  stroke: var(--primary);
+  stroke-width: 1.5px;
+}
+.graphic-guide circle {
+  fill: var(--monitor-control);
+  stroke: var(--monitor-text);
+}
+.graphic-guide .graphic-guide-current {
+  fill: var(--primary);
+}
 .graphic-axis {
   position: absolute;
   background: var(--primary);

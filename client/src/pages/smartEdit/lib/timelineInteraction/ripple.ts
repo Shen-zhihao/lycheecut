@@ -2,6 +2,7 @@
 import {
   cutTimelineRanges,
   shiftLanguageCaptions,
+  shiftMix,
   mainAudioClips,
   mapCaptionTime,
   transcriptSource,
@@ -157,7 +158,14 @@ export function planRipple(
       )
         throw Error('片尾调整层延伸到未随动的轨道，请先调整图层范围或轨道锁定状态。');
     }
-    const cut = cutTimelineRanges({ ...timeline, clips: affected }, editing.automation, [{ start, end }]);
+    const cut = cutTimelineRanges(
+      { ...timeline, clips: affected },
+      editing.automation,
+      [{ start, end }],
+      moving
+    );
+    if (cut.tracks) next.tracks = cut.tracks;
+    if (cut.master) next.master = cut.master;
     if (cut.adjustments) next.adjustments = cut.adjustments;
     if (cut.graphics) next.graphics = cut.graphics;
     if (cut.nested) next.nested = cut.nested;
@@ -202,6 +210,7 @@ export function planRipple(
       delete next.outFrame;
     }
   } else {
+    Object.assign(next, shiftMix(timeline, [{ start, end }], moving, false));
     next.clips = clips
       .filter((item) => mode === 'gap' || item !== selected)
       .map((item) =>

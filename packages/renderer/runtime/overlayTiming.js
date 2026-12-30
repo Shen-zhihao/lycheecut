@@ -1,5 +1,5 @@
 // 按原节目帧统一收拢图文和附加语言轨。桌面、AI 和无界面候选共用同一时间映射。
-import { motionAt } from './graphics.js';
+import { bindGraphic, motionAt } from './graphics.js';
 export function frameAfterCuts(frame, ordered) {
   let remaining = frame;
   for (const range of ordered) {
@@ -10,7 +10,16 @@ export function frameAfterCuts(frame, ordered) {
 }
 
 export function cutGraphics(graphics, ordered) {
-  return graphics?.flatMap((layer) => {
+  const removed = new Set(
+    graphics
+      ?.filter(
+        (item) => frameAfterCuts(item.start + item.duration, ordered) === frameAfterCuts(item.start, ordered)
+      )
+      .map((item) => item.id)
+  );
+  return graphics?.flatMap((item) => {
+    if (removed.has(item.id)) return [];
+    const layer = removed.has(item.parentId) ? bindGraphic(graphics, item, undefined, item.start) : item;
     const start = frameAfterCuts(layer.start, ordered);
     const duration = frameAfterCuts(layer.start + layer.duration, ordered) - start;
     if (duration < 1) return [];

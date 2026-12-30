@@ -251,6 +251,7 @@ async function runTimeline(job, options) {
         report: (value) => emit('progress', value),
         requireCaptionRenderer,
         sequenceFiles,
+        previewAlpha: preview === true && !!previewSettings(job.previewSettings).alphaView,
       });
       guard.inspect();
       active.throwIfAborted();
@@ -356,7 +357,7 @@ async function renderTimeline(
       sequenceFiles: preparedSequences?.sequenceFiles,
     });
   const runtime = timelineBackend(job.timeline, {
-    preferFfmpeg: session?.windowed || job.preferFfmpeg === true,
+    preferFfmpeg: session?.windowed || !!settings?.alphaView || job.preferFfmpeg === true,
   });
   const effects = runtime.tool === 'ffmpeg';
   const sequence =

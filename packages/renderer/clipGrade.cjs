@@ -3,6 +3,7 @@ const { createHash } = require('node:crypto');
 const { existsSync, lstatSync, readFileSync, writeFileSync } = require('node:fs');
 const { join } = require('node:path');
 const { gradeCurve, hueCenters, validateColorGrade } = require('./runtime/colorGrade.js');
+const { validCompositing } = require('./runtime/compositing.js');
 
 const channels = ['r', 'g', 'b'];
 
@@ -187,14 +188,55 @@ function adjustmentFilter(effects) {
   if (curves.length) return `lutrgb=${curves.join(':')}`;
 }
 
+// 源透明度只解释一次，必须在补边、键控和添加任何蒙版之前完成。
+function sourceAlphaFilters(mode = 'straight', index = 0) {
+  if (mode === 'straight') return [];
+  if (mode === 'opaque') return ['format=rgba', 'lutrgb=a=255'];
+  if (mode !== 'premultiplied' || !Number.isSafeInteger(index) || index < 0)
+    throw Error('片段源透明度模式或编号无效。');
+  // 分离原始 Alpha 再查表还原 RGB，清掉素材的预乘标记，避免 FFmpeg 按标记再次反预乘。
+  const channel = "'if(y,min(255,round(255*x/y)),0)'";
+  return [
+    'format=gbrap',
+    `split[color${index}][opacity${index}];` +
+      `[color${index}]format=gbrp[rgb${index}];` +
+      `[opacity${index}]alphaextract,split[divisor${index}][sourceAlpha${index}];` +
+      `[divisor${index}]format=gbrp[weightRGB${index}];` +
+      `[rgb${index}][weightRGB${index}]lut2=c0=${channel}:c1=${channel}:c2=${channel}:shortest=1,format=rgb24[straight${index}];` +
+      `[straight${index}][sourceAlpha${index}]alphamerge=shortest=1`,
+  ];
+}
+
+// 将键色分解到相邻的原色和间色，只削减像素中多出来的对应分量，保留中性色。
+function suppressSpill(color, strength, output) {
+  const [high, mid, low] = [0, 1, 2].sort((a, b) => color[b] - color[a]);
+  const range = color[high] - color[low];
+  if (!range) return;
+  const [peak, middle, base] = [output[high], output[mid], output[low]];
+  const secondary = (color[mid] - color[low]) / range;
+  // 在当前像素的明暗范围内还原键色的中间通道，分别限制两个分量的减量，避免改变其他色相。
+  const target = secondary === 0 ? base : secondary === 1 ? peak : `lerp(${base},${peak},${secondary})`;
+  const primarySpill = secondary === 1 ? '0' : `max(0,${peak}-max(${middle},${target}))`;
+  const secondarySpill = secondary === 0 ? '0' : `max(0,min(${middle},${target})-${base})`;
+  output[high] = `round(${peak}-(${primarySpill}+${secondarySpill})*${strength})`;
+  if (secondary) output[mid] = `round(${middle}-${secondarySpill}*${strength})`;
+}
+
 function alphaFilter(effects, width, height) {
   const factors = ['alpha(X,Y)'];
+  const output = channels.map((channel) => `${channel}(X,Y)`);
   if (effects.chroma !== undefined) {
     const color = rgb(effects.chroma);
-    const distance = channels.map((channel, index) => `(${channel}(X,Y)-${color[index]})^2`).join('+');
-    const threshold = (amount(effects.similarity, 1, 100, 25) * Math.sqrt(3) * 255) / 100;
-    // 颜色距离在阈值外的窄带平滑过渡，避免 colorkey 把透明画布重新变成不透明。
-    factors.push(`clip((sqrt(${distance})-${threshold})/8,0,1)`);
+    const distance = output.map((sample, index) => `(${sample}-${color[index]})^2`).join('+');
+    const threshold = ((effects.similarity ?? 25) * Math.sqrt(3) * 255) / 100;
+    // 旧工程沿用 8 个 RGB 距离单位的过渡带。反选仅作用于色键，不能复活源透明区或蒙版外的像素。
+    const softness = (effects.chromaSoftness ?? 4) * 2;
+    const key = softness
+      ? `clip((sqrt(${distance})-${threshold})/${softness},0,1)`
+      : `gt(sqrt(${distance}),${threshold})`;
+    factors.push(effects.invertKey ? `(1-${key})` : key);
+    // geq 的四个表达式同时读取原图，去溢色不会影响取键距离。
+    if (effects.spillSuppression) suppressSpill(color, effects.spillSuppression / 100, output);
   }
   const { mask = 'none' } = effects;
   if (mask !== 'none') {
@@ -213,13 +255,15 @@ function alphaFilter(effects, width, height) {
   }
   if (factors.length === 1) return;
   // 最近邻在整数坐标原样读取末行末列。缺省双线性会重复倒数第二行或列。
-  return `geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='round(${factors.join('*')})':i=nearest`;
+  const colors = channels.map((channel, index) => `${channel}='${output[index]}'`);
+  return `geq=${colors.join(':')}:a='round(${factors.join('*')})':i=nearest`;
 }
 
 // work 是调用方提供并回收的本次渲染目录，FFmpeg 须以它为 cwd，index 为片段序号。
 function gradeFilters(effects, { work, index, width, height } = {}) {
   if (!effects || effects.disabled === true) return [];
-  const filters = [];
+  if (!validCompositing(effects)) throw Error('片段抠像、透明度或混合参数无效。');
+  const filters = sourceAlphaFilters(effects.alphaMode, index);
   const alpha = alphaFilter(effects, width, height);
   if (alpha) filters.push('format=gbrap', alpha);
 
@@ -244,4 +288,4 @@ function gradeFilters(effects, { work, index, width, height } = {}) {
   return filters;
 }
 
-module.exports = { gradeFilters };
+module.exports = { gradeFilters, sourceAlphaFilters };

@@ -475,6 +475,150 @@ test('共享图文校验保留顺序和小数，拒绝非法输入并以工程�
   }
 });
 
+test('图文父级不能挂在普通轨、片段或调整层，错误视觉属性不得进入存档', async () => {
+  const { readTimeline } = await import('../src/domain/timelineBook/index.ts');
+  const data = project();
+  const timeline = {
+    ...data.timeline,
+    tracks: data.timeline.tracks.map((item) => ({ ...item, hidden: false, muted: false, name: item.id })),
+    adjustments: [{ id: 'adj', name: '统一调色', start: 0, duration: 30, effects: { exposure: 0 } }],
+  };
+  assert.doesNotThrow(() => readTimeline(timeline));
+  for (const group of ['clips', 'tracks', 'adjustments']) {
+    for (const patch of [{ parentId: 'layer' }, { parentAnchor: { x: 0, y: 1 } }]) {
+      const broken = structuredClone(timeline);
+      Object.assign(broken[group][0], patch);
+      assert.throws(() => readTimeline(broken));
+      assert.throws(() => timelineProjection(broken, data.assets, data.editing));
+    }
+  }
+  timeline.adjustments[0].effects.blend = 'unknown';
+  assert.throws(() => readTimeline(timeline));
+  assert.throws(() => timelineProjection(timeline, data.assets, data.editing));
+});
+
+test('合成参数与工程快照共用约束，老色键和混合仍可用', async () => {
+  const { readTimeline } = await import('../src/domain/timelineBook/index.ts');
+  const data = project();
+  const source = {
+    ...data.timeline,
+    tracks: data.timeline.tracks.map((item) => ({ ...item, hidden: false, muted: false, name: item.id })),
+  };
+  const check = (effects) => {
+    const timeline = { ...source, clips: [{ ...clip, effects }] };
+    return [() => readTimeline(timeline), () => timelineProjection(timeline, data.assets, data.editing)];
+  };
+  for (const effects of [
+    { similarity: 25 },
+    { chroma: '#00ff00', similarity: 1, blend: 'screen' },
+    {
+      chroma: '#1359BC',
+      chromaSoftness: 32,
+      spillSuppression: 46,
+      alphaMode: 'straight',
+      invertKey: true,
+      blend: 'hardlight',
+    },
+  ]) {
+    for (const accept of check(effects)) assert.doesNotThrow(accept);
+  }
+  for (const effects of [
+    { chroma: 'green' },
+    { alphaMode: 'rgba' },
+    { chromaSoftness: -1 },
+    { invertKey: 'false' },
+    { spillSuppression: Infinity },
+    { similarity: 0 },
+    { blend: 'normal:bad' },
+    { chromaSoftness: 101 },
+  ]) {
+    for (const reject of check(effects)) assert.throws(reject);
+  }
+});
+test('图文父层跨起点采样，保留子路径和层叠顺序，拒绝循环、孤儿与过深层级', async () => {
+  const { graphicPose, bindGraphic } = await import('../../packages/renderer/runtime/graphics.js');
+  const parent = {
+    ...graphic,
+    id: 'base',
+    start: 10,
+    duration: 60,
+    x: 20,
+    y: 30,
+    opacity: 50,
+    motionPath: [
+      { frame: 0, x: 0, y: 0 },
+      { frame: 40, x: 20, y: 10 },
+    ],
+  };
+  const top = {
+    ...graphic,
+    id: 'child',
+    x: 50,
+    y: 60,
+    opacity: 80,
+    start: 20,
+    duration: 60,
+    motionPath: [
+      { frame: 0, x: 0, y: 0 },
+      { frame: 10, x: 5, y: -2 },
+    ],
+  };
+  const child = bindGraphic([top, parent], top, 'base', 20);
+  const layers = validateGraphics([child, parent], 30);
+  assert.deepEqual(graphicPose(layers, child, 20), { x: 50, y: 60, opacity: 40, disabled: false });
+  assert.deepEqual(graphicPose(layers, child, 30), { x: 60, y: 60.5, opacity: 40, disabled: false });
+  assert.equal(graphicPose([{ ...parent, x: 45 }, child], child, 30).x, 85);
+  assert.equal(graphicPose([{ ...parent, disabled: true }, child], child, 30).disabled, true);
+  assert.throws(() => validateGraphics([child], 30), /父级/);
+  assert.throws(() => validateGraphics([{ ...child, parentId: top.id }, parent], 30), /循环/);
+  assert.throws(
+    () => validateGraphics([child, { ...parent, parentId: child.id, parentAnchor: { x: 0, y: 0 } }], 30),
+    /循环/
+  );
+  assert.throws(() => validateGraphics([{ ...child, parentAnchor: { x: 0, y: NaN } }, parent], 30), /参照/);
+  const tree = Array.from({ length: 10 }, (_, index) => ({
+    ...graphic,
+    id: 'g' + index,
+    ...(index && { parentId: 'g' + (index - 1), parentAnchor: { x: 50, y: 50 } }),
+  }));
+  assert.doesNotThrow(() => validateGraphics(tree.slice(0, 9), 30));
+  assert.throws(() => validateGraphics(tree, 30), /8/);
+});
+
+test('删除或剪掉父级后保留子层的独立位移和透明度，裁切不留下无效引用', async () => {
+  const { cutGraphics } = await import('../../packages/renderer/runtime/overlayTiming.js');
+  const { bindGraphic, graphicPose } = await import('../../packages/renderer/runtime/graphics.js');
+  const base = {
+    ...graphic,
+    id: 'base',
+    start: 20,
+    duration: 12,
+    x: 50,
+    y: 50,
+    opacity: 60,
+    motionPath: [
+      { frame: 0, x: 0, y: 0 },
+      { frame: 11, x: 22, y: -4 },
+    ],
+  };
+  const layer = { ...graphic, id: 'note', start: 0, duration: 90, x: 85, y: 40, opacity: 50 };
+  const child = bindGraphic([base, layer], layer, 'base', 0);
+  const detached = bindGraphic([base, child], child, undefined, 12);
+  assert.equal(detached.parentId, undefined);
+  for (let i = 0; i < 90; i++) {
+    const before = graphicPose([base, child], child, i),
+      after = graphicPose([detached], detached, i);
+    assert.ok(Math.abs(before.x - after.x) < 0.00001 && Math.abs(before.y - after.y) < 0.00001);
+    assert.equal(after.opacity, 30);
+  }
+  const cut = cutGraphics([base, child], [{ start: 20, end: 32 }]);
+  validateGraphics(cut, 30);
+  assert.equal(cut.length, 1);
+  assert.equal(cut[0].parentId, undefined);
+  assert.equal(graphicPose(cut, cut[0], 19).x, 85);
+  assert.equal(graphicPose(cut, cut[0], 20).x, 107);
+});
+
 test('工程投影延长到图文末帧，图片须绑定已有图片素材', () => {
   const job = project();
   job.timeline.graphics = [{ ...graphicImage }];

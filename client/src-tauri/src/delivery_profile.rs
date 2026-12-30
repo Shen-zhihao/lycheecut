@@ -191,7 +191,9 @@ fn profile_extension(profile: &Value) -> Option<&'static str> {
                 _ => false,
             };
             let valid_video = match profile["codec"].as_str()? {
-                "prores" => container == "mov" && encoder == "cpu" && bitrate.is_none(),
+                "prores" | "prores4444" => {
+                    container == "mov" && encoder == "cpu" && bitrate.is_none()
+                }
                 "h264" | "hevc" => {
                     matches!(encoder, "auto" | "cpu")
                         && bitrate.is_none_or(|rate| matches!(rate.as_u64(), Some(128..=200000)))
@@ -393,6 +395,30 @@ mod profile_tests {
             output_extension(&json!({"delivery":{"start":0}}), "main", false, false).unwrap(),
             "mp4"
         );
+    }
+
+    #[test]
+    fn transparent_master_requires_local_cpu_mov_without_a_video_bitrate() {
+        let profile = json!({"kind":"video","codec":"prores4444","container":"mov","encoder":"cpu","fps":25,"audio":"pcm"});
+        let job = task(profile.clone());
+        assert_eq!(output_extension(&job, "main", false, false).unwrap(), "mov");
+        assert!(output_extension(&job, "main", true, false).is_err());
+        assert!(output_extension(&job, "main", false, true).is_err());
+        assert!(output_extension(&job, "other", false, false).is_err());
+        for (key, value) in [
+            ("container", json!("mp4")),
+            ("encoder", json!("auto")),
+            ("bitrateKbps", json!(8000)),
+            ("audioKbps", json!(192)),
+            ("alpha", json!(true)),
+        ] {
+            let mut invalid = profile.clone();
+            invalid[key] = value;
+            assert!(
+                output_extension(&task(invalid), "main", false, false).is_err(),
+                "{key}"
+            );
+        }
     }
 
     #[test]

@@ -3,6 +3,8 @@ import type { EditorAsset } from './types.ts';
 import type { AdvancedGrade } from '../../renderer/runtime/colorGrade.js';
 import { sampleMask, type RegionMask } from '../../renderer/runtime/regionMask.js';
 import type { SpeedPoint } from '../../renderer/runtime/speedRamp.js';
+import type { blendModes } from '../../renderer/runtime/compositing.js';
+export { blendModes, validCompositing, validLayerBindings } from '../../renderer/runtime/compositing.js';
 export {
   validateColorGrade,
   gradeCurve,
@@ -15,6 +17,9 @@ import { validClipOverlaps } from '../../renderer/runtime/timelineBounds.js';
 import { graphicEnd, type TimelineGraphic } from '../../renderer/runtime/graphics.js';
 export {
   graphicEnd,
+  graphicPose,
+  resolveGraphic,
+  bindGraphic,
   validateGraphics,
   motionAt,
   sliceMotion,
@@ -22,7 +27,17 @@ export {
   type TimelineGraphic,
 } from '../../renderer/runtime/graphics.js';
 
+export type ProcessorId = 'equalizer' | 'noiseReduction' | 'dereverb' | 'deEss' | 'compressor' | 'reverb';
+export type EqualizerBand = { frequencyHz: number; gainDb: number; q: number; disabled?: boolean };
+export type ChannelEqualizer = { highPassHz?: number; lowPassHz?: number; bands: EqualizerBand[] };
+export type MixPoint = { frame: number; gainDb: number; pan: number; curve?: 'linear' | 'hold' };
 export interface MixChannel {
+  equalizer?: ChannelEqualizer;
+  noiseReduction?: number;
+  dereverb?: number;
+  processorOrder?: ProcessorId[];
+  disabledProcessors?: ProcessorId[];
+  mixAutomation?: MixPoint[];
   gainDb?: number;
   pan?: number;
   compressor?: { thresholdDb: number; ratio: number };
@@ -31,10 +46,12 @@ export interface MixChannel {
   limiterDb?: number;
   bypass?: boolean;
 }
-export type MasterMix = MixChannel & { muted?: boolean };
+export type MixBus = MixChannel & { id: string; name: string; muted?: boolean };
+export type MasterMix = MixChannel & { muted?: boolean; buses?: MixBus[] };
 export type StemPart = 'voice' | 'background';
 
 export interface TimelineTrack extends MixChannel {
+  busId?: string;
   id: string;
   name: string;
   kind: 'video' | 'audio';
@@ -96,7 +113,11 @@ export type ClipEffects = {
   shadow?: number;
   chroma?: string;
   similarity?: number;
-  blend?: 'normal' | 'screen' | 'multiply' | 'overlay';
+  chromaSoftness?: number;
+  spillSuppression?: number;
+  invertKey?: boolean;
+  alphaMode?: 'straight' | 'premultiplied' | 'opaque';
+  blend?: (typeof blendModes)[number];
   reverse?: boolean;
   freeze?: number;
   ramp?: 'slowMiddle' | 'fastMiddle' | 'normal';
@@ -188,6 +209,7 @@ export interface SequenceInstance {
   muted?: boolean;
   disabled?: boolean;
   volumeDb?: number;
+  transparent?: boolean;
 }
 
 export interface Timeline {

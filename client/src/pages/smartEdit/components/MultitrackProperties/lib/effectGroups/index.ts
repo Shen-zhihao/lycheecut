@@ -25,9 +25,12 @@ export const effectGroups = {
       'highlights',
     ],
   },
-  texture: { label: '颗粒与混合', keys: ['grain', 'blend'] },
+  texture: { label: '颗粒与混合', keys: ['grain', 'blend', 'alphaMode'] },
   mask: { label: '遮罩与阴影', keys: ['mask', 'feather', 'shadow', 'regionMask'] },
-  chroma: { label: '绿幕抠像', keys: ['chroma', 'similarity'] },
+  chroma: {
+    label: '绿幕抠像',
+    keys: ['chroma', 'similarity', 'chromaSoftness', 'spillSuppression', 'invertKey'],
+  },
   audioFade: { label: '声音淡变', keys: ['audioIn', 'audioOut', 'audioCurve'] },
   equalizer: { label: '三段均衡', keys: ['bass', 'mid', 'treble'] },
   voice: { label: '对白与配乐', keys: ['denoise', 'voice', 'duck'] },
@@ -41,12 +44,17 @@ export function mergeEffects(current: ClipEffects | undefined, changes: ClipEffe
   for (const key of Object.keys(changes) as (keyof ClipEffects)[]) {
     if (next[key] === undefined) delete next[key];
   }
+  // 旧工程关闭抠像后可能仍带有相似度，不能让这些值随其他属性再次写入。
+  if (!next.chroma) {
+    for (const key of effectGroups.chroma.keys) delete next[key];
+  }
   return Object.keys(next).length ? next : undefined;
 }
 
 // 空字段也参与覆盖，防止目标的旧 LUT、定格帧或独立淡变残留。
 export function groupValues(group: EffectGroup, effects: ClipEffects = {}): ClipEffects {
-  return Object.fromEntries(effectGroups[group].keys.map((key) => [key, effects[key]]));
+  const source = group === 'chroma' && !effects.chroma ? undefined : effects;
+  return Object.fromEntries(effectGroups[group].keys.map((key) => [key, source?.[key]]));
 }
 
 export function pasteProblem(clip: TimelineClip, copy: EffectCopy) {

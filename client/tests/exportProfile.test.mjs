@@ -21,6 +21,7 @@ const video = Object.freeze({
   encoder: 'auto',
 });
 const prores = { ...video, codec: 'prores', container: 'mov', encoder: 'cpu', audio: 'pcm' };
+const transparent = { ...prores, codec: 'prores4444' };
 const dimensions = { width: 1920, height: 1080, threads: 3 };
 const audio = { kind: 'audio', codec: 'aac' };
 const subtitles = { kind: 'subtitles', format: 'srt' };
@@ -173,6 +174,26 @@ test('ProRes 422 HQ 固定为 10 位 profile 3，无码率控制', () => {
   assert.ok(!args.has('-b:v') && !args.has('-crf'));
 });
 
+test('透明母版仅走 MOV 软件编码，保留 4:4:4 和 16 位 Alpha 编码选项', () => {
+  assert.equal(validateProfile(transparent), 'mov');
+  const args = options(videoCodecArgs(transparent, 'cpu', dimensions));
+  assert.equal(args.get('-c:v'), 'prores_ks');
+  assert.equal(args.get('-profile:v'), '4');
+  assert.equal(args.get('-pix_fmt'), 'yuva444p10le');
+  assert.equal(args.get('-alpha_bits'), '16');
+  assert.equal(args.get('-threads'), '3');
+  assert.ok(!args.has('-b:v') && !args.has('-crf'));
+  assert.throws(() => videoCodecArgs(transparent, 'videotoolbox', dimensions), chineseError);
+  for (const change of [
+    { container: 'mp4', audio: 'none' },
+    { encoder: 'auto' },
+    { bitrateKbps: 8000 },
+    { audioKbps: 192 },
+    { alpha: true },
+  ])
+    assert.throws(() => validateProfile({ ...transparent, ...change }), chineseError);
+});
+
 test('拒绝不兼容后端和错误类型，编码工具不静默替换选择', () => {
   for (const [profile, backend] of [
     [video, 'unknown'],
@@ -195,6 +216,7 @@ test('独立音频和视频音轨使用 48kHz 双声道，PCM 为 24 位，禁�
     [video, 'aac', '192k'],
     [{ ...video, audioKbps: 256, bitrateKbps: 4000 }, 'aac', '256k'],
     [prores, 'pcm_s24le'],
+    [transparent, 'pcm_s24le'],
     [{ ...audio, codec: 'wav' }, 'pcm_s24le'],
     [audio, 'aac', '192k'],
     [{ ...audio, bitrateKbps: 128 }, 'aac', '128k'],

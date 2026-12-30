@@ -1,5 +1,12 @@
 // 图文独立使用时间线源帧和画布百分比，按从底到顶的顺序存储。
-import { timelineLimits, sliceMotion, type TimelineFps, type TimelineGraphic } from '@/domain/timeline';
+import {
+  bindGraphic,
+  timelineLimits,
+  sliceMotion,
+  type TimelineFps,
+  type TimelineGraphic,
+  type GraphicMotionPoint,
+} from '@/domain/timeline';
 import type { LocalAsset } from '@/native';
 import { availableMedia } from '@/pages/smartEdit/components/MediaLibrary/lib/libraryItems';
 
@@ -57,7 +64,10 @@ export function editGraphics(graphics: TimelineGraphic[] = [], edit: GraphicEdit
   }
   const index = graphics.findIndex((graphic) => graphic.id === edit.id);
   if (index < 0) return graphics;
-  if (edit.type === 'remove') return graphics.filter((graphic) => graphic.id !== edit.id);
+  if (edit.type === 'remove')
+    return graphics
+      .filter((graphic) => graphic.id !== edit.id)
+      .map((item) => (item.parentId === edit.id ? bindGraphic(graphics, item, undefined, item.start) : item));
   const current = graphics[index];
   if (edit.type === 'update') {
     const next = edit.change(current);
@@ -70,6 +80,29 @@ export function editGraphics(graphics: TimelineGraphic[] = [], edit: GraphicEdit
   reordered[index] = graphics[target];
   reordered[target] = current;
   return reordered;
+}
+
+export function setMotionPoint(layer: TimelineGraphic, point: GraphicMotionPoint) {
+  if (
+    !Number.isSafeInteger(point.frame) ||
+    point.frame < 0 ||
+    point.frame >= layer.duration ||
+    ![point.x, point.y].every((value) => Number.isFinite(value) && Math.abs(value) <= 100)
+  )
+    return layer;
+  const path = (layer.motionPath ?? []).filter((item) => item.frame !== point.frame);
+  if (path.length >= 32) return layer;
+  return { ...layer, motionPath: [...path, point].sort((left, right) => left.frame - right.frame) };
+}
+
+export function removeMotionPoint(layer: TimelineGraphic, frame: number) {
+  if (!layer.motionPath?.some((item) => item.frame === frame)) return layer;
+  const next: TimelineGraphic = {
+    ...layer,
+    motionPath: layer.motionPath.filter((item) => item.frame !== frame),
+  };
+  if (!next.motionPath?.length) delete next.motionPath;
+  return next;
 }
 
 export function graphicTextProblem(text: string) {

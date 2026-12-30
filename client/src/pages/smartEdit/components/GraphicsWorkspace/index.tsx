@@ -9,6 +9,7 @@ import { availableMedia } from '@/pages/smartEdit/components/MediaLibrary/lib/li
 import GraphicImageDialog from '@/pages/smartEdit/components/GraphicsWorkspace/components/GraphicImageDialog';
 import GraphicProperties from '@/pages/smartEdit/components/GraphicsWorkspace/components/GraphicProperties';
 import GraphicTiming from '@/pages/smartEdit/components/GraphicsWorkspace/components/GraphicTiming';
+import GraphicMotion from '@/pages/smartEdit/components/GraphicsWorkspace/components/GraphicMotion';
 import {
   createGraphic,
   editGraphics,
@@ -24,7 +25,9 @@ import './style.css';
 interface GraphicsWorkspaceProps {
   app: EditorController;
   selected: string | undefined;
-  onSelect: (id?: string) => void;
+  onSelect: (id?: string, frame?: number) => void;
+  writing: boolean;
+  setWriting: (enabled: boolean) => void;
   playheadFrame: number;
   locked: boolean;
 }
@@ -38,12 +41,20 @@ const presets = [
 ] as const;
 
 export default function GraphicsWorkspace(props: GraphicsWorkspaceProps) {
-  const { app, locked } = props;
-  const scope = JSON.stringify([app.editorProject.generation, app.timelineBook.activeId, locked]);
+  const { app } = props;
+  const scope = JSON.stringify([app.editorProject.generation, app.timelineBook.activeId]);
   return <GraphicsPanel key={scope} {...props} />;
 }
 
-function GraphicsPanel({ app, selected, onSelect, playheadFrame, locked }: GraphicsWorkspaceProps) {
+function GraphicsPanel({
+  app,
+  selected,
+  onSelect,
+  playheadFrame,
+  locked,
+  writing,
+  setWriting,
+}: GraphicsWorkspaceProps) {
   const [picker, setPicker] = useState<'add' | 'replace'>();
   const bindings = useBindings();
   const selectedLayer = useRef<HTMLButtonElement>(null);
@@ -58,7 +69,7 @@ function GraphicsPanel({ app, selected, onSelect, playheadFrame, locked }: Graph
   const canAdd =
     !locked && !full && Number.isSafeInteger(playheadFrame) && playheadFrame >= 0 && playheadFrame < maximum;
 
-  useLayoutEffect(() => setPicker(undefined), [selected]);
+  useLayoutEffect(() => setPicker(undefined), [selected, locked]);
   useLayoutEffect(() => {
     const row = selectedLayer.current;
     const list = row?.parentElement;
@@ -70,6 +81,19 @@ function GraphicsPanel({ app, selected, onSelect, playheadFrame, locked }: Graph
 
   function write(edit: GraphicEdit) {
     if (locked) return;
+    if (edit.type === 'remove' && timeline) {
+      try {
+        const remaining = editGraphics(graphics, edit);
+        const result = { ...timeline };
+        if (remaining.length) result.graphics = remaining;
+        else delete result.graphics;
+        setTimeline((current) => (current === timeline ? result : current));
+        onSelect();
+      } catch (reason) {
+        app.setError(reason instanceof Error ? reason.message : '无法解除图层关联。');
+      }
+      return;
+    }
     setTimeline((current) => {
       if (!current && edit.type !== 'add') return current;
       const base = current ?? emptyTimeline(fps);
@@ -196,7 +220,10 @@ function GraphicsPanel({ app, selected, onSelect, playheadFrame, locked }: Graph
                     size={15}
                   />
                   <span>{label}</span>
-                  <small>{item.disabled ? '隐藏' : item.start + ' 帧'}</small>
+                  <small>
+                    {item.parentId && <Icon name="link" size={12} />}
+                    {item.disabled ? '隐藏' : item.start + ' 帧'}
+                  </small>
                 </Button>
               );
             })}
@@ -237,10 +264,7 @@ function GraphicsPanel({ app, selected, onSelect, playheadFrame, locked }: Graph
               variant="destructive"
               icon={<Icon name="trash" />}
               disabled={locked}
-              onClick={() => {
-                write({ type: 'remove', id: graphic.id });
-                onSelect();
-              }}
+              onClick={() => write({ type: 'remove', id: graphic.id })}
             />
           </div>
           {graphic.kind === 'image' && (
@@ -259,13 +283,25 @@ function GraphicsPanel({ app, selected, onSelect, playheadFrame, locked }: Graph
             locked={locked}
             change={change}
           />
+          <GraphicMotion
+            key={'motion-' + graphic.id}
+            graphic={graphic}
+            graphics={graphics}
+            locked={locked}
+            writing={writing}
+            setWriting={setWriting}
+            change={change}
+            nameOf={graphicName}
+            playheadFrame={playheadFrame}
+            locate={(frame) => onSelect(graphic.id, graphic.start + frame)}
+          />
           {graphic.motionPath?.length && (
             <div className="graphic-note">
-              已绑定 {graphic.motionPath.length} 个跟踪点
+              含 {graphic.motionPath.length} 个路径点
               <Button
                 size="sm"
                 variant="secondary"
-                label="解除跟踪"
+                label="清除路径"
                 disabled={locked}
                 onClick={() =>
                   change((current) => {

@@ -1,11 +1,12 @@
 // 导出设置沿用工作台预览，按文件类型提供可用参数。
 import { Button, Input, Selector } from '@/components/ui';
+import { isProRes } from '@/domain/delivery';
 import { frameTime } from '@/hooks/useEditorPlayback';
 import {
   deliverySizes,
   loudnessTargets,
 } from '@/pages/smartEdit/components/DeliveryControls/data/deliveryPresets';
-import { formats, recipes } from '@/pages/smartEdit/components/DeliveryControls/data/encoding';
+import { codecLabels, formats, recipes } from '@/pages/smartEdit/components/DeliveryControls/data/encoding';
 import { useDelivery } from '@/pages/smartEdit/components/DeliveryControls/hooks/useDelivery';
 import { SmartFraming } from '@/pages/smartEdit/components/DeliveryControls/components/SmartFraming';
 import './style.css';
@@ -41,7 +42,7 @@ export function DeliveryControls({ state, disabled }: DeliveryProps) {
     state;
   const { codec, audio, audioFormat, audioKbps, format, quality, fps } = settings;
   const cropped = crop.width < 1 || crop.height < 1;
-  const master = codec === 'prores';
+  const master = isProRes(codec);
   const sizes = deliverySizes.filter(
     (size) =>
       (size.width === options.size?.width && size.height === options.size?.height) ||
@@ -222,13 +223,14 @@ export function DeliveryControls({ state, disabled }: DeliveryProps) {
               '视频编码',
               codec,
               [
-                ['h264', 'H.264', '播放兼容性好'],
-                ['hevc', 'H.265', 'HEVC · 适合压缩分享'],
-                ['prores', 'ProRes 422 HQ', 'MOV · 10 位 · 适合后期'],
+                ['h264', codecLabels.h264, '播放兼容性好'],
+                ['hevc', codecLabels.hevc, 'HEVC · 适合压缩分享'],
+                ['prores', codecLabels.prores, 'MOV · 10 位 · 适合后期'],
+                ['prores4444', codecLabels.prores4444, 'MOV · 保留透明通道'],
               ],
               (next) =>
                 configure(
-                  next === 'prores'
+                  isProRes(next)
                     ? { codec: next, container: 'mov', audio: 'pcm', encoder: 'cpu', quality: 'auto' }
                     : master
                       ? { codec: next, container: 'mp4', audio: 'aac', encoder: 'auto' }
@@ -303,6 +305,8 @@ export function DeliveryControls({ state, disabled }: DeliveryProps) {
                 </>
               )}
             </>
+          ) : codec === 'prores4444' ? (
+            <p>ProRes 4444 使用 MOV，保留透明通道。空白区域透明，文件大小随透明度细节变化。</p>
           ) : (
             <p>ProRes 422 HQ 使用 MOV 和 10 位编码，文件较大。</p>
           )}

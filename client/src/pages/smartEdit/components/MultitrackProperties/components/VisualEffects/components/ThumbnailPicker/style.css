@@ -1,0 +1,21 @@
+/* 按缩略图原始宽高比展示整个取色区域。 */
+.clip-thumbnail-picker {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.clip-thumbnail-sample {
+  padding: 0;
+  min-width: 0;
+  cursor: crosshair;
+  border-radius: var(--space-1);
+  overflow: hidden;
+}
+
+.clip-thumbnail-sample canvas {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  height: auto;
+}

@@ -31,7 +31,16 @@ function selectRange(job, probes, projection, report) {
 function hasSound(timeline, probes, map, start, end) {
   if (timeline.master?.muted) return false;
   const solo = timeline.tracks.some((t) => t.solo);
-  const enabled = new Set(timeline.tracks.filter((t) => !t.muted && (!solo || t.solo)).map((t) => t.id));
+  const enabled = new Set(
+    timeline.tracks
+      .filter(
+        (t) =>
+          !t.muted &&
+          (!solo || t.solo) &&
+          !timeline.master?.buses?.some((bus) => bus.id === t.busId && bus.muted)
+      )
+      .map((t) => t.id)
+  );
   return timeline.clips.some(
     (clip) =>
       enabled.has(clip.track) &&
@@ -84,11 +93,18 @@ async function encodeMedia({ job, projection, probes, work, target, signal, repo
   const fps = video ? profile.fps : sourceFps;
   const frames = video ? Math.max(1, Math.round((sourceFrames * fps) / sourceFps)) : 0;
   const prepared = await reverseMedia(job, probes, work, signal);
+  const alpha = profile.codec === 'prores4444';
   const { inputs, graph } = compositionGraph(job, probes, map, total, {
     work,
     prepared,
     video: video
-      ? { width: timeline.width, height: timeline.height, fps: sourceFps, prores: profile.codec === 'prores' }
+      ? {
+          width: timeline.width,
+          height: timeline.height,
+          fps: sourceFps,
+          prores: alpha || profile.codec === 'prores',
+          alpha,
+        }
       : undefined,
     videoOnly: !sound,
   });

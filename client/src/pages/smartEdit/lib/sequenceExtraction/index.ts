@@ -84,6 +84,15 @@ export function extractSequence(
   if (
     tracks.some(
       (track) =>
+        track.busId ||
+        track.mixAutomation?.length ||
+        (!track.bypass && (track.noiseReduction || track.dereverb || track.equalizer))
+    )
+  )
+    throw Error('子序列无法继承外部路由和时间线处理，请先检查成员轨道的混音。');
+  if (
+    tracks.some(
+      (track) =>
         !track.bypass && (track.compressor || track.reverb || track.deEss || track.limiterDb !== undefined)
     )
   )
@@ -97,6 +106,11 @@ export function extractSequence(
     !clip.disabled && !clip.audioMuted && !clip.audioDetached && audibleTracks.has(clip.track);
   const { master } = timeline;
   if (!master?.muted && members.some(audible)) {
+    if (
+      master?.mixAutomation?.length ||
+      (!master?.bypass && (master?.noiseReduction || master?.dereverb || master?.equalizer))
+    )
+      throw Error('母带正在处理声音，无法独立提取。');
     if (remaining.some(audible) || timeline.nested?.some((item) => !item.disabled && !item.muted))
       throw Error('组外仍有可发声的片段，单独限幅可能改变声音。');
     if (

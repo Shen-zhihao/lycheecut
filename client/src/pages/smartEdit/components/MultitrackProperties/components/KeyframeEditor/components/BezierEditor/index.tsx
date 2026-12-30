@@ -13,6 +13,7 @@ interface BezierEditorProps {
   ease: Ease;
   disabled: boolean;
   change: (ease: Ease) => void;
+  onPreview?: (ease?: Ease) => void;
 }
 
 interface HandleDrag {
@@ -27,11 +28,19 @@ interface HandleDrag {
 
 const labels = ['X1 时间', 'Y1 进度', 'X2 时间', 'Y2 进度'];
 
-export default function BezierEditor({ ease, disabled, change }: BezierEditorProps) {
+export default function BezierEditor({ ease, disabled, change, onPreview }: BezierEditorProps) {
   const [drag, setDrag] = useState<HandleDrag>();
-  useLayoutEffect(() => setDrag(undefined), [disabled, ease]);
+  useLayoutEffect(() => {
+    setDrag(undefined);
+    return () => onPreview?.(undefined);
+  }, [disabled, ease, onPreview]);
   const values = drag?.preview ?? ease;
   const [x1, y1, x2, y2] = values;
+
+  function cancel() {
+    setDrag(undefined);
+    onPreview?.(undefined);
+  }
 
   function move(event: PointerEvent<HTMLButtonElement>, finish: boolean) {
     if (disabled || !drag || event.pointerId !== drag.pointer) return;
@@ -39,10 +48,11 @@ export default function BezierEditor({ ease, disabled, change }: BezierEditorPro
     const dy = (drag.startY - event.clientY) / drag.height;
     const preview = dx || dy ? moveHandle(ease, drag.handle, dx, dy) : ease;
     if (finish) {
-      setDrag(undefined);
+      cancel();
       change(preview);
     } else {
       setDrag({ ...drag, preview });
+      onPreview?.(preview);
     }
   }
 
@@ -101,15 +111,19 @@ export default function BezierEditor({ ease, disabled, change }: BezierEditorPro
             }}
             onPointerMove={(event) => move(event, false)}
             onPointerUp={(event) => move(event, true)}
-            onPointerCancel={() => setDrag(undefined)}
-            onLostPointerCapture={() => setDrag(undefined)}
-            onBlur={() => setDrag(undefined)}
+            onPointerCancel={(event) => {
+              if (event.pointerId === drag?.pointer) cancel();
+            }}
+            onLostPointerCapture={(event) => {
+              if (event.pointerId === drag?.pointer) cancel();
+            }}
+            onBlur={cancel}
             onKeyDown={(event) => {
-              if (disabled) return;
+              if (disabled || event.nativeEvent.isComposing) return;
               if (event.key === 'Escape' && drag) {
                 event.preventDefault();
                 event.stopPropagation();
-                setDrag(undefined);
+                cancel();
                 if (event.currentTarget.hasPointerCapture(drag.pointer))
                   event.currentTarget.releasePointerCapture(drag.pointer);
                 return;
@@ -120,6 +134,7 @@ export default function BezierEditor({ ease, disabled, change }: BezierEditorPro
               const dy = event.key === 'ArrowUp' ? step : event.key === 'ArrowDown' ? -step : 0;
               if (!dx && !dy) return;
               event.preventDefault();
+              event.stopPropagation();
               change(moveHandle(ease, handle, dx, dy));
             }}
           >

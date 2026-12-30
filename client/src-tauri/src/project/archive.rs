@@ -351,9 +351,6 @@ fn dependencies(draft: &ProjectDraft) -> Result<MediaIds, String> {
                 || fade_in
                     .checked_add(fade_out)
                     .is_none_or(|sum| sum > duration)
-                || clip
-                    .get("effects")
-                    .is_some_and(|effects| !effects.is_object())
                 || !clip["track"]
                     .as_str()
                     .is_some_and(|track| track_ids.contains(track))
@@ -1371,6 +1368,8 @@ mod tests {
             "entries":{(&unused):{"binId":"extras","tags":["可选"],"favorite":true}}, "collections":[]});
         d["media_catalog"] = catalog.clone();
         d["timeline"] = timeline("asset_first");
+        let legacy_effects = json!({"similarity":35,"blend":"screen"});
+        d["timeline"]["clips"][0]["effects"] = legacy_effects.clone();
         let lut = json!({"name":"normal.cube","size":2,"values":vec![0.5; 24]});
         let mut alt = timeline("lib_alias");
         alt["clips"][0]["effects"] = json!({"look":"custom","lut":lut});
@@ -1416,6 +1415,10 @@ mod tests {
         assert_eq!(imported.draft.assets.len(), 3);
         assert_eq!(imported.draft.media_catalog, Some(catalog));
         assert_eq!(
+            imported.draft.timeline.unwrap()["clips"][0]["effects"],
+            legacy_effects
+        );
+        assert_eq!(
             imported.draft.timeline_book.unwrap()["tabs"][1]["draft"]["timeline"]["clips"][0]
                 ["effects"]["lut"],
             lut
@@ -1430,6 +1433,33 @@ mod tests {
     }
 
     #[test]
+    fn compositing_plain_project_reopens_without_rewriting_and_rejects_bad_saves() {
+        let fixture = Fixture::new();
+        let cfg = fixture.workspace("plain");
+        let mut data = draft();
+        data["timeline"] = timeline("main");
+        put_media(&cfg, &format!("{HASH}.mp4"), b"abc");
+        data["assets"]["main"] =
+            json!({"asset_id":format!("{HASH}.mp4"),"name":"视频","kind":"video"});
+        data["timeline"]["clips"][0]["effects"] = json!({"similarity":18.5,"alphaMode":"premultiplied",
+            "blend":"difference","chromaSoftness":0,"spillSuppression":60,"invertKey":false});
+        let (id, _) = saved(&cfg, data.clone());
+        let path = locate(&cfg, &id).unwrap();
+        let (mut project, _) = read(&path, &id, OWNER).unwrap();
+        let revision = super::super::persist(&cfg, &project).unwrap().revision;
+        project.draft.timeline.as_mut().unwrap()["clips"][0]["effects"]["similarity"] = json!(101);
+        assert!(super::super::persist(&cfg, &project).is_err());
+        let (opened, actual) = read(&path, &id, OWNER).unwrap();
+        assert_eq!(actual, revision);
+        assert_eq!(opened.draft.timeline.as_ref(), Some(&data["timeline"]));
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        assert!(read(&path, &id, OWNER).is_err());
+        let dest = fixture.folder("export");
+        assert!(export_fixture(&cfg, &id, &sha256(&fs::read(&path).unwrap()), &dest).is_err());
+        assert_eq!(directory_count(&dest), 0);
+    }
+
+    #[test]
     fn nested_archive_roundtrip_keeps_motion_and_refuses_tampered_graph_before_publish() {
         let fixture = Fixture::new();
         let from = fixture.workspace("from");
@@ -1440,8 +1470,15 @@ mod tests {
         parent["clips"] = json!([]);
         parent["nested"] = json!([{"id":"card","sourceId":"child","start":0,"in":0,"duration":30}]);
         let mut child = timeline("lib_video");
-        child["graphics"] = json!([{"id":"box","kind":"shape","shape":"ellipse","color":"#ffffff","start":0,"duration":30,
-            "x":50,"y":50,"width":10,"height":20,"opacity":100,"motionPath":[{"frame":0,"x":0,"y":0}]}]);
+        child["clips"][0]["effects"] = json!({"chroma":"#00ff00","similarity":25,"chromaSoftness":37.5,
+            "spillSuppression":80,"invertKey":true,"alphaMode":"opaque","blend":"softlight"});
+        child["graphics"] = json!([
+            {"id":"label","kind":"text","text":"跟随","color":"#ffffff","fontSize":5,"align":"center",
+             "start":0,"duration":30,"x":50,"y":50,"width":10,"height":20,"opacity":100,
+             "parentId":"box","parentAnchor":{"x":-120.25,"y":150}},
+            {"id":"box","kind":"shape","shape":"ellipse","color":"#ffffff","start":0,"duration":30,
+             "x":50,"y":50,"width":10,"height":20,"opacity":100,"motionPath":[{"frame":0,"x":0,"y":0}]}
+        ]);
         data["timeline"] = parent.clone();
         data["editing"] = json!({});
         data["timeline_book"] = json!({"activeId":"root","tabs":[{"id":"root","name":"主剪辑","purpose":"当前"},
@@ -1461,6 +1498,10 @@ mod tests {
         let (reopened, actual) = read(&locate(&from, &id).unwrap(), &id, OWNER).unwrap();
         assert_eq!(actual, revision);
         assert_eq!(reopened.draft.timeline.as_ref(), Some(&parent));
+        assert_eq!(
+            reopened.draft.timeline_book.as_ref(),
+            Some(&data["timeline_book"])
+        );
         export_fixture(&from, &id, &revision, &dest).unwrap();
         let archive = only_child(&dest);
         let result = import_fixture(&to, &archive).unwrap();
@@ -1478,24 +1519,42 @@ mod tests {
         );
         assert_eq!(fs::read(media(&to, &asset_id)).unwrap(), b"abc");
         let fresh = fixture.workspace("fresh");
-        data["timeline_book"]["tabs"][1]["draft"]["timeline"]["nested"] =
-            json!([{"id":"back","sourceId":"root","start":0,"in":0,"duration":1}]);
-        let bytes = serde_json::to_vec(&data).unwrap();
         let mut manifest: Manifest =
             serde_json::from_slice(&fs::read(archive.join(MANIFEST)).unwrap()).unwrap();
-        manifest.draft_sha256 = sha256(&bytes);
-        fs::write(archive.join(DRAFT), bytes).unwrap();
-        fs::write(
-            archive.join(MANIFEST),
-            serde_json::to_vec(&manifest).unwrap(),
-        )
-        .unwrap();
-        assert!(import_fixture(&fresh, &archive).is_err());
-        for name in ["projects", "media", "staging"] {
-            assert_eq!(
-                directory_count(&Path::new(&fresh.active_root).join(name)),
-                0
-            );
+        for (pointer, key, value) in [
+            (
+                "",
+                "nested",
+                json!([{"id":"back","sourceId":"root","start":0,"in":0,"duration":1}]),
+            ),
+            ("/clips/0/effects", "alphaMode", json!("invalid")),
+            ("/clips/0/effects", "chroma", json!("../../key")),
+            ("/graphics/0", "parentId", json!("card")),
+            (
+                "/graphics/0",
+                "parentAnchor",
+                json!({"x":0,"y":0,"url":"file:///input"}),
+            ),
+            ("/graphics/1", "motionPath", json!("../input")),
+        ] {
+            let mut tampered = data.clone();
+            let source = &mut tampered["timeline_book"]["tabs"][1]["draft"]["timeline"];
+            source.pointer_mut(pointer).unwrap()[key] = value;
+            let bytes = serde_json::to_vec(&tampered).unwrap();
+            manifest.draft_sha256 = sha256(&bytes);
+            fs::write(archive.join(DRAFT), bytes).unwrap();
+            fs::write(
+                archive.join(MANIFEST),
+                serde_json::to_vec(&manifest).unwrap(),
+            )
+            .unwrap();
+            assert!(import_fixture(&fresh, &archive).is_err(), "{key}");
+            for name in ["projects", "media", "staging"] {
+                assert_eq!(
+                    directory_count(&Path::new(&fresh.active_root).join(name)),
+                    0
+                );
+            }
         }
     }
 

@@ -2,10 +2,11 @@
 const frameRates = [24, 25, 30, 50, 60] as const;
 const audioRates = [128, 192, 256, 320] as const;
 type AudioRate = (typeof audioRates)[number];
+type ProResCodec = 'prores' | 'prores4444';
 
 type VideoCodec =
   | { codec: 'h264' | 'hevc'; container: 'mp4' | 'mov'; encoder: 'auto' | 'cpu'; bitrateKbps?: number }
-  | { codec: 'prores'; container: 'mov'; encoder: 'cpu'; bitrateKbps?: never };
+  | { codec: ProResCodec; container: 'mov'; encoder: 'cpu'; bitrateKbps?: never };
 
 type VideoAudio =
   | { audio: 'aac'; audioKbps?: AudioRate }
@@ -17,6 +18,10 @@ export type DeliveryProfile =
   | { kind: 'audio'; codec: 'wav'; bitrateKbps?: never }
   | { kind: 'audio'; codec: 'mp3' | 'aac'; bitrateKbps?: AudioRate }
   | { kind: 'subtitles'; format: 'srt' | 'ass'; trackId?: string };
+
+export function isProRes(codec: unknown): codec is ProResCodec {
+  return codec === 'prores' || codec === 'prores4444';
+}
 
 function validVideoRate(rate: unknown): rate is number {
   return typeof rate === 'number' && Number.isSafeInteger(rate) && rate >= 128 && rate <= 200000;
@@ -52,9 +57,9 @@ export function profileProblem(profile: unknown): string {
   if (container !== 'mp4' && container !== 'mov') return invalid;
   if (encoder !== 'auto' && encoder !== 'cpu') return invalid;
   if (!frameRates.some((rate) => rate === fps)) return '请选择有效的导出帧率。';
-  if (codec === 'prores') {
-    if (container !== 'mov' || encoder !== 'cpu' || bitrateKbps !== undefined)
-      return 'ProRes 422 HQ 需使用 MOV 和 CPU 编码，不能指定视频码率。';
+  if (isProRes(codec)) {
+    if (container !== 'mov' || encoder !== 'cpu' || Object.hasOwn(fields, 'bitrateKbps'))
+      return 'ProRes 需使用 MOV 和 CPU 编码，不能指定视频码率。';
   } else {
     if (codec !== 'h264' && codec !== 'hevc') return invalid;
     if (bitrateKbps !== undefined && !validVideoRate(bitrateKbps))
@@ -92,11 +97,10 @@ export function estimateBytes(
   } else {
     if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width <= 0 || height <= 0) return;
     const fps = profile?.fps ?? 30;
-    // ProRes 422 HQ 按 1080p30 约 220 Mbps 等比估算。其余默认值与 videoArgs 一致。
-    const videoKbps =
-      profile?.codec === 'prores'
-        ? (220000 * width * height * fps) / (1920 * 1080 * 30)
-        : (profile?.bitrateKbps ?? Math.max(2500, Math.round((width * height * fps * 0.16) / 1000)));
+    // 按 1080p30 估算，422 HQ 约 220 Mbps，4444 约 330 Mbps，额外的 Alpha 数据量随画面变化。
+    const videoKbps = isProRes(profile?.codec)
+      ? ((profile.codec === 'prores4444' ? 330000 : 220000) * width * height * fps) / (1920 * 1080 * 30)
+      : (profile?.bitrateKbps ?? Math.max(2500, Math.round((width * height * fps * 0.16) / 1000)));
     const audioKbps =
       profile?.audio === 'none' ? 0 : profile?.audio === 'pcm' ? pcmKbps : (profile?.audioKbps ?? 192);
     totalKbps = videoKbps + audioKbps;

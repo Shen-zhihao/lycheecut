@@ -19,12 +19,13 @@ export function PreviewSettings({ fps, value, onChange, disabled, cache }: Previ
   const anchor = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   const id = useId();
-  const { proxy = false, maxSide = 720 } = value ?? {};
+  const { proxy = false, maxSide = 720, alphaView } = value ?? {};
   return (
     <>
       <Button
         ref={anchor}
         className="preview-settings-trigger"
+        data-alpha={alphaView}
         variant="ghost"
         size="sm"
         aria-label="预览设置"
@@ -32,13 +33,26 @@ export function PreviewSettings({ fps, value, onChange, disabled, cache }: Previ
         aria-expanded={open}
         aria-controls={open ? id : undefined}
         title={
-          '预览设置 · ' + (proxy ? '按需代理' : '直接预览') + ' · 长边 ' + maxSide + ' px · ' + fps + ' fps'
+          '预览设置 · ' +
+          (alphaView === 'grid'
+            ? '透明网格'
+            : alphaView === 'matte'
+              ? '黑白遮罩'
+              : proxy
+                ? '按需代理'
+                : '直接预览') +
+          ' · 长边 ' +
+          maxSide +
+          ' px · ' +
+          fps +
+          ' fps'
         }
         onClick={() => setOpen(!open)}
       >
-        <Icon name="chip" size={15} />
+        <Icon name={alphaView ? 'layers' : 'chip'} size={15} />
         <span>
-          {proxy ? '代理' : '预览'} {maxSide}
+          {alphaView === 'grid' ? '透明网格' : alphaView === 'matte' ? '黑白遮罩' : proxy ? '代理' : '预览'}{' '}
+          {maxSide}
         </span>
       </Button>
       <Popover
@@ -67,9 +81,33 @@ export function PreviewSettings({ fps, value, onChange, disabled, cache }: Previ
             label="按需代理"
             value={proxy}
             disabled={disabled}
-            onChange={(enabled) => onChange({ proxy: enabled, maxSide })}
+            onChange={(enabled) => onChange({ proxy: enabled, maxSide, alphaView })}
           />
           <p>开启后按需生成预览副本，首次准备可能需要一些时间。</p>
+          <div role="group" aria-label="透明度预览">
+            <span>透明度预览</span>
+            <div className="preview-size-options alpha-options">
+              {(
+                [
+                  [undefined, '正常'],
+                  ['grid', '透明网格'],
+                  ['matte', '黑白遮罩'],
+                ] as const
+              ).map(([mode, label]) => (
+                <Button
+                  key={label}
+                  size="sm"
+                  label={label}
+                  variant={alphaView === mode ? 'primary' : 'secondary'}
+                  disabled={disabled}
+                  aria-pressed={alphaView === mode}
+                  onClick={() => {
+                    if (alphaView !== mode) onChange({ proxy, maxSide, alphaView: mode });
+                  }}
+                />
+              ))}
+            </div>
+          </div>
           <div role="group" aria-label="预览长边（像素）">
             <span>预览长边 · px</span>
             <div className="preview-size-options">
@@ -81,7 +119,7 @@ export function PreviewSettings({ fps, value, onChange, disabled, cache }: Previ
                   aria-pressed={size === maxSide}
                   disabled={disabled}
                   onClick={() => {
-                    if (size !== maxSide) onChange({ proxy, maxSide: size });
+                    if (size !== maxSide) onChange({ proxy, maxSide: size, alphaView });
                   }}
                 >
                   {size}

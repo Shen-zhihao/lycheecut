@@ -19,10 +19,15 @@ function previewSettings(value) {
     !value ||
     typeof value.proxy !== 'boolean' ||
     ![360, 540, 720, 1080].includes(value.maxSide) ||
-    Object.keys(value).length !== 2
+    (value.alphaView !== undefined && !['grid', 'matte'].includes(value.alphaView)) ||
+    Object.keys(value).some((key) => !['proxy', 'maxSide', 'alphaView'].includes(key))
   )
     throw Error('预览设置无效，请重新选择预览清晰度。');
-  return { proxy: value.proxy, maxSide: value.maxSide };
+  return {
+    proxy: value.proxy,
+    maxSide: value.maxSide,
+    ...(value.alphaView && { alphaView: value.alphaView }),
+  };
 }
 
 // 预览按短窗口合成，密集切点时收至第 25 个输入之前。只有可无损切片的工程才分块。
@@ -272,14 +277,33 @@ function createPreviewSession(
 ) {
   const fps = timelineFps(job.timeline);
   requireGraphicText(job.timeline.graphics);
-  const video = { ...renderSize(job.timeline, true, settings.maxSide), fps };
+  const video = { ...renderSize(job.timeline, true, settings.maxSide), fps, alphaView: settings.alphaView };
+  // 现有预览代理为 4:2:0，不携带 Alpha。色键也必须按原始色值计算，避免代理压缩改变边界。
+  const originalOnly = new Set(
+    job.timeline.clips
+      .filter((clip) => {
+        const effects = clip.effects;
+        return !effects?.disabled && (effects?.chroma || effects?.alphaMode);
+      })
+      .map((clip) => clip.asset)
+  );
+  for (const [id, streams] of probes) {
+    if (
+      streams.some(
+        (item) =>
+          item.codec_type === 'video' &&
+          /^(?:yuva|gbrap|rgba|bgra|argb|abgr|ya|pal8|ayuv|vuya)/.test(item.pix_fmt ?? '')
+      )
+    )
+      originalOnly.add(id);
+  }
   // 切片检查的是合成输入的采样相位。代理已按工程帧率转成恒帧率，原片仍使用实测帧率。
   const sampling = settings.proxy
     ? new Map(
         [...probes].map(([id, streams]) => [
           id,
           streams.map((stream) =>
-            stream.codec_type === 'video'
+            stream.codec_type === 'video' && !originalOnly.has(id)
               ? { ...stream, avg_frame_rate: fps + '/1', r_frame_rate: fps + '/1' }
               : stream
           ),
@@ -314,7 +338,7 @@ function createPreviewSession(
           )
         : value
     );
-    const identity = ['preview-window-1', tool, settings, composition, assets];
+    const identity = ['preview-window-2', tool, settings, composition, assets];
     if (part.timeline.graphics?.length) identity.push(graphicIdentity(part.timeline.graphics));
     return { sources, identity: keyFor(identity) };
   });
@@ -347,7 +371,12 @@ function createPreviewSession(
     // 拆出的原声与画面必须共用同一个代理区间。其余片段按源帧对齐，远距离剪点不连带转码中间空档。
     const ranges = new Map();
     for (const clip of clips) {
-      if (assets[clip.asset].kind !== 'video' || sequenceFiles?.has(assets[clip.asset].path)) continue;
+      if (
+        assets[clip.asset].kind !== 'video' ||
+        originalOnly.has(clip.asset) ||
+        sequenceFiles?.has(assets[clip.asset].path)
+      )
+        continue;
       const key = JSON.stringify([clip.asset, clip.detachedFrom ?? clip.id]);
       const range = ranges.get(key) ?? { start: clip.in, end: 0, clips: [] };
       range.start = Math.min(range.start, clip.in);

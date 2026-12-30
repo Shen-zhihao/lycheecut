@@ -1,12 +1,13 @@
 // 本次导出的表单和业务值分开保存，允许用户在数字框里暂时留空。
-import { bitrateForTarget, type DeliveryOptions, type DeliveryProfile } from '@/domain/delivery';
+import { bitrateForTarget, isProRes, type DeliveryOptions, type DeliveryProfile } from '@/domain/delivery';
 
+type VideoProfile = Extract<DeliveryProfile, { kind: 'video' }>;
 export type Settings = {
   kind: DeliveryProfile['kind'];
   preset: string;
-  codec: 'h264' | 'hevc' | 'prores';
+  codec: VideoProfile['codec'];
   container: 'mp4' | 'mov';
-  fps: 24 | 25 | 30 | 50 | 60;
+  fps: VideoProfile['fps'];
   audio: 'aac' | 'pcm' | 'none';
   audioFormat: 'mp3' | 'aac' | 'wav';
   audioKbps: 128 | 192 | 256 | 320;
@@ -43,6 +44,12 @@ export const formats = [
   { value: 'audio', label: '仅音频' },
   { value: 'subtitles', label: '仅字幕' },
 ] as const;
+export const codecLabels: Record<Settings['codec'], string> = {
+  h264: 'H.264',
+  hevc: 'H.265',
+  prores: 'ProRes 422 HQ',
+  prores4444: 'ProRes 4444',
+};
 export const recipes = [
   { value: 'auto', label: '跟随工程', description: '自动编码 · 原画幅' },
   { value: 'vertical', label: '抖音 / 快手', description: '9:16 · 1080 × 1920' },
@@ -51,8 +58,12 @@ export const recipes = [
   { value: 'wide', label: 'B 站 / YouTube', description: '16:9 · 1920 × 1080' },
   { value: 'share', label: '小体积分享', description: '原比例 · H.265' },
   { value: 'master', label: '剪辑母版', description: '原画幅 · ProRes 422 HQ' },
+  { value: 'transparent', label: '透明母版', description: '原画幅 · ProRes 4444 · 保留透明通道' },
 ];
-export function presetOptions(value: string): { settings: Settings; size?: DeliveryOptions['size'] } {
+export function presetOptions(
+  value: string,
+  sourceFps: Settings['fps'] = defaults.fps
+): { settings: Settings; size?: DeliveryOptions['size'] } {
   const settings = { ...defaults, preset: value };
   switch (value) {
     case 'wide':
@@ -68,6 +79,17 @@ export function presetOptions(value: string): { settings: Settings; size?: Deliv
       };
     case 'master':
       return { settings: { ...settings, codec: 'prores', container: 'mov', encoder: 'cpu', audio: 'pcm' } };
+    case 'transparent':
+      return {
+        settings: {
+          ...settings,
+          codec: 'prores4444',
+          container: 'mov',
+          encoder: 'cpu',
+          audio: 'pcm',
+          fps: sourceFps,
+        },
+      };
     case 'share':
       return { settings: { ...settings, codec: 'hevc', quality: 'light' } };
     default:
@@ -113,7 +135,7 @@ export function encoding(
       : audio === 'pcm'
         ? { audio, container: 'mov' as const }
         : { audio };
-  if (codec === 'prores')
+  if (isProRes(codec))
     return { profile: { kind, codec, container: 'mov', fps, encoder: 'cpu', ...audioOptions } };
   let rate: number | undefined;
   if (quality === 'size') {

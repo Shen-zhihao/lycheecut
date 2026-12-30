@@ -117,7 +117,10 @@ function timelineCaptionASS(tracks, automation, duration, width, height, fps) {
   return [header, ...events.map(({ event }) => event), ''].join('\n');
 }
 
-function prepareDeliveryFilters(job, { work, total, sourceTotal }) {
+function prepareDeliveryFilters(
+  job,
+  { work, total, sourceTotal, alpha = job.delivery?.profile?.codec === 'prores4444' }
+) {
   const { video, audio } = job.delivery
     ? deliveryFilters(job.delivery, total, 0, job.timeline.fps)
     : { video: [], audio: [] };
@@ -141,12 +144,26 @@ function prepareDeliveryFilters(job, { work, total, sourceTotal }) {
         job.timeline.fps
       )
     );
-    video.push('settb=1/1000', 'ass=captions.ass:fontsdir=fonts', 'settb=1/' + job.timeline.fps);
+    video.push(
+      'settb=1/1000',
+      'ass=captions.ass:fontsdir=fonts' + (alpha ? ':alpha=1' : ''),
+      'settb=1/' + job.timeline.fps
+    );
   }
+  const resized =
+    job.delivery &&
+    (job.delivery.width !== job.timeline.width || job.delivery.height !== job.timeline.height);
+  if (alpha && (burnCaptions || resized)) {
+    // 缩放与 ASS 混色时先预乘，避免透明黑渗入边缘。写入母版前还原直通颜色。
+    video.unshift('format=yuva444p16le', 'premultiply=inplace=1');
+    video.push('format=yuva444p16le', 'unpremultiply=inplace=1');
+  }
+  if (alpha && job.delivery) video.push('format=yuva444p10le');
   return { video, audio, burnCaptions };
 }
 
 // 全长一次合成直接接入画面滤镜，选区由母版交付在烧录字幕后裁剪。
+// 无独立交付规格的子序列可用 options.alpha 保留透明字幕，沿用自己的中间编码格式。
 function deliveryVideoFilters(job, options) {
   return prepareDeliveryFilters(job, options).video;
 }

@@ -2,7 +2,11 @@
 import type { Editing } from '../../../../packages/renderer/runtime/editing';
 
 export const previewSizes = [360, 540, 720, 1080] as const;
-export type PreviewSettings = { proxy: boolean; maxSide: (typeof previewSizes)[number] };
+export type PreviewSettings = {
+  proxy: boolean;
+  maxSide: (typeof previewSizes)[number];
+  alphaView?: 'grid' | 'matte';
+};
 
 export function previewProcessKey(
   job: {

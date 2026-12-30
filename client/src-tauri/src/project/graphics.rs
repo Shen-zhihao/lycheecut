@@ -1,8 +1,11 @@
-//! 图文只引用已纳入当前工程的图片槽，确认所有元素可在当前工程帧率下精确保存。
+//! 校验图文时间、工程图片槽和同一时间线内的父子绑定。
+use super::compositing::color;
 use serde_json::Value;
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 
 const INVALID: &str = "图文元素格式、时间或素材引用无效，请检查图文轨。";
+const PARENT: &str = "图文只能绑定本时间线的其他图文，不能循环绑定，最多支持 8 级父子关系。";
+const MAX_PARENT_EDGES: usize = 8;
 const COMMON: &[&str] = &[
     "id",
     "kind",
@@ -18,15 +21,20 @@ const COMMON: &[&str] = &[
     "exit",
     "motionFrames",
     "motionPath",
+    "parentId",
+    "parentAnchor",
 ];
-fn color(raw: &Value) -> bool {
-    raw.as_str().is_some_and(|text| {
-        text.len() == 7 && text.starts_with('#') && text[1..].bytes().all(|b| b.is_ascii_hexdigit())
-    })
-}
+
 fn number(raw: &Value, min: f64, max: f64) -> bool {
     raw.as_f64()
         .is_some_and(|number| (min..=max).contains(&number))
+}
+
+pub(super) fn reject_binding(layer: &Value) -> Result<(), String> {
+    if layer.get("parentId").is_some() || layer.get("parentAnchor").is_some() {
+        return Err("只有图文元素可以绑定父级。".into());
+    }
+    Ok(())
 }
 
 pub(crate) fn validate(
@@ -34,7 +42,7 @@ pub(crate) fn validate(
     fps: u64,
     is_image: impl Fn(&str) -> bool,
 ) -> Result<(), String> {
-    let mut ids = BTreeSet::new();
+    let mut parents = BTreeMap::new();
     let elements = graphics
         .as_array()
         .filter(|items| items.len() <= 64)
@@ -44,9 +52,22 @@ pub(crate) fn validate(
         let id = element["id"].as_str().ok_or(INVALID)?;
         let duration = element["duration"].as_u64().ok_or(INVALID)?;
         let start = element["start"].as_u64().ok_or(INVALID)?;
+        let parent = match (fields.get("parentId"), fields.get("parentAnchor")) {
+            (None, None) => None,
+            (Some(parent), Some(anchor)) => {
+                if anchor.as_object().is_none_or(|fields| fields.len() != 2)
+                    || !number(&anchor["x"], -1800.0, 1800.0)
+                    || !number(&anchor["y"], -1800.0, 1800.0)
+                {
+                    return Err(INVALID.into());
+                }
+                Some(parent.as_str().ok_or(INVALID)?)
+            }
+            _ => return Err(INVALID.into()),
+        };
         if id.len() > 64
             || !super::valid_source_id(id)
-            || !ids.insert(id)
+            || parents.insert(id, parent).is_some()
             || duration == 0
             || start
                 .checked_add(duration)
@@ -141,6 +162,16 @@ pub(crate) fn validate(
             .any(|key| !COMMON.contains(&key.as_str()) && !extra.contains(&key.as_str()))
         {
             return Err(INVALID.into());
+        }
+    }
+    // 允许先出现子层。逐层沿父链核对，循环也必然超过边数上限。
+    for mut current in parents.values().copied() {
+        for _ in 0..MAX_PARENT_EDGES {
+            let Some(id) = current else { break };
+            current = *parents.get(id).ok_or(PARENT)?;
+        }
+        if current.is_some() {
+            return Err(PARENT.into());
         }
     }
     Ok(())

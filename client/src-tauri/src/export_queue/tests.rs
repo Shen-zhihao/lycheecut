@@ -280,6 +280,17 @@ fn background_batch_exports_real_media_while_foreground_remains_free() {
             label: label.into(),
         });
     }
+    if real.is_none() {
+        let mut job = snapshot.clone();
+        job["timeline"]["clips"][0]["effects"] = json!({"opacity":50});
+        job["delivery"] = json!({"width":160,"height":90,"x":0.5,"y":0.5,"start":0,"end":frames,
+            "profile":{"kind":"video","codec":"prores4444","container":"mov","encoder":"cpu","fps":30,"audio":"pcm"}});
+        items.push(prepare::Input {
+            job,
+            label: "透明母版".into(),
+        });
+    }
+    let expected_count = items.len();
     let prepared = prepare::prepare(
         items,
         &cfg,
@@ -343,7 +354,7 @@ fn background_batch_exports_real_media_while_foreground_remains_free() {
         thread::sleep(Duration::from_millis(25));
     }
     let saved = Ledger::open(key).unwrap();
-    assert_eq!(saved.entries.len(), 5);
+    assert_eq!(saved.entries.len(), expected_count);
     assert!(!saved.busy());
     for e in saved.entries {
         eprintln!(
@@ -369,7 +380,7 @@ fn background_batch_exports_real_media_while_foreground_remains_free() {
                     "-v",
                     "error",
                     "-show_entries",
-                    "stream=codec_name,width,height,nb_frames,duration",
+                    "stream=codec_name,codec_tag_string,pix_fmt,width,height,nb_frames,duration",
                     "-of",
                     "json",
                 ])
@@ -390,6 +401,28 @@ fn background_batch_exports_real_media_while_foreground_remains_free() {
                 assert_eq!(first["nb_frames"], n.to_string());
                 if e.row.label == "横版" {
                     assert_eq!(first["codec_name"], "hevc");
+                } else if e.row.label == "透明母版" {
+                    assert_eq!(e.path.extension().unwrap(), "mov");
+                    assert_eq!(first["codec_tag_string"], "ap4h");
+                    assert!(first["pix_fmt"].as_str().unwrap().starts_with("yuva444p"));
+                    assert_eq!(meta["streams"][1]["codec_name"], "pcm_s24le");
+                    assert!(e.row.quality.is_some());
+                    let alpha = std::process::Command::new(files.runtime.ffmpeg.as_ref().unwrap())
+                        .args(["-v", "error", "-nostdin", "-i"])
+                        .arg(&e.path)
+                        .args([
+                            "-vf",
+                            "alphaextract,scale=1:1,format=gray",
+                            "-frames:v",
+                            "1",
+                            "-f",
+                            "rawvideo",
+                            "pipe:1",
+                        ])
+                        .output()
+                        .unwrap();
+                    assert!(alpha.status.success());
+                    assert!(matches!(alpha.stdout.as_slice(), [124..=131]));
                 } else {
                     assert_eq!(
                         first["height"].as_i64().unwrap()

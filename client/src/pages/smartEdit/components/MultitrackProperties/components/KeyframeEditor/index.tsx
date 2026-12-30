@@ -11,12 +11,15 @@ import BezierEditor from '@/pages/smartEdit/components/MultitrackProperties/comp
 import CurvePreview from '@/pages/smartEdit/components/MultitrackProperties/components/KeyframeEditor/components/CurvePreview';
 import KeyframeBatch from '@/pages/smartEdit/components/MultitrackProperties/components/KeyframeEditor/components/KeyframeBatch';
 import KeyframeInput from '@/pages/smartEdit/components/MultitrackProperties/components/KeyframeEditor/components/KeyframeInput';
+import PositionPath from '@/pages/smartEdit/components/MultitrackProperties/components/KeyframeEditor/components/PositionPath';
+import TimeCurve from '@/pages/smartEdit/components/MultitrackProperties/components/KeyframeEditor/components/TimeCurve';
 import type { KeyframePreset } from '@/pages/smartEdit/components/MultitrackProperties/components/KeyframeEditor/lib/keyframes/batch';
 import {
   channelsFor,
   defaultEase,
   keyframeTrack,
   parameters,
+  type Ease,
 } from '@/pages/smartEdit/components/MultitrackProperties/components/KeyframeEditor/lib/keyframes';
 import { sampleKeyframes } from '@/pages/smartEdit/lib/timelineInteraction/runtime';
 import { useBindings } from '@/shortcuts/bindings';
@@ -47,6 +50,8 @@ export default function KeyframeEditor({
   const { clip } = editor;
   const bindings = useBindings();
   const [localPreset, setLocalPreset] = useState<KeyframePreset>();
+  const [pathOpen, setPathOpen] = useState(false);
+  const [previewEase, setPreviewEase] = useState<Ease>();
   const [selection, setSelection] = useState<{ channel: KeyframeChannel; frame?: number }>();
   const audible = hasAudio && !clip.audioDetached;
   const channels = useMemo(() => channelsFor(audioOnly, audible), [audioOnly, audible]);
@@ -71,7 +76,10 @@ export default function KeyframeEditor({
   const parameter = parameters[channel];
   const local = frame - clip.start;
   const last = clip.duration - 1;
-  const value = sampleKeyframes(points, track.frame, track.fallback);
+  const preview =
+    previewEase && active && channel !== 'volume' ? { ...active, ease: previewEase } : undefined;
+  const displayPoints = preview ? points.map((point) => (point === active ? preview : point)) : points;
+  const value = sampleKeyframes(displayPoints, track.frame, track.fallback);
   const atPoint = active?.frame === track.frame;
   const previous = visible[index - 1];
   const following = visible[index + 1];
@@ -81,6 +89,48 @@ export default function KeyframeEditor({
 
   return (
     <InspectorSection title="关键帧与曲线" marked={!!marked}>
+      {!audioOnly && (
+        <div className="keyframe-curves" role="group" aria-label="关键帧编辑方式" data-editor-shortcuts="off">
+          <Button
+            variant="bare"
+            size="sm"
+            disabled={disabled}
+            aria-pressed={!pathOpen}
+            onClick={() => setPathOpen(false)}
+          >
+            时间曲线
+          </Button>
+          <Button
+            variant="bare"
+            size="sm"
+            disabled={disabled}
+            aria-pressed={pathOpen}
+            onClick={() => setPathOpen(true)}
+          >
+            位置路径
+          </Button>
+        </div>
+      )}
+      {!audioOnly && pathOpen ? (
+        <PositionPath
+          key={[clip.id, offset, disabled].join(':')}
+          editor={editor}
+          frame={frame}
+          fps={fps}
+          disabled={disabled}
+          editCurve={(channel, frame) => {
+            setSelection({ channel, frame });
+            setPathOpen(false);
+          }}
+        />
+      ) : (
+        renderChannel()
+      )}
+    </InspectorSection>
+  );
+
+  function renderChannel() {
+    return (
       <fieldset
         className="keyframe-editor"
         disabled={disabled}
@@ -117,6 +167,16 @@ export default function KeyframeEditor({
               </strong>
             )}
           </div>
+          {channel !== 'volume' && (
+            <TimeCurve
+              key={channel}
+              editor={editor}
+              channel={channel}
+              fps={fps}
+              track={preview ? { ...track, points: displayPoints } : track}
+              select={select}
+            />
+          )}
           <div className="keyframe-ruler" role="group" aria-label="片内关键帧位置">
             {inside && (
               <span className="keyframe-playhead" aria-hidden="true" style={{ left: position(local) }} />
@@ -309,12 +369,13 @@ export default function KeyframeEditor({
                     </Button>
                   ))}
                 </div>
-                <CurvePreview start={active} end={next} channel={channel} fps={fps} />
+                <CurvePreview start={preview ?? active} end={next} channel={channel} fps={fps} />
                 {curve === 'bezier' ? (
                   <BezierEditor
                     ease={active.ease ?? defaultEase}
                     disabled={disabled}
                     change={track.setEase}
+                    onPreview={channel === 'volume' ? undefined : setPreviewEase}
                   />
                 ) : (
                   <p className="clip-note">
@@ -334,6 +395,6 @@ export default function KeyframeEditor({
           </div>
         )}
       </fieldset>
-    </InspectorSection>
-  );
+    );
+  }
 }

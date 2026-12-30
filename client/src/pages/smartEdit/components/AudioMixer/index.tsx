@@ -1,10 +1,14 @@
 // 非模态调音台与时间线共用播放头和撤销历史，电平来自本机音频工作台。
-import { useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Button, HorizontalScroll, Icon, IconButton, Selector } from '@/components/ui';
+import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Button, HorizontalScroll, Icon, IconButton, Selector, Tabs } from '@/components/ui';
 import { frameTime, type EditorPlayback } from '@/hooks/useEditorPlayback';
 import { useWorkspaceDocument } from '@/hooks/useWorkspaceDocument';
 import ChannelStrip from '@/pages/smartEdit/components/AudioMixer/components/ChannelStrip';
 import ProcessorRack from '@/pages/smartEdit/components/AudioMixer/components/ProcessorRack';
+import Equalizer from '@/pages/smartEdit/components/AudioMixer/components/Equalizer';
+import Automation from '@/pages/smartEdit/components/AudioMixer/components/Automation';
+import Routing from '@/pages/smartEdit/components/AudioMixer/components/Routing';
+import ProgramMeter from '@/pages/smartEdit/components/AudioMixer/components/ProgramMeter';
 import {
   applyMix,
   channelList,
@@ -45,6 +49,8 @@ export default function AudioMixer({
   const session = useRef<ReturnType<typeof mixerRequests> | null>(null);
   const [status, setStatus] = useState<MixerStatus>({ phase: 'waiting', message: '等待测量' });
   const [selected, setSelected] = useState<string | null>(focusTrackId ?? null);
+  const [view, setView] = useState<'effects' | 'eq' | 'automation' | 'route' | 'level'>('effects');
+  const panelId = useId();
   const { t } = editing;
   const channels = useMemo(
     () => channelList(t, editingRows(t, app.assets, app.timeMap, '')),
@@ -53,6 +59,14 @@ export default function AudioMixer({
   const current = channels.find((item) => item.id === selected) ?? channels[channels.length - 1];
   const stripOrder = JSON.stringify(channels.map(({ id }) => id));
   const { frame, playing } = playback.state;
+  const duration = Math.max(1, Math.round(app.timeMap.sourceDuration * t.fps));
+  const sourceFrame = Math.min(
+    duration - 1,
+    Math.max(0, Math.round(app.timeMap.toSource(frame / t.fps) * t.fps))
+  );
+  useLayoutEffect(() => {
+    if (rack.current) rack.current.scrollTop = 0;
+  }, [current.id, view]);
   const blocked =
     locked ||
     !app.timelineActive ||
@@ -119,7 +133,7 @@ export default function AudioMixer({
 
   // 编辑器实例和播放帧会频繁更新。仅工程内容或可用状态变化时撤销旧快照。
   useLayoutEffect(() => {
-    if (blocked || !t.clips.length) {
+    if (blocked || (!t.clips.length && !t.nested?.length)) {
       setStatus({ phase: 'idle', message: blocked ? '当前工程只读' : '时间线没有片段' });
       return;
     }
@@ -199,23 +213,89 @@ export default function AudioMixer({
               channel={channel}
               selected={current.id === channel.id}
               frame={frame}
+              sourceFrame={sourceFrame}
               fps={t.fps}
               data={status.meters?.get(channel.id)}
               loading={measuring}
               disabled={readOnly || !!channel.track?.locked}
               select={() => setSelected(channel.id)}
-              inspect={() => rack.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' })}
+              inspect={() => {
+                setView(channel.mix.mixAutomation?.length ? 'automation' : 'effects');
+                rack.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+              }}
               change={(patch) => change(channel, patch)}
             />
           ))}
         </HorizontalScroll>
-        <div ref={rack} className="mix-rack-area">
-          <ProcessorRack
-            key={current.id === null ? 'master' : 'track:' + current.id}
-            channel={current}
-            disabled={disabled}
-            change={(patch) => change(current, patch)}
+        <div className="mix-rack-area">
+          <Tabs
+            label="混音工具"
+            size="sm"
+            panelId={panelId}
+            value={view}
+            onChange={setView}
+            items={[
+              { value: 'effects', label: '效果' },
+              { value: 'eq', label: '均衡' },
+              { value: 'automation', label: '自动化' },
+              { value: 'route', label: '路由' },
+              { value: 'level', label: '响度' },
+            ]}
           />
+          <div
+            id={panelId}
+            ref={rack}
+            role="tabpanel"
+            className="mix-rack-content"
+            key={current.id === null ? 'master' : 'strip:' + current.id}
+          >
+            {view === 'effects' && (
+              <ProcessorRack
+                channel={current}
+                disabled={disabled}
+                openEq={() => setView('eq')}
+                change={(patch) => change(current, patch)}
+              />
+            )}
+            {view === 'eq' && (
+              <Equalizer
+                value={current.mix.equalizer}
+                disabled={disabled || !!current.mix.bypass}
+                onChange={(equalizer) => change(current, { equalizer })}
+              />
+            )}
+            {view === 'automation' && (
+              <Automation
+                channel={current}
+                frame={sourceFrame}
+                duration={duration}
+                fps={t.fps}
+                disabled={disabled || playing}
+                seek={(point) => {
+                  if (playback.mediaReady) {
+                    playback.command('pause');
+                    playback.seek(Math.round(app.timeMap.toOutput(point / t.fps) * t.fps));
+                  }
+                }}
+                change={(patch) => change(current, patch)}
+              />
+            )}
+            {view === 'route' && (
+              <Routing
+                channel={current}
+                timeline={t}
+                disabled={disabled}
+                change={(patch) => change(current, patch)}
+                select={setSelected}
+                commit={(next) => {
+                  if (!disabled) app.setTimeline((before) => (before === t ? next : before));
+                }}
+              />
+            )}
+            {view === 'level' && (
+              <ProgramMeter report={status.loudness} seconds={frame / t.fps} loading={measuring} />
+            )}
+          </div>
         </div>
       </div>
       <div className="mix-footer">
@@ -238,7 +318,7 @@ export default function AudioMixer({
             icon={<Icon name="refresh" />}
             size="sm"
             variant="ghost"
-            disabled={blocked || measuring || !t.clips.length}
+            disabled={blocked || measuring || (!t.clips.length && !t.nested?.length)}
             onClick={() => void session.current?.run()}
           />
         )}

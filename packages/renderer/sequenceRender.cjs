@@ -20,7 +20,7 @@ function allocate(prefix, occupied) {
   };
 }
 
-function materialize(source, layers, media, assets, probes) {
+function materialize(source, layers, media, assets, probes, alpha, audioOnly) {
   const { nested = [], sequenceSources, ...timeline } = source.timeline;
   const tracks = [...timeline.tracks];
   const clips = [...timeline.clips];
@@ -31,7 +31,7 @@ function materialize(source, layers, media, assets, probes) {
   for (const [index, instance] of nested.entries()) {
     const { sourceId, start, in: from, duration, muted, disabled, volumeDb } = instance;
     if (disabled) continue;
-    const { asset, slot, streams } = media.get(sourceId);
+    const { asset, slot, streams } = media.get(sourceId).get(!audioOnly && (instance.transparent ?? alpha));
     bound[slot] = asset;
     probes.set(slot, streams);
     const lane = first + layers[index];
@@ -57,7 +57,7 @@ function materialize(source, layers, media, assets, probes) {
   };
 }
 
-async function inspectSequence(file, timeline, total, sound, signal) {
+async function inspectSequence(file, timeline, total, sound, signal, alpha) {
   const text = await runMediaTool(
     process.env.LIKEAI_FFPROBE || 'ffprobe',
     [
@@ -79,6 +79,7 @@ async function inspectSequence(file, timeline, total, sound, signal) {
   if (
     streams.length !== (sound ? 2 : 1) ||
     picture?.codec_type !== 'video' ||
+    (alpha && (picture.codec_name !== 'png' || picture.pix_fmt !== 'rgba')) ||
     picture.width !== timeline.width ||
     picture.height !== timeline.height ||
     Number(picture.nb_frames) !== total ||
@@ -100,7 +101,7 @@ async function inspectSequence(file, timeline, total, sound, signal) {
     },
   };
 }
-async function renderSequence(job, { sourceTotal, total }, probes, work, signal, report) {
+async function renderSequence(job, { sourceTotal, total }, probes, work, signal, report, alpha) {
   const { timeline, editing } = job;
   const { width, height, fps } = timeline;
   const map = createTimeMap(editing.automation, sourceTotal / fps, fps);
@@ -109,10 +110,10 @@ async function renderSequence(job, { sourceTotal, total }, probes, work, signal,
   const { inputs, graph } = compositionGraph(job, probes, map, total, {
     work,
     prepared,
-    video: { width, height, fps, losslessRgb: true },
+    video: { width, height, fps, losslessRgb: true, alpha },
     videoOnly: !sound,
   });
-  const filters = deliveryVideoFilters(job, { work, sourceTotal, total });
+  const filters = deliveryVideoFilters(job, { work, sourceTotal, total, alpha });
   if (filters.length) graph.push('[video]' + filters.join(',') + '[captioned]');
   fs.writeFileSync(path.join(work, 'sequence.graph'), graph.join(';\n'), { flag: 'wx', mode: 0o600 });
   const file = path.join(work, 'sequence.mov');
@@ -131,20 +132,13 @@ async function renderSequence(job, { sourceTotal, total }, probes, work, signal,
       '-1',
       '-map_chapters',
       '-1',
-      '-c:v',
-      'libx264rgb',
-      '-preset',
-      'ultrafast',
-      '-crf',
-      '0',
+      ...(alpha
+        ? ['-c:v', 'png', '-compression_level', '1']
+        : ['-c:v', 'libx264rgb', '-preset', 'ultrafast', '-crf', '0', '-g', String(fps), '-bf', '0']),
       '-threads:v',
       '2',
-      '-g',
-      String(fps),
-      '-bf',
-      '0',
       '-pix_fmt',
-      'rgb24',
+      alpha ? 'rgba' : 'rgb24',
       '-video_track_timescale',
       '48000',
       '-movie_timescale',
@@ -165,41 +159,95 @@ async function renderSequence(job, { sourceTotal, total }, probes, work, signal,
       report: (percent) => report({ stage: 'prepare', percent }),
     }
   );
-  return inspectSequence(file, timeline, total, sound, signal);
+  return inspectSequence(file, timeline, total, sound, signal, alpha);
+}
+
+async function renderSequenceAudio(job, { sourceTotal, total }, probes, work, signal) {
+  const fps = job.timeline.fps;
+  const map = createTimeMap(job.editing.automation, sourceTotal / fps, fps);
+  const sound = hasSound(job.timeline, probes, map, 0, total);
+  const file = path.join(work, 'sequence.wav');
+  if (sound) {
+    const { inputs, graph } = compositionGraph(job, probes, map, total, { work });
+    fs.writeFileSync(path.join(work, 'audio.graph'), graph.join(';'), { flag: 'wx', mode: 0o600 });
+    await runMediaTool(
+      process.env.LIKEAI_FFMPEG || 'ffmpeg',
+      [
+        ...inputs,
+        '-xerror',
+        '-n',
+        '-/filter_complex',
+        'audio.graph',
+        '-map',
+        '[audio]',
+        '-c:a',
+        'pcm_f32le',
+        '-ar',
+        '48000',
+        '-ac',
+        '2',
+        '-rf64',
+        'auto',
+        file,
+      ],
+      { signal, cwd: work, label: '子序列混音' }
+    );
+  }
+  return {
+    asset: { path: file, kind: 'video', has_audio: sound, duration: total / fps },
+    streams: sound ? [{ codec_type: 'audio', duration: total / fps }] : [],
+  };
 }
 
 async function prepareSequences(
   job,
   { order, layers },
   probes,
-  { work, signal, report, requireCaptionRenderer, sequenceFiles }
+  { work, signal, report, requireCaptionRenderer, sequenceFiles, audioOnly = false, previewAlpha = false }
 ) {
   const media = new Map();
+  const alpha = !audioOnly && (previewAlpha || job.delivery?.profile?.codec === 'prores4444');
   const slot = allocate('sequence_', new Set(Object.keys(job.assets)));
   // 禁用分支仍须通过引用、时长和素材校验。反向遍历拓扑序，只编码最终需要显示的节点。
-  const needed = new Set();
-  function includeChildren(timeline) {
-    for (const item of timeline.nested ?? []) if (!item.disabled) needed.add(item.sourceId);
+  const needed = new Map();
+  function includeChildren(timeline, parentAlpha) {
+    for (const item of timeline.nested ?? []) {
+      if (item.disabled) continue;
+      const modes = needed.get(item.sourceId) ?? new Set();
+      modes.add(!audioOnly && (item.transparent ?? parentAlpha));
+      needed.set(item.sourceId, modes);
+    }
   }
-  includeChildren(job.timeline);
-  for (const [id, source] of [...order].reverse()) if (needed.has(id)) includeChildren(source.timeline);
+  includeChildren(job.timeline, alpha);
+  for (const [id, source] of [...order].reverse())
+    for (const mode of needed.get(id) ?? []) includeChildren(source.timeline, mode);
   const active = [...order].filter(([id]) => needed.has(id));
-  if (active.some(([, source]) => source.subtitles && hasVisibleCaptions(source.editing)))
+  if (!audioOnly && active.some(([, source]) => source.subtitles && hasVisibleCaptions(source.editing)))
     await requireCaptionRenderer(signal);
   for (const [id, source] of active) {
-    signal.throwIfAborted();
-    const child = materialize(source, source.layers, media, job.assets, probes);
-    const dir = fs.mkdtempSync(path.join(work, 'child-'));
-    const encoded = await renderSequence(child, source, probes, dir, signal, report);
-    if (sequenceFiles) {
-      const files = new Set();
-      for (const asset of Object.values(child.assets)) {
-        for (const file of sequenceFiles.get(asset.path) ?? [asset.path]) files.add(file);
+    const versions = new Map();
+    media.set(id, versions);
+    for (const mode of needed.get(id)) {
+      signal.throwIfAborted();
+      const child = materialize(source, source.layers, media, job.assets, probes, mode, audioOnly);
+      const dir = fs.mkdtempSync(path.join(work, 'child-'));
+      const encoded = audioOnly
+        ? await renderSequenceAudio(child, source, probes, dir, signal)
+        : await renderSequence(child, source, probes, dir, signal, report, mode);
+      if (sequenceFiles) {
+        const files = new Set();
+        for (const asset of Object.values(child.assets)) {
+          for (const file of sequenceFiles.get(asset.path) ?? [asset.path]) files.add(file);
+        }
+        sequenceFiles.set(encoded.asset.path, files);
       }
-      sequenceFiles.set(encoded.asset.path, files);
+      versions.set(mode, { ...encoded, slot: slot() });
     }
-    media.set(id, { ...encoded, slot: slot() });
   }
-  return { ...job, ...materialize(job, layers, media, job.assets, probes), preferFfmpeg: true };
+  return {
+    ...job,
+    ...materialize(job, layers, media, job.assets, probes, alpha, audioOnly),
+    preferFfmpeg: true,
+  };
 }
 module.exports = { prepareSequences };

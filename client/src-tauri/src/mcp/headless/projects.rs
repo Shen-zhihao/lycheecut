@@ -129,6 +129,11 @@ impl Active {
             let source_end = clip["in"].as_u64().ok_or(BUSY)?
                 + clip["sourceDuration"].as_u64().unwrap_or(end - start);
             let muted = timeline["master"]["muted"] == true
+                || timeline["master"]["buses"].as_array().is_some_and(|buses| {
+                    buses
+                        .iter()
+                        .any(|bus| bus["id"] == row["busId"] && bus["muted"] == true)
+                })
                 || row["muted"] == true
                 || (solo && row["solo"] != true)
                 || clip["audioMuted"] == true

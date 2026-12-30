@@ -1,5 +1,5 @@
 // 由素材选段生成一次可撤销的上轨候选，覆盖候选同时给出受影响范围。
-import { transcriptSource, type FrameRange, type MultitrackTimeline } from '@/domain/multitrack';
+import { shiftMix, transcriptSource, type FrameRange, type MultitrackTimeline } from '@/domain/multitrack';
 import {
   emptyTimeline,
   snapFrame,
@@ -200,6 +200,16 @@ export function placeSource(
       ? planTrackEdits(timeline, assets, targets, mode, start, duration)
       : undefined;
   if (trackEdits) next.clips = trackEdits.clips;
+  if (mode === 'insert')
+    Object.assign(
+      next,
+      shiftMix(
+        next,
+        [{ start, end: start, insert: duration }],
+        new Set(targets.map((item) => item.id)),
+        !!trackEdits?.affectsProgram
+      )
+    );
   if (next.clips.length + targets.length > timelineLimits.clips)
     throw Error('上轨后将超过 1000 个片段，请先减少片段。');
   const max = timeline.fps * timelineLimits.projectSeconds;

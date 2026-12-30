@@ -15,6 +15,7 @@ const { planDelivery, originalDelivery, exportExtension, estimateBytes, bitrateF
 const source = { width: 1920, height: 1080, fps: 30 };
 const video = { kind: 'video', codec: 'h264', container: 'mp4', fps: 30, audio: 'aac', encoder: 'auto' };
 const prores = { ...video, codec: 'prores', container: 'mov', encoder: 'cpu', audio: 'pcm' };
+const transparent = { ...prores, codec: 'prores4444' };
 const wav = { kind: 'audio', codec: 'wav' };
 const subtitles = { kind: 'subtitles', format: 'srt' };
 function plan(profile) {
@@ -23,7 +24,7 @@ function plan(profile) {
 
 test('原设置不生成交付参数，单独设置规格会复制到全片，不影响工程及原选项', () => {
   assert.equal(plan(undefined).value, undefined);
-  for (const profile of [video, prores, wav, subtitles]) {
+  for (const profile of [video, prores, transparent, wav, subtitles]) {
     const result = plan(profile);
     assert.equal(result.problem, '');
     assert.deepEqual(result.value, {
@@ -70,6 +71,9 @@ test('扩展名按容器和独立流格式确定，AAC 用 m4a，码率允许枚
     [{ ...video, bitrateKbps: 128, audio: 'none' }, 'mp4'],
     [{ ...video, container: 'mov', audio: 'pcm' }, 'mov'],
     [prores, 'mov'],
+    [transparent, 'mov'],
+    [{ ...transparent, audio: 'aac', audioKbps: 256 }, 'mov'],
+    [{ ...transparent, audio: 'none' }, 'mov'],
     [wav, 'wav'],
     [{ kind: 'audio', codec: 'mp3' }, 'mp3'],
     [{ kind: 'audio', codec: 'aac' }, 'm4a'],
@@ -106,6 +110,11 @@ test('不合法的字段、组合及数值阻止生成交付参数，不能静�
     { ...prores, encoder: 'auto' },
     { ...prores, bitrateKbps: 50000 },
     { ...prores, audioKbps: 128 },
+    { ...transparent, audio: 'none', container: 'mp4' },
+    { ...transparent, encoder: 'auto' },
+    { ...transparent, bitrateKbps: 50000 },
+    { ...transparent, audioKbps: 128 },
+    { ...transparent, alpha: true },
     { ...wav, bitrateKbps: 192 },
     { ...wav, codec: 'flac' },
     { kind: 'audio', codec: 'mp3', bitrateKbps: 0 },
@@ -127,6 +136,7 @@ test('体积估算按默认画面码率、AAC、无声、24 位双声道及 ProR
   assert.equal(estimateBytes({ ...video, codec: 'hevc', bitrateKbps: 8000 }, 1920, 1080, 10), 10393600);
   assert.equal(estimateBytes({ ...video, bitrateKbps: 7680, audioKbps: 320 }, 1920, 1080, 10), 10150000);
   assert.equal(estimateBytes(prores, 1920, 1080, 10), 282048200);
+  assert.equal(estimateBytes(transparent, 1920, 1080, 10), 421610700);
   assert.equal(estimateBytes({ ...prores, audio: 'none', fps: 60 }, 3840, 2160, 5), 1116500000);
   assert.equal(estimateBytes(wav, 1920, 1080, 10), 2923200);
   assert.equal(estimateBytes({ kind: 'audio', codec: 'mp3', bitrateKbps: 320 }, 1920, 1080, 10), 406000);

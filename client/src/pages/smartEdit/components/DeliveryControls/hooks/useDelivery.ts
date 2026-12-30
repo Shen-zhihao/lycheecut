@@ -109,7 +109,7 @@ export function useDelivery(app: EditorController) {
   }
   function choosePreset(value: string) {
     framing.clear();
-    const next = presetOptions(value);
+    const next = presetOptions(value, source.fps);
     setSettings(next.settings);
     setOptions((current) => ({ ...current, size: next.size, offset: 0.5 }));
   }

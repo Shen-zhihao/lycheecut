@@ -45,7 +45,13 @@ export default function SequencePanel({
   const active = instances.find((item) => item.id === activeId) ?? (canAdd ? undefined : instances.at(-1));
   const index = active ? instances.indexOf(active) : -1;
   const draft = {
-    ...(active ?? { sourceId: first?.id ?? '', start: frame, in: 0, duration: first?.frames ?? 0 }),
+    ...(active ?? {
+      sourceId: first?.id ?? '',
+      start: frame,
+      in: 0,
+      duration: first?.frames ?? 0,
+      transparent: true,
+    }),
     ...changes,
   };
   const source = choices.find((item) => item.id === draft.sourceId);
@@ -60,6 +66,7 @@ export default function SequencePanel({
     active.duration === draft.duration &&
     (active.volumeDb ?? 0) === (draft.volumeDb ?? 0) &&
     Boolean(active.muted) === Boolean(draft.muted) &&
+    active.transparent === draft.transparent &&
     Boolean(active.disabled) === Boolean(draft.disabled);
   const readOnly = locked || !source || Boolean(choiceProblem(source));
   const saveDisabled = readOnly || Boolean(problem || unchanged) || (!active && !canAdd);
@@ -303,6 +310,12 @@ export default function SequencePanel({
               disabled={readOnly}
               value={Boolean(draft.muted)}
               onChange={(value) => setChanges({ ...changes, muted: value })}
+            />
+            <Switch
+              label="透明背景"
+              disabled={readOnly}
+              value={draft.transparent === true}
+              onChange={(transparent) => setChanges({ ...changes, transparent })}
             />
           </div>
           {problem ? (

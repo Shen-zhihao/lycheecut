@@ -17,7 +17,7 @@ const hooks = registerHooks({
 });
 after(() => hooks.deregister());
 const { gradeFilters } = await import('@/packages/renderer/clipGrade.cjs');
-const { makeRender } = await import('@/packages/renderer/clipRender.cjs');
+const { compositionGraph, makeRender } = await import('@/packages/renderer/clipRender.cjs');
 const { createTimeMap } = await import('@/packages/renderer/runtime/automation.js');
 const { emptyTimeline, validateColorGrade, gradeCurve, maxGradePoints } = await import('@/domain/timeline');
 const { readTimeline } = await import('@/domain/timelineBook/index.ts');
@@ -192,6 +192,13 @@ test('拒绝滤镜注入和非有限值，非法尺寸、稀疏或越界的 LUT 
     for (const effects of [
       { chroma: '#00ff00' + injected },
       { chroma: '#ffaa00', similarity: injected },
+      { chroma: '#00ff00', chromaSoftness: -1 },
+      { chroma: '#00ff00', chromaSoftness: injected },
+      { chroma: '#00ff00', spillSuppression: 101 },
+      { chroma: '#00ff00', spillSuppression: NaN },
+      { chroma: '#00ff00', invertKey: 1 },
+      { alphaMode: 'auto' },
+      { blend: injected },
       { shadows: injected },
       { look: injected },
       { mask: injected },
@@ -258,6 +265,56 @@ test('先按原色抠像，再叠加遮罩与黑白预设，透明像素和末�
   assert.ok(pixel(combined, 24, 0)[3] > 0 && pixel(combined, 24, 0)[3] < 117);
 });
 
+test('色键保留旧预设的八级过渡，零柔化为硬边，反选只反转键控权重', () => {
+  const input = Buffer.from(solid);
+  const key = { chroma: '#00ff00', similarity: 10 };
+  const distances = [0, 44, 48, 60, 80, 105, 220];
+  input.set(distances.flatMap((distance) => [distance, 255, 0, 150]));
+  input.set([0, 255, 0, 0], distances.length * 4);
+  const legacy = render(key, input);
+  const hard = render({ ...key, chromaSoftness: 0 }, input);
+  const soft = render({ ...key, chromaSoftness: 40 }, input);
+  const inverted = render({ ...key, chromaSoftness: 40, invertKey: true }, input);
+  assert.deepEqual(
+    distances.map((_, x) => pixel(legacy, x)[3]),
+    [0, 0, 72, 150, 150, 150, 150]
+  );
+  assert.deepEqual(
+    distances.map((_, x) => pixel(hard, x)[3]),
+    [0, 0, 150, 150, 150, 150, 150]
+  );
+  const samples = distances.map((_, x) => pixel(soft, x)[3]);
+  assert.equal(samples[1], 0);
+  assert.equal(samples.at(-1), 150);
+  for (let x = 2; x < samples.length; x++) assert.ok(samples[x] > samples[x - 1], samples.join());
+  samples.forEach((sample, x) => assert.equal(sample + pixel(inverted, x)[3], 150));
+  assert.equal(pixel(inverted, distances.length)[3], 0);
+});
+
+test('溢色抑制跟随绿、蓝、红、黄和自定义幕色，保留灰色、异色和原始键控结果', () => {
+  for (const [chroma, source, expected, unrelated] of [
+    ['#00ff00', [40, 190, 40], [40, 40, 40], [60, 30, 180]],
+    ['#0000ff', [40, 40, 190], [40, 40, 40], [60, 180, 30]],
+    ['#ff0000', [190, 40, 40], [40, 40, 40], [30, 180, 60]],
+    ['#ffff00', [190, 190, 40], [40, 40, 40], [40, 40, 190]],
+    ['#f07800', [192, 116, 40], [40, 40, 40], [40, 40, 190]],
+  ]) {
+    const input = Buffer.from(solid);
+    input.set([...source, 180, ...unrelated, 144, 128, 128, 128, 199]);
+    const key = { chroma, similarity: 10, chromaSoftness: 50 };
+    const original = render(key, input);
+    const half = render({ ...key, spillSuppression: 50 }, input);
+    const full = render({ ...key, spillSuppression: 100 }, input);
+    assert.ok(original[3] > 0 && original[3] < 180);
+    assert.deepEqual(pixel(half), [...source.map((v, i) => (v + expected[i]) / 2), original[3]]);
+    assert.deepEqual(pixel(full), [...expected, original[3]]);
+    assert.deepEqual(pixel(full, 1), pixel(original, 1));
+    assert.deepEqual(pixel(full, 2), pixel(original, 2));
+    assert.deepEqual(alpha(full), alpha(original));
+  }
+  assert.deepEqual(render({ chroma: '#808080', spillSuppression: 100 }), render({ chroma: '#808080' }));
+});
+
 test('颗粒逐帧变化，三色通道有变化且所有 Alpha 样本保持不变', () => {
   const input = Buffer.concat([ramp, ramp]);
   const output = render({ grain: 80 }, input);
@@ -266,6 +323,24 @@ test('颗粒逐帧变化，三色通道有变化且所有 Alpha 样本保持不�
     assert.ok(output.some((value, i) => i % 4 === channel && value !== input[i]));
   }
   assert.deepEqual(alpha(output), alpha(input));
+});
+
+test('预乘输入只还原一次，透明黑、低透明度和饱和色不溢出', () => {
+  const input = Buffer.from(solid);
+  input.set([3, 2, 4, 0, 1, 2, 3, 2, 96, 48, 24, 128, 80, 16, 24, 255]);
+  const filters = gradeFilters({ alphaMode: 'premultiplied' }, options);
+  const output = renderFilters(filters, input, options);
+  assert.deepEqual(pixel(output), [0, 0, 0, 0]);
+  assert.deepEqual(pixel(output, 1), [128, 255, 255, 2]);
+  assert.deepEqual(pixel(output, 2), [191, 96, 48, 128]);
+  assert.deepEqual(pixel(output, 3), [80, 16, 24, 255]);
+  assert.deepEqual(alpha(output), alpha(input));
+  // 较旧的 FFmpeg 不支持输入透明度标记，也没有自动转换行为。
+  const supported = execFileSync(ffmpeg, ['-hide_banner', '-h', 'filter=setparams'], { encoding: 'utf8' });
+  if (supported.includes('alpha_mode')) {
+    const tagged = ['setparams=alpha_mode=premultiplied', ...filters, 'format=rgba:alpha_modes=straight'];
+    assert.deepEqual(pixel(renderFilters(tagged, input, options), 2), pixel(output, 2));
+  }
 });
 
 const identity = [
@@ -284,6 +359,307 @@ function closePixel(actual, expected) {
     assert.ok(Math.abs(actual[channel] - expected[channel]) <= 1, `${actual} ≠ ${expected}`);
   }
 }
+
+// 每条轨道用一张自制透明图或一段无损视频，直接解码合成图的 [video]，保留逐帧的颜色和透明度。
+function compose(
+  work,
+  layers,
+  { total = 6, alpha = true, prores = false, adjustments, bufferedFrames } = {}
+) {
+  const assets = {};
+  const tracks = [];
+  const fps = 30;
+  const config = { cwd: work, timeout: 10000 };
+  const clips = layers.map(({ color, pixels, frames, sourceWidth = width, ...clip }, index) => {
+    const id = `layer${index}`;
+    const path = join(work, id + (frames ? '.mkv' : '.pam'));
+    if (frames) {
+      const input = Buffer.concat(frames.map((rgba) => Buffer.alloc(frameBytes, Buffer.from(rgba))));
+      execFileSync(
+        ffmpeg,
+        [
+          '-v',
+          'error',
+          '-y',
+          '-f',
+          'rawvideo',
+          '-pix_fmt',
+          'rgba',
+          '-s',
+          `${width}x${height}`,
+          '-framerate',
+          String(fps),
+          '-i',
+          'pipe:0',
+          '-c:v',
+          'ffv1',
+          '-pix_fmt',
+          'bgra',
+          path,
+        ],
+        { ...config, input }
+      );
+    } else {
+      const header = Buffer.from(
+        `P7\nWIDTH ${sourceWidth}\nHEIGHT ${height}\nDEPTH 4\nMAXVAL 255\nTUPLTYPE RGB_ALPHA\nENDHDR\n`
+      );
+      writeFileSync(
+        path,
+        Buffer.concat([header, pixels ?? Buffer.alloc(sourceWidth * height * 4, Buffer.from(color))])
+      );
+    }
+    assets[id] = { kind: frames ? 'video' : 'image', path };
+    tracks.push({ id, kind: 'video', muted: false, hidden: false });
+    return {
+      id,
+      track: id,
+      asset: id,
+      in: 0,
+      start: 0,
+      duration: total,
+      fade_in: 0,
+      fade_out: 0,
+      volume_db: 0,
+      ...clip,
+    };
+  });
+  const timeline = { version: 1, width, height, fps, tracks, clips, adjustments };
+  const map = createTimeMap(undefined, total / fps);
+  const { inputs, graph } = compositionGraph({ timeline, assets }, new Map(), map, total, {
+    work,
+    videoOnly: true,
+    video: { width, height, fps, alpha, prores, losslessRgb: !prores },
+  });
+  const output = execFileSync(
+    ffmpeg,
+    [
+      ...(bufferedFrames ? ['-filter_buffered_frames', String(bufferedFrames)] : []),
+      ...inputs,
+      '-filter_complex',
+      graph.join(';'),
+      '-map',
+      '[video]',
+      '-threads',
+      '1',
+      '-fps_mode',
+      'passthrough',
+      '-pix_fmt',
+      'rgba',
+      '-f',
+      'rawvideo',
+      'pipe:1',
+    ],
+    config
+  );
+  assert.equal(output.length, frameBytes * total);
+  return (frame, x = width / 2, y = height / 2) => pixel(output, x, frame * height + y);
+}
+
+test('半透明素材经过色轮、旋转与缩放后仍保留源透明度，透明边缘不变成黑色填充', () => {
+  withWork((work) => {
+    const color = [130, 60, 25, 128];
+    const rotation = {
+      rotation: 14,
+      scale: 65,
+      opacity: 75,
+      look: 'warm',
+      mask: 'round',
+      feather: 8,
+      grain: 10,
+    };
+    const result = compose(work, [{ color, effects: rotation }]);
+    assert.ok(Math.abs(result(1)[3] - 96) <= 2, JSON.stringify(result(1)));
+    assert.equal(result(3, 0, 0)[3], 0);
+    const zoom = compose(work, [{ color, effects: { scale: 125, look: 'warm', opacity: 70 } }]);
+    assert.ok(Math.abs(zoom(0)[3] - 90) <= 2, JSON.stringify(zoom(0)));
+    const grade = compose(work, [{ color, effects: { colorGrade: redShift, opacity: 50 } }]);
+    assert.ok(Math.abs(grade(0)[3] - 64) <= 2, JSON.stringify(grade(0)));
+  });
+});
+
+test('透明视频按源入点和时间线位置合成，片尾与空隙不重复末帧，普通输出铺黑底', () => {
+  withWork((work) => {
+    const frames = [
+      [255, 0, 0, 255],
+      [184, 30, 40, 128],
+      [0, 12, 220, 55],
+      [40, 210, 10, 200],
+    ];
+    const layer = { frames, in: 1, start: 2, duration: 3 };
+    const result = compose(work, [layer]);
+    for (const frame of [0, 1, 5]) assert.deepEqual(result(frame), [0, 0, 0, 0]);
+    for (const frame of [2, 3, 4]) closePixel(result(frame), frames[frame - 1]);
+    const end = compose(work, [{ ...layer, start: 3 }], { prores: true });
+    closePixel(end(5), frames[3]);
+    const flat = compose(work, [layer], { alpha: false });
+    assert.deepEqual(flat(1), [0, 0, 0, 255]);
+    closePixel(flat(2), [92, 15, 20, 255]);
+    assert.deepEqual(flat(5), [0, 0, 0, 255]);
+  });
+});
+
+test('预乘素材还原直通色后抠像，忽略源透明度只针对原图，不填满画幅、键或蒙版', () => {
+  withWork((work) => {
+    const layer = { color: [96, 48, 24, 128], effects: { alphaMode: 'premultiplied' } };
+    closePixel(compose(work, [layer])(0), [191, 96, 48, 128]);
+    const key = { ...layer.effects, chroma: '#bf6030', similarity: 1 };
+    assert.equal(compose(work, [{ ...layer, effects: key }])(0)[3], 0);
+    const sourceWidth = height;
+    const pixels = Buffer.alloc(sourceWidth * height * 4, Buffer.from([120, 80, 32, 0]));
+    pixels.set([0, 255, 0, 0], (sourceWidth * 12 + 12) * 4);
+    const effects = { alphaMode: 'opaque', chroma: '#00ff00', mask: 'round', opacity: 50 };
+    const output = compose(work, [{ pixels, sourceWidth, effects }]);
+    assert.equal(output(0, 2)[3], 0);
+    assert.equal(output(0)[3], 0);
+    closePixel(output(0, 18), [120, 80, 32, 128]);
+    assert.equal(compose(work, [{ ...layer, effects: { ...effects, mask: 'circle' } }])(0, 1)[3], 0);
+  });
+});
+
+test('十种混合按底图和前景的 RGB 通道计算，保留入点、出点及半透明前景', () => {
+  withWork((work) => {
+    const backdrop = { color: [64, 96, 192, 255] };
+    const source = { color: [192, 64, 32, 128], start: 2, duration: 3 };
+    const colors = {
+      normal: [192, 64, 32],
+      screen: [208, 136, 200],
+      multiply: [48, 24, 24],
+      overlay: [96, 48, 145],
+      darken: [64, 64, 32],
+      lighten: [192, 96, 192],
+      addition: [255, 160, 224],
+      difference: [128, 32, 160],
+      softlight: [86, 64, 154],
+      hardlight: [161, 48, 48],
+      exclusion: [160, 112, 176],
+    };
+    for (const [blend, rgb] of Object.entries(colors)) {
+      const layer = { ...source, effects: { blend } };
+      const output = compose(work, [backdrop, layer], { alpha: false });
+      const expected = rgb.map((v, i) => Math.round((v * 128 + backdrop.color[i] * 127) / 255));
+      for (const frame of [1, 5]) closePixel(output(frame), backdrop.color);
+      for (const frame of [2, 4]) closePixel(output(frame), [...expected, 255]);
+      const clear = compose(work, [layer]);
+      closePixel(clear(4), source.color);
+      assert.equal(clear(5)[3], 0);
+    }
+  });
+});
+
+test('半透明底图只在重叠区域参与混合，调整图层、缩放和局部蒙版保留覆盖率', () => {
+  withWork((work) => {
+    const under = { color: [64, 96, 192, 128] };
+    const top = { color: [192, 64, 32, 128], start: 2, duration: 4 };
+    const normal = compose(work, [under, top]);
+    closePixel(normal(2), [149, 75, 85, 192]);
+    const points = [
+      { x: 0, y: 0 },
+      { x: 50, y: 0 },
+      { x: 50, y: 100 },
+      { x: 0, y: 100 },
+    ];
+    const regionMask = { mode: 'cutout', points, inverted: false, feather: 0 };
+    const effects = { blend: 'overlay', scale: 125, regionMask };
+    const adjustments = [{ start: 3, duration: 2, effects: { look: 'warm', saturation: 1, grain: 10 } }];
+    const result = compose(work, [under, { ...top, effects }], { adjustments });
+    closePixel(result(1, 12), under.color);
+    closePixel(result(2, 12), [117, 69, 123, 192]);
+    closePixel(result(5, 12), [117, 69, 123, 192]);
+    closePixel(result(5, 36), under.color);
+    assert.equal(result(3, 12)[3], 192);
+    assert.equal(result(3, 36)[3], 128);
+    assert.ok(result(3, 12)[0] > result(2, 12)[0]);
+  });
+});
+
+test('同帧混合动态透明视频与变化的底图，保留延迟入场的第一帧和单帧片尾', () => {
+  withWork((work) => {
+    const frames = [
+      [240, 60, 30, 192],
+      [32, 72, 8, 0],
+      [144, 80, 240, 255],
+    ];
+    const source = { frames, start: 3, duration: 3, effects: { blend: 'multiply' } };
+    const back = { frames: Array.from({ length: 6 }, (_, i) => [120, 80, 45, i === 3 ? 0 : 255]) };
+    const full = compose(work, [back, source]);
+    closePixel(full(3), frames[0]);
+    closePixel(full(4), back.frames[4]);
+    closePixel(full(5), [68, 25, 42, 255]);
+    for (const alpha of [true, false]) {
+      const last = compose(work, [back, { ...source, in: 2, start: 5, duration: 1 }], { alpha });
+      closePixel(last(4), back.frames[4]);
+      closePixel(last(5), full(5));
+    }
+  });
+});
+
+test('延迟入场的透明混合层不会缓存入点前的整段底图', () => {
+  withWork((work) => {
+    const help = execFileSync(ffmpeg, ['-hide_banner', '-h', 'long'], { encoding: 'utf8' });
+    const bufferedFrames = help.includes('-filter_buffered_frames') ? 48 : undefined;
+    const base = { color: [64, 96, 192, 128] };
+    const source = { color: [192, 64, 32, 128], start: 147, duration: 3, effects: { blend: 'overlay' } };
+    const output = compose(work, [base, source], { total: 150, bufferedFrames });
+    closePixel(output(146), base.color);
+    closePixel(output(147), [117, 69, 123, 192]);
+    closePixel(output(149), [117, 69, 123, 192]);
+  });
+});
+
+test('键控后调色、形状蒙版、局部效果和透明度关键帧按片内帧叠加', () => {
+  withWork((work) => {
+    const points = [
+      { x: 0, y: 0 },
+      { x: 100, y: 0 },
+      { x: 100, y: 100 },
+      { x: 0, y: 100 },
+    ];
+    const pixels = Buffer.alloc(frameBytes, Buffer.from([40, 190, 40, 200]));
+    pixels.set([0, 255, 0, 255], (width * 12 + 20) * 4);
+    const key = { chroma: '#00ff00', similarity: 10, chromaSoftness: 50, spillSuppression: 100 };
+    const opacity = [
+      { frame: 0, value: 0 },
+      { frame: 2, value: 100 },
+    ];
+    const coverage = pixel(render(key, pixels), 24, 12)[3];
+    for (const mode of ['grade', 'blur', 'cutout']) {
+      const regionMask = { points, mode, inverted: false, feather: 0, exposure: 1, blur: 50 };
+      const effects = { ...key, mask: 'circle', look: 'warm', keyframes: { opacity }, regionMask };
+      const result = compose(work, [{ pixels, start: 3, duration: 3, effects }]);
+      assert.equal(result(3)[3], 0);
+      assert.ok(Math.abs(result(4)[3] - coverage / 2) <= 1);
+      assert.equal(result(5, 20)[3], 0);
+      assert.equal(result(5, 1)[3], 0);
+      closePixel(result(5), mode === 'grade' ? [116, 80, 44, coverage] : [58, 40, 22, coverage]);
+    }
+  });
+});
+
+test('抠像后缩小和旋转只在可见颜色之间插值，半透明轮廓不混入绿色或黑色', () => {
+  withWork((work) => {
+    const pixels = Buffer.alloc(frameBytes, Buffer.from([0, 255, 0, 255]));
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < 23; x++) pixels.set([192, 64, 32, 255], (y * width + x) * 4);
+    }
+    for (const transform of [{ scale: 50 }, { rotation: 45 }]) {
+      const effects = { chroma: '#00ff00', ...transform };
+      const result = compose(work, [{ pixels, effects }]);
+      let samples = 0;
+      for (let y = 0; y < height; y++) {
+        for (let x = 0; x < width; x++) {
+          const [red, green, blue, opacity] = result(0, x, y);
+          if (opacity < 96 || opacity > 160) continue;
+          assert.ok(
+            Math.abs(red - 192) <= 4 && Math.abs(green - 64) <= 4 && Math.abs(blue - 32) <= 4,
+            result(0, x, y).join()
+          );
+          samples++;
+        }
+      }
+      assert.ok(samples > 0);
+    }
+  });
+});
 
 test('高级调色按通道曲线、主曲线的顺序映射，独立控制相邻输入级，保留全部 Alpha', () => {
   withWork((work) => {

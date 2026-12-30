@@ -441,6 +441,150 @@ function nestedRender(context) {
 }
 
 const selection = { width: 192, height: 128, x: 0.5, y: 0.5, start: 0, end: 30 };
+test('父级走完后子图文保持终点，父子透明度相乘，移动和隐藏都影响成片', async (context) => {
+  const { render, pixels } = nestedRender(context);
+  const base = {
+    ...redPlate,
+    id: 'root',
+    width: 15,
+    height: 8,
+    x: 20,
+    y: 16,
+    start: 2,
+    duration: 11,
+    opacity: 50,
+    motionPath: [
+      { frame: 0, x: 0, y: 0 },
+      { frame: 10, x: 40, y: 0 },
+    ],
+  };
+  const title = {
+    ...redPlate,
+    id: 'child',
+    x: 20,
+    y: 50,
+    width: 15,
+    height: 12,
+    opacity: 80,
+    parentId: 'root',
+    parentAnchor: { x: 20, y: 16 },
+    start: 0,
+    duration: 18,
+  };
+  const source = {
+    timeline: { ...timeline, clips: [], graphics: [title, base] },
+    editing: {},
+    subtitles: false,
+    assets: {},
+  };
+  const result = await render(source);
+  const read = pixels(result.file);
+  for (const [frame, x] of [
+    [0, 38],
+    [7, 77],
+    [12, 115],
+    [17, 115],
+  ]) {
+    const [red, green, blue] = read(frame, x, 64);
+    assert.ok(
+      Math.abs(red - 102) < 8 && green < 8 && blue < 8,
+      JSON.stringify({ frame, x, red, green, blue })
+    );
+  }
+  assert.ok(read(17, 38, 64)[0] < 10);
+  base.disabled = true;
+  const hidden = await render(source);
+  assert.ok(pixels(hidden.file)(7, 77, 64)[0] < 10);
+});
+
+test('透明母版两层嵌套包含半透明图形、父子移动和空白帧，直通颜色和透明区可独立解码', async (context) => {
+  const { render, run } = nestedRender(context);
+  const base = {
+    ...redPlate,
+    id: 'leader',
+    x: 30,
+    y: 20,
+    start: 0,
+    duration: 12,
+    width: 16,
+    height: 12,
+    opacity: 50,
+    motionPath: [
+      { frame: 0, x: 0, y: 0 },
+      { frame: 8, x: 40, y: 0 },
+    ],
+  };
+  const top = {
+    ...redPlate,
+    id: 'logo',
+    parentId: 'leader',
+    parentAnchor: { x: 30, y: 20 },
+    opacity: 80,
+    x: 30,
+    y: 50,
+    start: 0,
+    duration: 12,
+    width: 24,
+    height: 26,
+  };
+  const child = sequence({ ...timeline, clips: [], graphics: [base, top] });
+  const middle = sequence(parent([{ ...instance, duration: 12 }]));
+  const canvas = parent([{ ...instance, sourceId: 'middle', duration: 12, start: 1 }], { middle, child });
+  const profile = {
+    kind: 'video',
+    codec: 'prores4444',
+    container: 'mov',
+    audio: 'none',
+    fps: 30,
+    encoder: 'cpu',
+  };
+  const { file, receipt } = await render(
+    { timeline: canvas, assets: {}, editing: {}, subtitles: false },
+    { ...selection, end: 13, profile },
+    'mov'
+  );
+  assert.equal(receipt.verifiedFrames, 13);
+  const bytes = run(['-i', file, '-pix_fmt', 'rgba', '-f', 'rawvideo', 'pipe:1']);
+  const at = (frame, x, y) => [
+    ...bytes.subarray(((frame * 128 + y) * 192 + x) * 4, ((frame * 128 + y) * 192 + x + 1) * 4),
+  ];
+  for (const [frame, x] of [
+    [1, 58],
+    [5, 96],
+    [11, 134],
+  ]) {
+    const [r, g, b, a] = at(frame, x, 64);
+    assert.ok(Math.abs(a - 102) < 5 && r > 235 && g < 19 && b < 19, JSON.stringify({ frame, x, r, g, b, a }));
+  }
+  assert.equal(at(0, 58, 64)[3], 0);
+  assert.equal(at(10, 10, 64)[3], 0);
+});
+test('同一子序列的两个实例可以选择透明或黑底，原工程默认仍是黑底', async (context) => {
+  const { render, pixels, asset } = nestedRender(context);
+  const child = sequence({ ...timeline, clips: [], graphics: [{ ...redPlate, start: 0, duration: 10 }] });
+  const canvas = {
+    ...timeline,
+    clips: [{ ...clip, asset: 'blue' }],
+    sequenceSources: { child },
+    nested: [
+      { ...instance, transparent: true },
+      { ...instance, id: 'second', start: 10, transparent: false },
+      { ...instance, id: 'old', start: 20 },
+    ],
+  };
+  const { file, intermediates } = await render({
+    timeline: canvas,
+    assets: { blue: asset('blue', 300) },
+    editing: {},
+    subtitles: false,
+  });
+  assert.equal(intermediates, 2);
+  const read = pixels(file);
+  assert.ok(read(5, 8, 8)[2] > 220);
+  assert.ok(read(5, 96, 64)[0] > 220);
+  for (const frame of [15, 25]) assert.ok(read(frame, 8, 8).every((value) => value < 10));
+});
+
 test('嵌套子画面按数组顺序合成，父图文在上，重复实例复用同一份音画并保持源快照', async (context) => {
   const { asset, render, pixels, root } = nestedRender(context);
   const assets = { red: asset('red', 450), blue: asset('blue', 900) };
@@ -628,6 +772,81 @@ test('嵌套审片读取传递依赖、抽取真实混音、保留边界且回�
   assert.ok(events[0].audioSamples >= 48000);
   assert.deepEqual(events[0].quiet, []);
   assert.ok(!fs.readdirSync(root).some((name) => name.startsWith('review-timeline-')));
+});
+
+test('真实预览流按透明模式隔离缓存，跨选区读取父级路径的片尾且不重复输出检查背景', async (context) => {
+  const { root, pixels } = nestedRender(context);
+  const controllerLayer = {
+    ...redPlate,
+    id: 'move',
+    x: 20,
+    y: 10,
+    width: 7,
+    height: 6,
+    start: 0,
+    duration: 20,
+    motionPath: [
+      { frame: 0, x: 0, y: 0 },
+      { frame: 19, x: 30, y: 0 },
+    ],
+  };
+  const title = {
+    ...redPlate,
+    id: 'bar',
+    x: 20,
+    width: 15,
+    height: 24,
+    start: 10,
+    duration: 110,
+    opacity: 50,
+    parentId: 'move',
+    parentAnchor: { x: 20, y: 10 },
+  };
+  const source = {
+    timeline: { ...timeline, clips: [], graphics: [controllerLayer, title] },
+    assets: {},
+    subtitles: false,
+    editing: {},
+  };
+  for (const [index, mode] of ['grid', 'matte', undefined, 'matte'].entries()) {
+    const controller = new AbortController();
+    const { promise, resolve } = Promise.withResolvers();
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(12000)]);
+    const running = runTimeline(
+      { ...source, previewSettings: { proxy: true, maxSide: 360, alphaView: mode } },
+      {
+        preview: true,
+        workDir: root,
+        signal,
+        emit(type, data) {
+          if (type === 'preview') resolve(data.url);
+        },
+      }
+    );
+    try {
+      const url = await Promise.race([running, promise]);
+      const cache = await (await fetch(url + 'cache-status', { signal })).json();
+      assert.equal(cache.supported, true);
+      const warmed = await (
+        await fetch(url + 'prerender?frame=95&endFrame=120', { method: 'POST', signal })
+      ).json();
+      assert.equal(warmed.reused, index === 3);
+      const stream = await fetch(url + 'stream?frame=102', { signal });
+      assert.equal(stream.status, 200);
+      const file = path.join(root, 'mode-' + index + '.ts');
+      fs.writeFileSync(file, Buffer.from(await stream.arrayBuffer()));
+      const read = pixels(file);
+      const center = read(0, 96, 64),
+        corner = read(0, 3, 3);
+      if (mode === 'grid') assert.ok(corner[1] > 42 && center[1] > 20);
+      else if (mode === 'matte')
+        assert.ok(center.every((item) => Math.abs(item - 128) < 12) && corner[0] < 10);
+      else assert.ok(center[0] > 110 && center[1] < 12 && corner[1] < 10);
+    } finally {
+      controller.abort();
+      await running;
+    }
+  }
 });
 
 test('嵌套预览跨会话命中预热窗口，子素材变化后停止复用并回收中间文件', async (context) => {
@@ -965,13 +1184,13 @@ const title = {
 };
 
 // 直接解码共享画面分支，避免有损编码的色度偏差掩盖透明度和单帧切点。
-function graphicPixels(context, canvas, assets = {}, editing = {}, analysis = false) {
+function graphicPixels(context, canvas, assets = {}, editing = {}, analysis = false, alphaView) {
   const { root, run } = setup(context);
   const { total, map, fps } = timelineProjection(canvas, assets, editing, { analysis });
   const { inputs, graph } = compositionGraph({ timeline: canvas, assets }, new Map(), map, total, {
     work: root,
     videoOnly: true,
-    video: { width: canvas.width, height: canvas.height, fps },
+    video: { width: canvas.width, height: canvas.height, fps, alphaView, losslessRgb: true },
   });
   const raw = run([
     ...inputs,
@@ -994,6 +1213,58 @@ function graphicPixels(context, canvas, assets = {}, editing = {}, analysis = fa
   };
   return { pixel, raw, frameSize, total, graph, root };
 }
+
+test('父子图文跨全局速度曲线时按源时钟采样，每帧不超过一个像素漂移', (context) => {
+  const layer = {
+    ...redPlate,
+    id: 'marker',
+    start: 0,
+    duration: 32,
+    x: 20,
+    y: 50,
+    height: 12,
+    width: 8,
+    motionPath: [
+      { frame: 0, x: 0, y: 0 },
+      { frame: 31, x: 60, y: 0 },
+    ],
+  };
+  const canvas = { ...timeline, clips: [], graphics: [layer] };
+  const editing = {
+    automation: {
+      version: 1,
+      points: [
+        { at: 0, gain: 1, speed: 0.5 },
+        { at: 1, gain: 1, speed: 3 },
+      ],
+    },
+  };
+  const { map } = timelineProjection(canvas, {}, editing);
+  const { pixel, total } = graphicPixels(context, canvas, {}, editing);
+  for (let i = 0; i < total; i++) {
+    const left = Array.from({ length: 192 }, (_, x) => pixel(i, x, 64)[0]).findIndex((value) => value > 180);
+    const expected = Math.round(
+      192 * (0.2 + (0.6 * Math.min(31, map.toSource(i / 30) * 30)) / 31) - Math.round(192 * 0.08) / 2
+    );
+    assert.ok(Math.abs(left - expected) <= 1, JSON.stringify({ i, left, expected }));
+  }
+});
+
+test('透明网格和黑白遮罩只在预览生效，空画布、半透明与实色能按帧分辨', (context) => {
+  const canvas = { ...timeline, clips: [], graphics: [{ ...redPlate, start: 1, duration: 6, opacity: 50 }] };
+  const { previewSettings } = require('./previewProxy.cjs');
+  assert.throws(() => previewSettings({ proxy: true, maxSide: 360, alphaView: 'bogus' }));
+  for (const alphaView of ['grid', 'matte'])
+    assert.equal(previewSettings({ proxy: true, maxSide: 360, alphaView }).alphaView, alphaView);
+  const matte = graphicPixels(context, canvas, {}, {}, false, 'matte').pixel;
+  const grid = graphicPixels(context, canvas, {}, {}, false, 'grid').pixel;
+  const base = graphicPixels(context, canvas).pixel;
+  assert.ok(matte(4, 96, 64).every((value) => value >= 123 && value <= 132));
+  assert.ok(matte(0, 96, 64).every((value) => value < 4));
+  assert.ok(Math.abs(grid(3, 3, 2)[0] - grid(3, 15, 2)[0]) > 10);
+  assert.ok(grid(3, 96, 64)[0] > 140 && grid(3, 96, 64)[1] > 10);
+  assert.ok(base(3, 3, 2).every((value) => value < 5));
+});
 
 test('纯图文横竖屏按帧绘制矩形和椭圆，顶层透明度不改变底层调色', (context) => {
   for (const [width, height] of [
@@ -1114,6 +1385,58 @@ test('图文升起与淡变使用元素局部帧，变速后按同一时钟投�
     [2, 3, 9].map((frame) => accelerated.pixel(frame, 96, 64)[0] > 230),
     [false, true, true]
   );
+});
+
+test('透明素材和色键片段不经过有损预览代理，保留原始采样相位', async (context) => {
+  const { root, asset } = nestedRender(context);
+  const movie = asset('green', 300);
+  const signal = AbortSignal.timeout(12000);
+  for (const [pix_fmt, effects] of [
+    ['yuva444p12le', undefined],
+    ['rgba', undefined],
+    ['gbrap10le', undefined],
+    ['yuv420p', { chroma: '#00ff00' }],
+    ['yuv420p', { alphaMode: 'premultiplied' }],
+  ]) {
+    const source = {
+      timeline: { ...timeline, clips: [{ ...clip, effects }] },
+      assets: { red: movie },
+      editing: normalizeEditing(),
+    };
+    const probes = new Map([
+      [
+        'red',
+        [
+          {
+            codec_type: 'video',
+            pix_fmt,
+            width: 192,
+            height: 128,
+            start_time: '0',
+            r_frame_rate: '24/1',
+            avg_frame_rate: '24/1',
+          },
+          { codec_type: 'audio', channels: 1 },
+        ],
+      ],
+    ]);
+    const session = createPreviewSession(source, probes, {
+      settings: { proxy: true, maxSide: 360 },
+      total: 30,
+      work: root,
+      signal,
+      report() {},
+      originals: snapshotPreviewSources(source),
+    });
+    try {
+      const prepared = await session.prepare();
+      assert.equal(prepared.job.timeline.clips[0].asset, 'red');
+      assert.equal(prepared.job.assets.red.path, movie.path);
+    } finally {
+      await session.stop();
+      session.cleanup();
+    }
+  }
 });
 
 test('图文代理预览保留图片、分窗切换和局部缓存，修改原图后不复用', async (context) => {

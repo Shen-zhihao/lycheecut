@@ -2,7 +2,7 @@
 const { hasAutomation, normalizeAutomation } = require('./runtime/automation.js');
 const { captionDisplayEnd } = require('./runtime/caption-layer.js');
 const { validClipOverlaps } = require('./runtime/timelineBounds.js');
-const { graphicEnd, graphicMotionFrames, sliceMotion } = require('./runtime/graphics.js');
+const { bindGraphic, graphicEnd, graphicMotionFrames, sliceMotion } = require('./runtime/graphics.js');
 const { timelineFps, MAX_TIMELINE_SECONDS } = require('./clipClock.cjs');
 
 // 每次打开素材都会按工程帧率重新采样。切点须保持采样相位，不能把变帧率当恒帧率。
@@ -21,9 +21,17 @@ function alignedVideo(streams, left, right, duration, fps) {
 
 function statefulMix(channel) {
   return (
+    channel.mixAutomation?.length ||
+    channel.buses?.some(statefulMix) ||
     (channel.duckUnder && channel.duckDb) ||
     (!channel.bypass &&
-      (channel.reverb || channel.deEss || channel.compressor || channel.limiterDb !== undefined))
+      (channel.reverb ||
+        channel.deEss ||
+        channel.noiseReduction ||
+        channel.dereverb ||
+        channel.equalizer ||
+        channel.compressor ||
+        channel.limiterDb !== undefined))
   );
 }
 
@@ -147,9 +155,18 @@ function sliceTimeline(job, start, end, probes) {
   const sliced = { ...timeline, clips };
   if (timeline.graphics !== undefined) {
     sliced.graphics = [];
-    for (const graphic of timeline.graphics) {
-      const finish = graphic.start + graphic.duration;
-      if (finish <= start || graphic.start >= end) continue;
+    for (const source of timeline.graphics) {
+      const finish = source.start + source.duration;
+      if (finish <= start || source.start >= end) continue;
+      // 父级可处于选区之外。先将依赖转换为当前层自身的位移，无法无损保存的路径交回全片合成。
+      let graphic = source;
+      if (source.parentId) {
+        try {
+          graphic = bindGraphic(timeline.graphics, source, undefined, source.start);
+        } catch {
+          return null;
+        }
+      }
       const first = Math.max(start, graphic.start);
       const last = Math.min(end, finish);
       const part = { ...graphic, start: first - start, duration: last - first };

@@ -42,14 +42,17 @@ function validateProfile(profile) {
   }
   const { container, fps, audio, audioKbps, encoder } = profile;
   if (
-    !['h264', 'hevc', 'prores'].includes(codec) ||
+    !['h264', 'hevc', 'prores', 'prores4444'].includes(codec) ||
     !['mp4', 'mov'].includes(container) ||
     ![24, 25, 30, 50, 60].includes(fps) ||
     !['auto', 'cpu'].includes(encoder)
   ) {
     throw Error('请检查视频格式、帧率和编码方式。');
   }
-  if (codec === 'prores' && (container !== 'mov' || encoder !== 'cpu' || hasBitrate)) {
+  if (
+    (codec === 'prores' || codec === 'prores4444') &&
+    (container !== 'mov' || encoder !== 'cpu' || hasBitrate)
+  ) {
     throw Error('ProRes 需要使用 MOV 和软件编码，不能指定视频码率。');
   }
   if (hasBitrate && (!Number.isSafeInteger(bitrateKbps) || bitrateKbps < 128 || bitrateKbps > 200000)) {
@@ -77,8 +80,19 @@ function videoCodecArgs(profile, backend, { width, height, threads = 4 } = {}) {
     throw Error('当前编码方式不支持所选视频格式。');
   }
   if (!Number.isSafeInteger(threads) || threads < 1) throw Error('请检查视频编码线程数。');
-  if (codec === 'prores') {
-    return ['-c:v', 'prores_ks', '-profile:v', '3', '-pix_fmt', 'yuv422p10le', '-threads', String(threads)];
+  if (codec === 'prores' || codec === 'prores4444') {
+    const alpha = codec === 'prores4444';
+    return [
+      '-c:v',
+      'prores_ks',
+      '-profile:v',
+      alpha ? '4' : '3',
+      '-pix_fmt',
+      alpha ? 'yuva444p10le' : 'yuv422p10le',
+      ...(alpha ? ['-alpha_bits', '16'] : []),
+      '-threads',
+      String(threads),
+    ];
   }
 
   // 保留现有各后端的预设。用成对选项覆盖码率，避免同一标志被传递两次。

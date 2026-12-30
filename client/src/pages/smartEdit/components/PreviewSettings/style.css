@@ -6,6 +6,10 @@
   color: var(--ink);
   font-size: var(--font-small);
 }
+.preview-settings-trigger[data-alpha] {
+  color: var(--primary-strong);
+  background: var(--accent-soft);
+}
 
 .preview-settings-heading {
   display: flex;
@@ -31,6 +35,13 @@
 .preview-size-options .ui-button {
   min-width: 0;
   padding-inline: var(--space-1);
+}
+.preview-size-options.alpha-options {
+  grid-template-columns: 0.8fr 1fr 1fr;
+}
+.preview-size-options.alpha-options .ui-button {
+  font-size: var(--font-caption);
+  white-space: nowrap;
 }
 
 .preview-media-wait {

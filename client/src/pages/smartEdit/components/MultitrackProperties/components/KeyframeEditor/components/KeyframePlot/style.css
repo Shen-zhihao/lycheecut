@@ -1,0 +1,111 @@
+/* 网格按检查器宽度缩放，曲线、离散跳变和预览位置用不同形状区分。 */
+.keyframe-canvas {
+  position: relative;
+  margin: var(--space-3);
+  height: clamp(104px, 46cqi, 160px);
+  background-color: var(--paper);
+  background-image:
+    linear-gradient(to right, var(--line) 1px, transparent 1px),
+    linear-gradient(var(--line) 1px, transparent 1px);
+  background-size: 25% 25%;
+  box-shadow: 0 0 0 1px var(--line2);
+  cursor: crosshair;
+  user-select: none;
+}
+.keyframe-canvas[data-spatial] {
+  height: clamp(128px, 64cqi, 232px);
+  background-image:
+    linear-gradient(to right, transparent calc(50% - 0.5px), var(--line2) 50%, transparent calc(50% + 0.5px)),
+    linear-gradient(transparent calc(50% - 0.5px), var(--line2) 50%, transparent calc(50% + 0.5px)),
+    linear-gradient(to right, var(--line) 1px, transparent 1px),
+    linear-gradient(var(--line) 1px, transparent 1px);
+  background-size:
+    100% 100%,
+    100% 100%,
+    25% 25%,
+    25% 25%;
+}
+.keyframe-canvas > svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+  fill: none;
+}
+.keyframe-canvas path {
+  vector-effect: non-scaling-stroke;
+  stroke-linejoin: round;
+  stroke: var(--primary);
+  stroke-width: 2;
+}
+.keyframe-canvas .keyframe-canvas-jump {
+  stroke-dasharray: 4 4;
+  stroke-width: 1.5;
+}
+.keyframe-canvas .keyframe-canvas-guide {
+  stroke: var(--run);
+  stroke-dasharray: 2 3;
+  stroke-width: 1;
+}
+.keyframe-canvas-cursor,
+.keyframe-canvas .keyframe-knot {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+}
+.keyframe-canvas-cursor {
+  width: var(--space-3);
+  height: var(--space-3);
+  border: 2px solid var(--run);
+  background: var(--paper);
+  pointer-events: none;
+}
+.keyframe-canvas[data-spatial] .keyframe-canvas-cursor {
+  width: var(--control-small);
+  height: var(--control-small);
+  background: transparent;
+}
+.keyframe-canvas .keyframe-knot {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  cursor: grab;
+  color: var(--primary-strong);
+  font: 600 var(--font-caption) / 1 var(--mono);
+  touch-action: none;
+}
+.keyframe-canvas[data-spatial] .keyframe-knot,
+.keyframe-canvas:not([data-spatial]) .keyframe-knot::before {
+  background: var(--paper);
+  border: 2px solid var(--primary);
+}
+.keyframe-canvas:not([data-spatial]) .keyframe-knot::before {
+  content: '';
+  width: var(--space-2);
+  height: var(--space-2);
+  transform: rotate(45deg);
+}
+.keyframe-canvas .keyframe-knot[aria-pressed='true'] {
+  z-index: 1;
+}
+.keyframe-canvas[data-spatial] .keyframe-knot[aria-pressed='true'],
+.keyframe-canvas:not([data-spatial]) .keyframe-knot[aria-pressed='true']::before {
+  background: var(--primary);
+  color: var(--on-primary);
+  outline: 1px solid var(--paper);
+}
+.keyframe-canvas .keyframe-knot:is([data-active], :focus-visible) {
+  z-index: 2;
+  outline: 2px solid var(--run);
+  outline-offset: 1px;
+}
+.keyframe-canvas .keyframe-knot[data-active] {
+  cursor: grabbing;
+}
+.keyframe-canvas[aria-disabled='true'],
+.keyframe-canvas .keyframe-knot:disabled {
+  cursor: default;
+}

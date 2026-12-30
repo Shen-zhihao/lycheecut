@@ -128,6 +128,11 @@ function MultitrackWorkspace({
     [fitRequest, setFitRequest] = useState(0);
   const [captionId, setCaptionId] = useState('');
   const [graphicId, setGraphicId] = useState<string>();
+  const [writingPath, setWritingPath] = useState(false);
+  useLayoutEffect(
+    () => setWritingPath(false),
+    [graphicId, app.editorProject.generation, app.timelineBook.activeId]
+  );
   const [languageSelection, setLanguageSelection] = useState<LanguageSelection>();
   useLayoutEffect(
     () => setLanguageSelection(undefined),
@@ -498,8 +503,23 @@ function MultitrackWorkspace({
     );
   }
   useLayoutEffect(() => {
-    if (plan || focused || voiceover || app.page !== 'edit' || !app.timeline?.clips.length) closeMixer();
-  }, [plan, focused, voiceover, app.page, app.timeline?.clips.length, closeMixer]);
+    if (
+      plan ||
+      focused ||
+      voiceover ||
+      app.page !== 'edit' ||
+      (!app.timeline?.clips.length && !app.timeline?.nested?.length)
+    )
+      closeMixer();
+  }, [
+    plan,
+    focused,
+    voiceover,
+    app.page,
+    app.timeline?.clips.length,
+    app.timeline?.nested?.length,
+    closeMixer,
+  ]);
   const interacting = useAutoPreview(
     previewKey,
     app.previewAttempt,
@@ -529,8 +549,11 @@ function MultitrackWorkspace({
     setCaptionId('');
     setGraphicId(id);
     showInspector('graphics');
-    if (frame !== undefined && playback.state.ready)
-      playback.seek(Math.round(app.timeMap.toOutput(frame / projectFps) * projectFps));
+    if (frame !== undefined) {
+      if (playback.state.ready)
+        playback.seek(Math.round(app.timeMap.toOutput(frame / projectFps) * projectFps));
+      else playback.resumeAtSourceFrame(frame);
+    }
   }
   const previewCache = usePreviewCache({
     url: !plan && app.timelineActive ? previewUrl : '',
@@ -1416,7 +1439,13 @@ function MultitrackWorkspace({
                   !selectedGraphic.disabled &&
                   m.frame >= selectedGraphic.start &&
                   m.frame < selectedGraphic.start + selectedGraphic.duration && (
-                    <GraphicOverlay app={app} layer={selectedGraphic} frame={m.frame} locked={locked} />
+                    <GraphicOverlay
+                      app={app}
+                      layer={selectedGraphic}
+                      frame={m.frame}
+                      locked={locked}
+                      writing={writingPath}
+                    />
                   )}
                 {previewUrl ? (
                   <iframe
@@ -1587,6 +1616,8 @@ function MultitrackWorkspace({
               <GraphicsWorkspace
                 app={app}
                 selected={graphicId}
+                writing={writingPath}
+                setWriting={setWritingPath}
                 onSelect={selectGraphic}
                 playheadFrame={m.frame}
                 locked={locked}
@@ -1816,7 +1847,7 @@ function MultitrackWorkspace({
             className="studio-mixer-trigger"
             icon={<Icon name="mixer" size={16} />}
             aria-pressed={!!mixer}
-            disabled={!mixer && (locked || !app.timeline?.clips.length)}
+            disabled={!mixer && (locked || (!app.timeline?.clips.length && !app.timeline?.nested?.length))}
             onClick={() => (mixer ? closeMixer() : openMixer(m.clip?.track))}
           />
           <BusyButton

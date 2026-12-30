@@ -1,0 +1,37 @@
+.graphic-motion {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+.graphic-motion .ui-field,
+.graphic-motion .ui-select-trigger {
+  width: 100%;
+  min-width: 0;
+}
+.graphic-path-tools {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: var(--space-1);
+  align-items: center;
+}
+.graphic-path-tools .ui-button {
+  padding-inline: var(--space-1);
+  font-size: var(--font-small);
+}
+.graphic-path-list {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+.graphic-path-list button {
+  font-family: var(--mono);
+  flex: none;
+}
+.graphic-path-list [aria-pressed='true'] {
+  background: var(--accent-soft);
+  color: var(--primary-strong);
+  box-shadow: inset 0 -2px var(--primary);
+}

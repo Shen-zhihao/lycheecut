@@ -507,6 +507,8 @@ export function planSemanticEdits(
     timeline: {
       ...timeline,
       clips: shifted.clips,
+      ...(shifted.tracks && { tracks: shifted.tracks }),
+      ...(shifted.master && { master: shifted.master }),
       ...(shifted.nested && { nested: shifted.nested }),
       ...(shifted.graphics && { graphics: shifted.graphics }),
       ...(shifted.adjustments && { adjustments: shifted.adjustments }),

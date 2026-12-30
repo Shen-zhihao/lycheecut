@@ -160,7 +160,7 @@ impl<'a> Sequence<'a> {
                     .iter()
                     .any(|(key, value)| match key.as_str() {
                         "id" | "sourceId" | "start" | "in" | "duration" => false,
-                        "muted" | "disabled" => !value.is_boolean(),
+                        "muted" | "disabled" | "transparent" => !value.is_boolean(),
                         "volumeDb" => !value.as_f64().is_some_and(|v| (-60.0..=12.0).contains(&v)),
                         _ => true,
                     })
@@ -352,7 +352,6 @@ fn validate_content(
                         || frames > duration * 100
                 })
             })
-            || clip.get("effects").is_some_and(|value| !value.is_object())
             || [
                 "disabled",
                 "audioMuted",

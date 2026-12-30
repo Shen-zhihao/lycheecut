@@ -2,6 +2,8 @@
 import { isMulticamMasterId, validClipOverlaps } from '../../renderer/runtime/timelineBounds.js';
 export { multicamMasterId } from '../../renderer/runtime/timelineBounds.js';
 import { createSpeedRamp } from '../../renderer/runtime/speedRamp.js';
+import { shiftMix } from '../../renderer/runtime/mixTiming.js';
+export { shiftMix };
 import { cutGraphics, frameAfterCuts, shiftLanguageCaptions } from '../../renderer/runtime/overlayTiming.js';
 export { shiftLanguageCaptions } from '../../renderer/runtime/overlayTiming.js';
 import type { OriginalSegment } from './editReview.ts';
@@ -29,7 +31,12 @@ export function mainAudioClips(timeline: Timeline) {
   const solo = timeline.tracks.some((track) => track.solo);
   const audible = new Map(
     timeline.tracks
-      .filter((track) => !track.muted && (!solo || track.solo))
+      .filter(
+        (track) =>
+          !track.muted &&
+          (!solo || track.solo) &&
+          !timeline.master?.buses?.some((bus) => bus.id === track.busId && bus.muted)
+      )
       .map((track) => [track.id, track.kind])
   );
   const byId = new Map(timeline.clips.map((clip) => [clip.id, clip]));
@@ -351,7 +358,8 @@ function keptClip(clip: TimelineClip, duration: number, right: boolean, fps: Tim
 export function cutTimelineRanges(
   timeline: Timeline,
   automation: Editing['automation'],
-  ranges: FrameRange[]
+  ranges: FrameRange[],
+  affectedTracks?: ReadonlySet<string>
 ) {
   if (!ranges.length) throw Error('没有可删除的区间。');
   const sorted = [...ranges].sort((left, right) => left.start - right.start);
@@ -477,6 +485,7 @@ export function cutTimelineRanges(
   });
   const graphics = cutGraphics(timeline.graphics, sorted);
   return {
+    ...shiftMix(timeline, sorted, affectedTracks),
     clips,
     ...(nested && { nested }),
     ...(graphics && { graphics }),

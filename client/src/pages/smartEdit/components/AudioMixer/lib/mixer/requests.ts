@@ -5,6 +5,7 @@ import { exportProblem, indexMeters, type Channel } from './index.ts';
 export interface MixerStatus {
   phase: 'idle' | 'waiting' | 'reading' | 'exporting' | 'cancelling';
   meters?: ReturnType<typeof indexMeters>;
+  loudness?: MeterEnvelope['loudness'];
   message: string;
   failed?: boolean;
 }
@@ -17,6 +18,7 @@ export function mixerRequests(
   let task: AbortController | undefined;
   let disposed = false;
   let meters: MixerStatus['meters'];
+  let loudness: MixerStatus['loudness'];
 
   async function run(channel?: Channel) {
     if (disposed || task || (channel && exportProblem(channel, meters?.get(channel.id)))) return;
@@ -27,6 +29,7 @@ export function mixerRequests(
       phase: channel ? 'exporting' : 'reading',
       message: channel ? '正在导出 ' + channel.label : '正在测量电平',
       meters,
+      loudness,
     });
     let message = '';
     let failed = false;
@@ -36,7 +39,10 @@ export function mixerRequests(
         message = saved ? channel.label + ' WAV 已导出' : '已取消导出';
       } else {
         const data = await read(signal);
-        if (!signal.aborted) meters = indexMeters(data);
+        if (!signal.aborted) {
+          meters = indexMeters(data);
+          loudness = data.loudness;
+        }
       }
     } catch (error) {
       if (!signal.aborted) {
@@ -46,7 +52,13 @@ export function mixerRequests(
     } finally {
       task = undefined;
       if (!disposed)
-        report({ phase: 'idle', meters, failed, message: signal.aborted ? '已取消' + action : message });
+        report({
+          phase: 'idle',
+          meters,
+          ...(loudness && { loudness }),
+          failed,
+          message: signal.aborted ? '已取消' + action : message,
+        });
     }
   }
 

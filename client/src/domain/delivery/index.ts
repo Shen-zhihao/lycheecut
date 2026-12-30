@@ -2,7 +2,13 @@
 import type { Timeline } from '@/domain/timeline';
 import { profileProblem, type DeliveryProfile } from './profiles.ts';
 
-export { bitrateForTarget, estimateBytes, exportExtension, type DeliveryProfile } from './profiles.ts';
+export {
+  bitrateForTarget,
+  estimateBytes,
+  exportExtension,
+  isProRes,
+  type DeliveryProfile,
+} from './profiles.ts';
 
 export type FollowPath = {
   axis: 'x' | 'y';

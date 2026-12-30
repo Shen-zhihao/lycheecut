@@ -76,6 +76,7 @@
 }
 .sequence-switches {
   gap: var(--space-5);
+  flex-wrap: wrap;
 }
 .sequence-down svg {
   transform: rotate(180deg);

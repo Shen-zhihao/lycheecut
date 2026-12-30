@@ -56,6 +56,30 @@ fn parse_request(value: Value) -> AudioResult<Request> {
     let tracks = timeline["tracks"].as_array().ok_or("invalid")?;
     let clips = timeline["clips"].as_array().ok_or("invalid")?;
     let kinds = timeline["mediaKinds"].as_object().ok_or("invalid")?;
+    let nested = timeline["nested"]
+        .as_array()
+        .is_some_and(|references| !references.is_empty());
+    if nested {
+        if !matches!(request.mode, Mode::Meters | Mode::Export) {
+            return Err("invalid");
+        }
+        let mut root = timeline.clone();
+        root.as_object_mut().ok_or("invalid")?.remove("mediaKinds");
+        let refs: serde_json::Map<String, Value> = kinds
+            .iter()
+            .map(|(slot, kind)| (slot.clone(), json!({"kind":kind})))
+            .collect();
+        crate::project::sequences::validate_job(
+            &json!({"timeline":root,"assets":refs,"editing":{"automation":request.automation}}),
+        )
+        .map_err(|_| "invalid")?;
+    } else if timeline.get("sequenceSources").is_some()
+        || timeline
+            .get("nested")
+            .is_some_and(|value| !value.is_array())
+    {
+        return Err("invalid");
+    }
     let fps = match timeline.get("fps") {
         None => 30,
         Some(value) => value
@@ -67,9 +91,10 @@ fn parse_request(value: Value) -> AudioResult<Request> {
         || request.workspace_id.is_empty()
         || timeline["version"] != 1
         || !(1..=24).contains(&tracks.len())
-        || !(1..=1000).contains(&clips.len())
+        || clips.len() > 1000
+        || (!nested && clips.is_empty())
         || request.assets.len() != kinds.len()
-        || kinds.len() > clips.len()
+        || (!nested && kinds.len() > clips.len())
         || !request.automation.is_object()
         || !path_free(timeline)
         || !path_free(&request.automation)
@@ -91,6 +116,32 @@ fn parse_request(value: Value) -> AudioResult<Request> {
     for track in tracks {
         if !track_ids.insert(identifier(&track["id"])?) {
             return Err("invalid");
+        }
+    }
+    let mut bus_ids = HashSet::new();
+    if let Some(value) = timeline["master"].get("buses") {
+        let buses = value
+            .as_array()
+            .filter(|items| items.len() <= 8)
+            .ok_or("invalid")?;
+        for bus in buses {
+            let id = identifier(&bus["id"])?;
+            if !id.starts_with("bus_")
+                || !(5..=52).contains(&id.len())
+                || !bus_ids.insert(id)
+                || track_ids.contains(id)
+                || bus.get("busId").is_some()
+                || bus.get("buses").is_some()
+            {
+                return Err("invalid");
+            }
+        }
+    }
+    for track in tracks {
+        if let Some(value) = track.get("busId") {
+            if !bus_ids.contains(identifier(value)?) {
+                return Err("invalid");
+            }
         }
     }
     let mut clips_in_scope = HashSet::new();
@@ -126,11 +177,10 @@ fn parse_request(value: Value) -> AudioResult<Request> {
         }
         used.insert(slot);
     }
-    if used.len() != request.assets.len()
-        || request
-            .track_id
-            .as_deref()
-            .is_some_and(|id| request.mode != Mode::Export || !track_ids.contains(id))
+    if (!nested && used.len() != request.assets.len())
+        || request.track_id.as_deref().is_some_and(|id| {
+            request.mode != Mode::Export || (!track_ids.contains(id) && !bus_ids.contains(id))
+        })
     {
         return Err("invalid");
     }
@@ -1235,6 +1285,55 @@ mod tests {
             let mut bad = input.clone();
             bad["timeline"]["clips"][0][field] = json!("custom");
             assert_eq!(parse_request(bad).unwrap_err(), "invalid");
+        }
+    }
+
+    #[test]
+    fn nested_mix_binds_only_declared_source_slots() {
+        let mut input = request();
+        let mut child = input["timeline"].clone();
+        child.as_object_mut().unwrap().remove("mediaKinds");
+        let clip = &mut child["clips"][0];
+        clip["fade_in"] = json!(0);
+        clip["fade_out"] = json!(0);
+        clip["volume_db"] = json!(0);
+        input["timeline"]["clips"] = json!([]);
+        input["timeline"]["nested"] = json!([{"id":"first","sourceId":"scene","start":0,"in":0,"duration":15},{"id":"second","sourceId":"scene","start":15,"in":15,"duration":15}]);
+        input["timeline"]["sequenceSources"] = json!({"scene":{"timeline":child,"editing":{"automation":{"version":1,"points":[{"at":0,"speed":1,"gain":1}]}},"subtitles":false}});
+        assert!(parse_request(input.clone()).is_ok());
+        for (key, value) in [
+            ("asset", json!("missing")),
+            ("path", json!("/private/file")),
+        ] {
+            let mut bad = input.clone();
+            bad["timeline"]["sequenceSources"]["scene"]["timeline"]["clips"][0][key] = value;
+            assert!(parse_request(bad).is_err());
+        }
+        input["timeline"]["nested"][0]["sourceId"] = json!("other");
+        assert!(parse_request(input).is_err());
+    }
+
+    #[test]
+    fn mix_bus_is_export_only_and_cannot_be_a_clip_owner() {
+        let mut input = request();
+        input["mode"] = json!("export");
+        input["trackId"] = json!("bus_voice");
+        input["timeline"]["tracks"][0]["busId"] = json!("bus_voice");
+        input["timeline"]["master"]["buses"] = json!([{"id":"bus_voice","name":"对白"}]);
+        assert!(parse_request(input.clone()).is_ok());
+        for (pointer, value) in [
+            ("/timeline/master/buses", json!([])),
+            (
+                "/timeline/master/buses",
+                json!([{"id":"bus_voice"},{"id":"bus_voice"}]),
+            ),
+            ("/timeline/tracks/0/busId", json!("bus_unknown")),
+            ("/mode", json!("meters")),
+            ("/timeline/clips/0/track", json!("bus_voice")),
+        ] {
+            let mut invalid = input.clone();
+            *invalid.pointer_mut(pointer).unwrap() = value;
+            assert!(parse_request(invalid).is_err());
         }
     }
 

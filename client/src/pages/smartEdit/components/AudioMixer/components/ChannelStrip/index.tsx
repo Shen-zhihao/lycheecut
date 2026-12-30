@@ -5,6 +5,7 @@ import MixControl from '@/pages/smartEdit/components/AudioMixer/components/MixCo
 import {
   decibels,
   meterAt,
+  sampleMix,
   type Channel,
   type MeterData,
   type MixChange,
@@ -16,6 +17,7 @@ interface ChannelStripProps {
   selected: boolean;
   disabled: boolean;
   frame: number;
+  sourceFrame: number;
   fps: TimelineFps;
   data?: MeterData;
   loading: boolean;
@@ -37,6 +39,7 @@ export default function ChannelStrip({
   selected,
   disabled,
   frame,
+  sourceFrame,
   fps,
   data,
   loading,
@@ -59,14 +62,23 @@ export default function ChannelStrip({
             : overload
               ? '峰值过载'
               : '峰值 dBFS');
-  const processors = [mix.compressor, mix.deEss, mix.reverb, mix.limiterDb !== undefined].filter(
-    Boolean
-  ).length;
+  const automation = !!mix.mixAutomation?.length;
+  const fader = sampleMix(mix, sourceFrame);
+  const processors = [
+    mix.equalizer,
+    mix.noiseReduction,
+    mix.dereverb,
+    mix.compressor,
+    mix.deEss,
+    mix.reverb,
+    mix.limiterDb !== undefined,
+  ].filter(Boolean).length;
   return (
     <section
       className="mix-strip"
       aria-label={label + ' 通道'}
       data-master={id === null || undefined}
+      data-bus={channel.bus ? true : undefined}
       data-selected={selected || undefined}
       data-channel-id={id ?? undefined}
       onFocusCapture={select}
@@ -91,7 +103,7 @@ export default function ChannelStrip({
           disabled={disabled}
           onClick={() => change({ muted: !mix.muted })}
         >
-          {mix.muted ? '已静音' : track ? '静音' : '全部静音'}
+          {mix.muted ? '已静音' : track || channel.bus ? '静音' : '全部静音'}
         </Button>
         {track && (
           <Button
@@ -109,11 +121,11 @@ export default function ChannelStrip({
       <MixControl
         channel={label}
         label="声像"
-        value={mix.pan ?? 0}
+        value={Number(fader.pan.toFixed(1))}
         min={-100}
         max={100}
         step={1}
-        disabled={disabled}
+        disabled={disabled || automation}
         change={(pan) => change({ pan })}
       />
       <div className="mix-meter-state" data-overload={overload || undefined}>
@@ -123,11 +135,11 @@ export default function ChannelStrip({
         channel={label}
         label="增益"
         unit="dB"
-        value={mix.gainDb ?? 0}
+        value={Number(fader.gainDb.toFixed(2))}
         min={-60}
         max={12}
         step={0.1}
-        disabled={disabled}
+        disabled={disabled || automation}
         vertical
         change={(gainDb) => change({ gainDb })}
       >
@@ -182,7 +194,9 @@ export default function ChannelStrip({
         icon={<Icon name="gear" size={14} />}
         onClick={inspect}
       >
-        <span>{mix.bypass ? '已旁通' : processors ? `处理器 · ${processors}` : '处理器'}</span>
+        <span>
+          {automation ? '自动化中' : mix.bypass ? '已旁通' : processors ? `处理器 · ${processors}` : '处理器'}
+        </span>
       </Button>
     </section>
   );

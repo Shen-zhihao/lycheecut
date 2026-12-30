@@ -113,6 +113,7 @@ export function captureMcpSelection(app: Source, scope: EditScope) {
           trackKind: track.kind,
           muted: Boolean(
             timeline.master?.muted ||
+            timeline.master?.buses?.some((bus) => bus.id === track.busId && bus.muted) ||
             track.muted ||
             (solo && !track.solo) ||
             clip.audioMuted ||

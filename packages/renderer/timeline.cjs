@@ -4,7 +4,8 @@ const path = require('node:path');
 const { createTimeMap, hasAutomation } = require('./runtime/automation.js');
 const { analysisProfile, FPS } = require('./analysis-profile.cjs');
 const { compactVolumeKeys } = require('./volume-envelope.cjs');
-const { validMixChannel, validStem } = require('./runtime/mixerBounds.js');
+const { validMixChannel, validRouting, validStem } = require('./runtime/mixerBounds.js');
+const { validCompositing, validLayerBindings } = require('./runtime/compositing.js');
 const { validClipOverlaps } = require('./runtime/timelineBounds.js');
 const { validateColorGrade } = require('./runtime/colorGrade.js');
 const { validateRegionMask } = require('./runtime/regionMask.js');
@@ -20,6 +21,7 @@ function validateBase(t, assets, instances = 0) {
     throw Error('多轨工程画幅或时间基准不支持');
   const fps = timelineFps(t);
   const graphics = validateGraphics(t.graphics, fps);
+  if (!validLayerBindings(t)) throw Error('图文父级或调整层合成参数无效。');
   const maxFrames = MAX_TIMELINE_SECONDS * fps;
   if (
     !Array.isArray(t.tracks) ||
@@ -38,6 +40,7 @@ function validateBase(t, assets, instances = 0) {
     )
       throw Error('图文引用的图片素材不存在或类型不符，请重新选择。');
   }
+  if (!validRouting(t)) throw Error('混音总线或自动化无效。');
   if (t.master !== undefined && !validMixChannel(t.master)) throw Error('主输出混音参数无效。');
   const tracks = new Map();
   for (const track of t.tracks) {
@@ -109,6 +112,7 @@ function validateBase(t, assets, instances = 0) {
       c.volume_db > 12
     )
       throw Error('片段时间或音量无效');
+    if (!validCompositing(c.effects)) throw Error('抠像、混合模式或透明通道参数无效。');
     if (c.effects?.colorGrade !== undefined) validateColorGrade(c.effects.colorGrade);
     if (c.effects?.speedRamp !== undefined) {
       validateSpeedRamp(c.effects.speedRamp);

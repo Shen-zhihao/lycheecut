@@ -13,7 +13,17 @@ const identifier = (value) =>
   /^[a-zA-Z0-9_-]{1,64}$/.test(value) &&
   !['constructor', 'prototype', '__proto__'].includes(value);
 const fields = (value, allowed) => record(value) && Object.keys(value).every((key) => allowed.includes(key));
-const instanceFields = ['id', 'sourceId', 'start', 'in', 'duration', 'muted', 'disabled', 'volumeDb'];
+const instanceFields = [
+  'id',
+  'sourceId',
+  'start',
+  'in',
+  'duration',
+  'muted',
+  'disabled',
+  'volumeDb',
+  'transparent',
+];
 const timelineFields = [
   'version',
   'fps',
@@ -150,7 +160,9 @@ function planSequences(root, assets, validateBase) {
         !Number.isFinite(volumeDb) ||
         volumeDb < -60 ||
         volumeDb > 12 ||
-        [muted, disabled].some((flag) => flag !== undefined && typeof flag !== 'boolean')
+        [muted, disabled, instance.transparent].some(
+          (flag) => flag !== undefined && typeof flag !== 'boolean'
+        )
       )
         throw Error('嵌套实例的时间、音量或启用状态无效。');
       if (!Object.hasOwn(sources, sourceId)) throw Error('找不到引用的子序列。');

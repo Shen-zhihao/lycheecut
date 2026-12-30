@@ -4,6 +4,7 @@ import { hasAutomation } from './automation.js';
 import { cutGraphics, shiftLanguageCaptions } from './overlayTiming.js';
 import { graphicEnd } from './graphics.js';
 import { isMulticamMasterId } from './timelineBounds.js';
+import { shiftMix } from './mixTiming.js';
 
 export function pauseList(captions, keepFrames, fps = 30) {
   if (!Number.isSafeInteger(keepFrames) || keepFrames < 1 || keepFrames > 90)
@@ -181,6 +182,11 @@ export function wholeSource(timeline, editing, assets) {
   const voice = timeline.clips.filter((item) => item.track === track.id).sort((a, b) => a.start - b.start);
   const frames = voice.length ? voice.at(-1).start + voice.at(-1).duration : 0;
   const masterVoice = multicamSound(timeline, track.id, frames);
+  const sourceTrack = masterVoice.length
+    ? timeline.tracks.find((row) => row.id === masterVoice[0].track)
+    : track;
+  if (timeline.master?.buses?.some((bus) => bus.id === sourceTrack.busId && bus.muted))
+    throw Error('主声总线已静音，请先核对原声。');
   const music = timeline.clips.filter((item) => item.track !== track.id && !masterVoice.includes(item));
   if (masterVoice.length) {
     const asset = assets[masterVoice[0].asset];
@@ -257,7 +263,12 @@ export function mergeCuts(timeline, editing, cuts) {
   if (clips.length > 1000) throw Error('剪后会超过 1000 个片段，请减少勾选。');
   const graphics = cutGraphics(timeline.graphics, cuts);
   return {
-    timeline: { ...timeline, clips, ...(graphics && { graphics }) },
+    timeline: {
+      ...timeline,
+      ...shiftMix(timeline, cuts, new Set([primary, ...masterVoice.map((clip) => clip.track)])),
+      clips,
+      ...(graphics && { graphics }),
+    },
     editing: { ...editing, ...shiftLanguageCaptions(editing, cuts, fps), captions },
     frames: Math.max(frames, graphicEnd(graphics)),
   };

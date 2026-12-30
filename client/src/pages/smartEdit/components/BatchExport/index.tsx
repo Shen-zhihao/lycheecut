@@ -9,6 +9,7 @@ import {
   planBatch,
   taskLimit,
 } from '@/pages/smartEdit/components/BatchExport/lib/batchPlan';
+import { codecLabels } from '@/pages/smartEdit/components/DeliveryControls/data/encoding';
 import type { useDelivery } from '@/pages/smartEdit/components/DeliveryControls/hooks/useDelivery';
 import type { EditorController } from '@/pages/smartEdit/lib/editorController';
 import './style.css';
@@ -61,7 +62,7 @@ export function BatchExport({ app, state, busy, error, onSubmit, onClose }: Batc
   );
   const count = tabIds.length * presetIds.length;
   const size = settings.custom || options.size ? state.width + ' × ' + state.height : '原画幅';
-  const codec = settings.codec === 'prores' ? 'ProRes 422 HQ' : settings.codec === 'hevc' ? 'H.265' : 'H.264';
+  const codec = codecLabels[settings.codec];
   const description = state.video
     ? size + ' · ' + settings.fps + ' fps · ' + codec + ' ' + state.extension.toUpperCase()
     : (settings.kind === 'audio' ? '仅音频' : '仅字幕') + ' · ' + state.extension.toUpperCase();

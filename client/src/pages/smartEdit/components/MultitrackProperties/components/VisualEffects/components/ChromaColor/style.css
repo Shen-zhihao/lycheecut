@@ -1,0 +1,23 @@
+/* 幕色预设保留选中标记，窄检查器中让色板换行。 */
+.clip-chroma-presets {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-1);
+}
+
+.clip-chroma-color {
+  display: grid;
+  grid-template-columns: minmax(var(--control-small), 1fr) 8.5em;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.clip-chroma-color input[type='text'] {
+  font-family: var(--mono);
+}
+
+@container clip-inspector (width < 212px) {
+  .clip-chroma-color {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

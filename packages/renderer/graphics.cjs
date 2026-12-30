@@ -4,7 +4,7 @@ const path = require('node:path');
 const { createHash } = require('node:crypto');
 const { spawnSync } = require('node:child_process');
 const { toolIdentity } = require('./media-encoding.cjs');
-const { validateGraphics, graphicMotionFrames } = require('./runtime/graphics.js');
+const { validateGraphics, graphicMotionFrames, resolveGraphic, motionAt } = require('./runtime/graphics.js');
 
 const fontFile = path.resolve(__dirname, '../templates/_shared/fonts/NotoSansSC-Variable.ttf');
 const fontName = 'graphic-font.ttf';
@@ -109,30 +109,74 @@ function imagePath(assets, slot) {
   return asset.path;
 }
 
-// 在输出帧上做分段插值。输入已经通过图文校验，表达式不接受文件名或用户文本。
-function trackedPosition(layer, axis, origin, length, toFrame) {
-  if (!layer.motionPath) return String(origin);
-  const samples = [];
-  for (const key of layer.motionPath) {
-    const tick = toFrame(layer.start + key.frame);
-    const point = { tick, value: +(origin + (key[axis] * length) / 100).toFixed(6) };
-    if (samples.at(-1)?.tick === tick) samples.pop();
-    samples.push(point);
+// overlay 的 n 计数和 enable 不同。按主画面时间戳反查工程源帧，变速时递归细分到亚像素精度。
+function motionSamples(layer, options, start, end) {
+  if (!layer.motionPath?.length) return [];
+  const { map, projectFps, fps, width, height } = options;
+  const knots = new Set([start, end - 1]);
+  function mark(time) {
+    const tick = map.toOutput(time) * fps;
+    for (const frame of [Math.floor(tick), Math.ceil(tick)])
+      if (frame > start && frame < end - 1) knots.add(frame);
   }
-  const parts = [];
-  for (let i = 1; i < samples.length; i++) {
-    const left = samples[i - 1],
-      right = samples[i];
-    const slope = (right.value - left.value) / (right.tick - left.tick);
-    if (slope) parts.push(`(${+slope.toFixed(8)})*clip(n-${left.tick},0,${right.tick - left.tick})`);
+  for (const point of layer.motionPath) mark((point.frame + layer.start) / projectFps);
+  for (const point of map.points) mark(point.at);
+  const sample = (tick) => ({
+    tick,
+    ...motionAt(
+      layer.motionPath,
+      Math.min(layer.duration - 1, Math.max(0, map.toSource(tick / fps) * projectFps - layer.start))
+    ),
+  });
+  const control = [...knots].sort((a, b) => a - b).map(sample);
+  const result = [control[0]];
+  function extend(a, b) {
+    const widthFrames = b.tick - a.tick;
+    if (
+      widthFrames > 1 &&
+      [0.25, 0.5, 0.75].some((fraction) => {
+        const point = sample(a.tick + Math.round(widthFrames * fraction));
+        const mix = (point.tick - a.tick) / widthFrames;
+        return (
+          Math.abs(point.x - a.x - (b.x - a.x) * mix) * width > 20 ||
+          Math.abs(point.y - a.y - (b.y - a.y) * mix) * height > 20
+        );
+      })
+    ) {
+      const mid = sample(Math.floor((a.tick + b.tick) / 2));
+      extend(a, mid);
+      extend(mid, b);
+      return;
+    }
+    result.push(b);
   }
-  return `round(${[samples[0].value, ...parts].join('+')})`;
+  for (let i = 1; i < control.length; i++) extend(control[i - 1], control[i]);
+  return result;
+}
+function trackedPosition(samples, axis, origin, length, tick) {
+  if (!samples.length) return String(origin);
+  const at = (point) => +(origin + (point[axis] * length) / 100).toFixed(6);
+  function value(first, last) {
+    const a = samples[first],
+      b = samples[last];
+    if (first === last) return String(at(a));
+    if (last === first + 1) {
+      const delta = +(at(b) - at(a)).toFixed(6);
+      return delta ? `(${at(a)}+(${delta})*(${tick}-${a.tick})/${b.tick - a.tick})` : String(at(a));
+    }
+    const mid = Math.floor((first + last) / 2);
+    const left = value(first, mid),
+      right = value(mid, last);
+    return left === right ? left : `if(lt(${tick},${samples[mid].tick}),${left},${right})`;
+  }
+  return `round(${value(0, samples.length - 1)})`;
 }
 
 function appendGraphics(job, options) {
   const { graph, inputs, width, height, fps, projectFps, map, total, work } = options;
   let { inputIndex, background } = options;
-  const graphics = validateGraphics(job.timeline.graphics, projectFps);
+  const originals = validateGraphics(job.timeline.graphics, projectFps);
+  const graphics = originals.map((layer) => resolveGraphic(originals, layer));
   const frame = (source) =>
     source / projectFps >= map.sourceDuration ? total : Math.round(map.toOutput(source / projectFps) * fps);
   if (graphics.some(visibleText)) {
@@ -221,19 +265,21 @@ function appendGraphics(job, options) {
     const motion = graphicMotionFrames(graphic);
     const head = graphic.entrance ? frame(graphic.start + motion) - start : 0;
     const tail = graphic.exit ? end - frame(finish - motion) : 0;
-    const x = trackedPosition(graphic, 'x', left, width, frame);
-    let y = trackedPosition(graphic, 'y', top, height, frame);
+    const samples = motionSamples(graphic, options, start, end);
+    const tick = `round(t*${fps})`;
+    const x = trackedPosition(samples, 'x', left, width, tick);
+    let y = trackedPosition(samples, 'y', top, height, tick);
     if (head > 1 || tail > 1) {
       filters.push(`tpad=stop_mode=clone:stop=${end - start - 1}`);
       const distance = Math.max(1, Math.round(height * 0.08));
       if (head > 1) {
         filters.push(`fade=in:s=0:n=${head - 1}:alpha=1`);
         if (graphic.entrance === 'rise')
-          y += `+round(${distance}*clip((${start + head - 1}-n)/${head - 1},0,1))`;
+          y += `+round(${distance}*clip((${start + head - 1}-${tick})/${head - 1},0,1))`;
       }
       if (tail > 1) {
         filters.push(`fade=out:s=${end - start - tail}:n=${tail - 1}:alpha=1`);
-        if (graphic.exit === 'rise') y += `-round(${distance}*clip((n-${end - tail})/${tail - 1},0,1))`;
+        if (graphic.exit === 'rise') y += `-round(${distance}*clip((${tick}-${end - tail})/${tail - 1},0,1))`;
       }
     }
     filters.push(`settb=1/${fps}`, `setpts=N+${start}`);

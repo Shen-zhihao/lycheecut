@@ -14,7 +14,7 @@ const hooks = registerHooks({
 });
 const [
   { planBatch, composeBatch },
-  { defaults, recipes },
+  { defaults, recipes, presetOptions, encoding },
   { emptyTimeline },
   { createTimeMap },
   { transcriptSource },
@@ -170,6 +170,46 @@ test('每条时间线只合成一次，平台交叉组合各自冻结，保留�
   assert.deepEqual({ timeline: app.timeline, book: app.timelineBook, state, assets: app.assets }, original);
 });
 
+test('透明母版沿用工程帧率，批量当前设置和独立预设分别保留音轨与画幅', () => {
+  const { app, state, draft } = fixture();
+  const { settings } = presetOptions('transparent', 25);
+  const profile = {
+    kind: 'video',
+    codec: 'prores4444',
+    container: 'mov',
+    encoder: 'cpu',
+    fps: 25,
+    audio: 'pcm',
+  };
+  assert.deepEqual(encoding(settings, 320, 180, 2, 25), { profile });
+  state.settings = { ...settings, audio: 'none', quality: 'rate', rate: '9000' };
+  state.options = { ...state.options, size: { width: 640, height: 360 }, loudness: -16 };
+  draft.timeline.fps = 50;
+  draft.timeline.transcriptSource = transcriptSource(draft.timeline, app.assets);
+  const plan = planBatch(app, state, both, ['current', 'transparent']);
+  assert.equal(plan.problem, '');
+  const items = composeBatch(app, plan.tasks);
+  assert.deepEqual(
+    items.map(({ job }) => job.delivery.profile),
+    [
+      { ...profile, audio: 'none' },
+      { ...profile, fps: 30 },
+      { ...profile, audio: 'none' },
+      { ...profile, fps: 50 },
+    ]
+  );
+  assert.deepEqual(
+    items.map(({ job }) => [job.delivery.width, job.delivery.loudness, job.subtitles]),
+    [
+      [640, undefined, false],
+      [1920, -16, false],
+      [640, undefined, true],
+      [720, -16, true],
+    ]
+  );
+  assert.match(items[1].label, /透明母版/);
+});
+
 test('每个标签按自己的变速曲线与出入点规划，保留自定义取景、响度和按时长重算的目标码率', () => {
   const { app, state } = fixture();
   state.options = { offset: 0.25, loudness: -16, rangeOnly: true };
@@ -257,7 +297,7 @@ test('空选择、重复选项和上限，24 项允许，超过时不合成', ()
   assert.match(planBatch(app, state, both, []).problem, /预设/);
   assert.equal(planBatch(app, state, ['main', 'main'], ['current', 'current']).tasks.length, 1);
   for (const id of ['third', 'fourth']) app.timelineBook.tabs.push({ id, name: id, draft });
-  const presets = ['current', ...recipes.map((recipe) => recipe.value)];
+  const presets = ['current', ...recipes.map((recipe) => recipe.value)].slice(0, 8);
   assert.equal(planBatch(app, state, [...both, 'third'], presets).tasks.length, 24);
   const plan = planBatch(app, state, [...both, 'third', 'fourth'], presets);
   assert.match(plan.problem, /24/);

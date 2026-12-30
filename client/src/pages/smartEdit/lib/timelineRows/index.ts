@@ -117,6 +117,11 @@ export function timelineRows(
       !track.pan &&
       !track.compressor &&
       !track.deEss &&
+      !track.busId &&
+      !track.equalizer &&
+      !track.noiseReduction &&
+      !track.dereverb &&
+      !track.mixAutomation?.length &&
       !track.reverb &&
       track.limiterDb === undefined &&
       !track.bypass &&

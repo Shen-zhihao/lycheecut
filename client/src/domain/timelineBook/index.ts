@@ -6,13 +6,19 @@ import {
   timelineLimits,
   type SequenceInstance,
   validateGraphics,
+  validCompositing,
+  validLayerBindings,
   validateColorGrade,
   validateRegionMask,
   validateSpeedRamp,
 } from '../../../../packages/editor-core/src/timeline.ts';
 import { createTimeMap } from '../../../../packages/renderer/runtime/automation.js';
 import { normalizeEditing, type Editing } from '../../../../packages/renderer/runtime/editing.js';
-import { validMixChannel, validStem } from '../../../../packages/renderer/runtime/mixerBounds.js';
+import {
+  validMixChannel,
+  validRouting,
+  validStem,
+} from '../../../../packages/renderer/runtime/mixerBounds.js';
 import { sequenceLayers, validClipOverlaps } from '../../../../packages/renderer/runtime/timelineBounds.js';
 
 export type TimelineContent = { timeline: MultitrackTimeline; editing: Editing; subtitles: boolean };
@@ -52,6 +58,7 @@ const sequenceFields = new Set([
   'muted',
   'disabled',
   'volumeDb',
+  'transparent',
 ]);
 function sequenceId(value: unknown): value is string {
   return (
@@ -79,7 +86,9 @@ function validReferences(raw: unknown, fps: number): raw is SequenceInstance[] {
       !bounded(item.in, 0, maximum - item.duration) ||
       !Number.isSafeInteger(item.in) ||
       (item.volumeDb !== undefined && !bounded(item.volumeDb, -60, 12)) ||
-      [item.muted, item.disabled].some((flag) => flag !== undefined && typeof flag !== 'boolean')
+      [item.muted, item.disabled, item.transparent].some(
+        (flag) => flag !== undefined && typeof flag !== 'boolean'
+      )
     )
       return false;
     ids.add(item.id);
@@ -168,7 +177,7 @@ export function sequenceChoices(book: TimelineBook, active: TimelineContent) {
 }
 function validAnimation(effects: unknown, maxFrames: number, duration: unknown) {
   if (effects === undefined) return true;
-  if (!record(effects)) return false;
+  if (!record(effects) || !validCompositing(effects)) return false;
   if (effects.colorGrade !== undefined) validateColorGrade(effects.colorGrade);
   if (effects.speedRamp !== undefined) validateSpeedRamp(effects.speedRamp);
   if (effects.regionMask !== undefined) {
@@ -251,7 +260,7 @@ function validAdjustments(layers: unknown, maxFrames: number) {
   return true;
 }
 function validTimeline(value: unknown): value is MultitrackTimeline {
-  if (!record(value) || !isTimelineFps(value.fps)) return false;
+  if (!record(value) || !isTimelineFps(value.fps) || !validLayerBindings(value)) return false;
   if ('sequenceSources' in value || (value.nested !== undefined && !validReferences(value.nested, value.fps)))
     return false;
   if (value.graphics !== undefined) validateGraphics(value.graphics, value.fps);
@@ -259,6 +268,7 @@ function validTimeline(value: unknown): value is MultitrackTimeline {
   const maxSourceFrames = timelineLimits.assetSeconds * value.fps;
   if (
     !validAdjustments(value.adjustments, maxFrames) ||
+    !validRouting(value) ||
     (value.master !== undefined && !validMixChannel(value.master)) ||
     value.version !== 1 ||
     (value.inFrame !== undefined &&

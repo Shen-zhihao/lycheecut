@@ -34,6 +34,37 @@ const base = {
   volume_db: 0,
 };
 const selection = { kind: 'clip', id: 'take' };
+test('专业混音跟随整段删减，主轨、总线和母带保留前后两侧的原始增益', () => {
+  const { timeline, editing } = project();
+  const points = [
+    { frame: 0, gainDb: -18, pan: -90 },
+    { frame: 120, gainDb: 6, pan: 30 },
+  ];
+  timeline.tracks[0].mixAutomation = points;
+  timeline.master = {
+    mixAutomation: points,
+    buses: [{ id: 'bus_voice', name: '对白', mixAutomation: points }],
+  };
+  const result = cutTimelineRanges(timeline, editing.automation, [{ start: 30, end: 60 }]);
+  for (const channel of [result.tracks[0], result.master, result.master.buses[0]]) {
+    const values = channel.mixAutomation;
+    assert.deepEqual(
+      values.map((point) => point.frame),
+      [0, 29, 30, 90]
+    );
+    assert.equal(values[2].gainDb, -6);
+    assert.equal(values[2].pan, -30);
+    assert.equal(values[1].curve, 'hold');
+  }
+  assert.equal(points[1].frame, 120);
+});
+test('静音总线使桌面共享选区保持静音，主轨转写不误用被关闭的声音', () => {
+  const app = project();
+  app.timeline.master = { buses: [{ id: 'bus_voice', name: '对白', muted: true }] };
+  app.timeline.tracks.find((track) => track.id === 'v1').busId = 'bus_voice';
+  assert.equal(captureMcpSelection(app, selection).clips[0].muted, true);
+  assert.equal(transcriptSource(app.timeline, app.assets), '[]');
+});
 test('MCP 和助手不把嵌套序列漏报为普通片段或空工程', () => {
   const app = project();
   app.timeline.nested = [{ id: 'preview', sourceId: 'scene', start: 0, in: 4, duration: 40 }];

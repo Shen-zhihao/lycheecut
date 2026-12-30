@@ -1,5 +1,5 @@
 // 画面构图、运动、调色与合成效果，均使用片段效果契约的原始单位。
-import { Button, Input, Switch } from '@/components/ui';
+import { Button, Switch } from '@/components/ui';
 import {
   EffectSection,
   type EffectEditor,
@@ -8,6 +8,13 @@ import { Choice, Parameter } from '@/pages/smartEdit/components/MultitrackProper
 import { FocusPad } from '@/pages/smartEdit/components/MultitrackProperties/components/FocusPad';
 import ColorGrade from '@/pages/smartEdit/components/MultitrackProperties/components/ColorGrade';
 import { LutImport } from '@/pages/smartEdit/components/MultitrackProperties/components/LutImport';
+import ChromaColor from '@/pages/smartEdit/components/MultitrackProperties/components/VisualEffects/components/ChromaColor';
+import {
+  alphaOptions,
+  blendOptions,
+  greenScreen,
+} from '@/pages/smartEdit/components/MultitrackProperties/components/VisualEffects/data/compositing';
+import './style.css';
 
 export function VisualEffects({ editor }: { editor: EffectEditor }) {
   const { clip, change, disabled } = editor;
@@ -156,18 +163,25 @@ export function VisualEffects({ editor }: { editor: EffectEditor }) {
         <ColorGrade editor={editor} />
       </EffectSection>
       <EffectSection editor={editor} group="texture">
-        <Choice
-          label="混合模式"
-          value={effects.blend ?? 'normal'}
-          disabled={disabled}
-          options={[
-            ['normal', '正常'],
-            ['screen', '滤色'],
-            ['multiply', '正片叠底'],
-            ['overlay', '叠加'],
-          ]}
-          change={(blend) => change({ blend })}
-        />
+        <div className="clip-compositing">
+          <Choice
+            label="混合模式"
+            value={effects.blend ?? 'normal'}
+            disabled={disabled}
+            options={blendOptions}
+            change={(blend) => change({ blend })}
+          />
+          <Choice
+            label="Alpha 输入"
+            value={effects.alphaMode ?? 'straight'}
+            disabled={disabled}
+            options={alphaOptions}
+            change={(alphaMode) => change({ alphaMode })}
+          />
+        </div>
+        {effects.alphaMode === 'opaque' && (
+          <p className="clip-note">仅忽略素材自带的透明度，抠像和蒙版仍然生效。</p>
+        )}
         <Parameter
           label="颗粒"
           value={effects.grain ?? 0}
@@ -212,26 +226,48 @@ export function VisualEffects({ editor }: { editor: EffectEditor }) {
           label="启用色度抠像"
           value={!!effects.chroma}
           disabled={disabled}
-          onChange={(enabled) => change({ chroma: enabled ? '#00FF00' : undefined })}
+          onChange={(enabled) => change({ chroma: enabled ? greenScreen : undefined })}
         />
         {effects.chroma && (
           <>
-            <div className="clip-choice">
-              <span>抠除颜色</span>
-              <Input
-                type="color"
-                aria-label="抠除颜色"
-                value={effects.chroma}
-                onChange={(event) => change({ chroma: event.currentTarget.value.toUpperCase() })}
-              />
-            </div>
+            <ChromaColor
+              clipId={clip.id}
+              value={effects.chroma}
+              disabled={disabled}
+              change={(chroma) => change({ chroma })}
+            />
+            <Switch
+              label="反转抠像"
+              value={effects.invertKey ?? false}
+              disabled={disabled}
+              onChange={(invertKey) => change({ invertKey })}
+            />
             <Parameter
               label="相似度"
               value={effects.similarity ?? 25}
               min={1}
               max={100}
               unit="%"
+              disabled={disabled}
               change={(similarity) => change({ similarity })}
+            />
+            <Parameter
+              label="边缘柔化"
+              value={effects.chromaSoftness ?? 4}
+              min={0}
+              max={100}
+              unit="%"
+              disabled={disabled}
+              change={(chromaSoftness) => change({ chromaSoftness })}
+            />
+            <Parameter
+              label="溢色抑制"
+              value={effects.spillSuppression ?? 0}
+              min={0}
+              max={100}
+              unit="%"
+              disabled={disabled}
+              change={(spillSuppression) => change({ spillSuppression })}
             />
           </>
         )}

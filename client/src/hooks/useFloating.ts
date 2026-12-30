@@ -123,11 +123,11 @@ export function useFloatingDismiss(
       if (!anchor.current?.contains(e.target as Node) && !panel.current?.contains(e.target as Node))
         closeRef.current(false);
     };
-    const origin = anchoredToPoint ? anchor.current?.getBoundingClientRect() : undefined;
+    const origin = anchor.current?.getBoundingClientRect();
     const scroll = (e: Event) => {
       if (anotherModal(e) || panel.current?.contains(e.target as Node)) return;
-      // 轨道滚入视口后 scroll 事件可能迟于右击到达。检查器内部滚动也不会移动菜单锚点。
-      if (origin) {
+      // 滚入视口的通知可能迟于点击到达。只在菜单锚点确实发生位移时响应容器滚动。
+      if (origin && (anchoredToPoint || (e.target as Node | null)?.contains?.(anchor.current))) {
         const position = anchor.current?.getBoundingClientRect();
         if (position?.left === origin.left && position.top === origin.top) return;
       }

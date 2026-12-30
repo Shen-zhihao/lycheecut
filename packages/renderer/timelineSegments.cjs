@@ -191,7 +191,7 @@ async function renderSegments(context, parts, outputVideo, plan, target, spec) {
       const video = { ...outputVideo, filters };
       const identity = {
         policy: spec.identity.policy,
-        purpose: 'video-segment-1',
+        purpose: 'video-segment-2',
         tool: spec.identity.tool,
         backend: plan.backend,
         timeline: part.job.timeline,

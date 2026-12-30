@@ -282,6 +282,13 @@ export function useEditorPlayback(
   function resumeAtSourceFrame(frame: number) {
     if (!multitrack || !Number.isSafeInteger(frame) || frame < 0) return;
     position.current = { scope, seconds: frame / projectFps };
+    if (!state.ready) {
+      const sourceTime = frame / projectFps;
+      resume.current = sourceTime;
+      const map = timingRef.current;
+      const tick = Math.round((map?.toOutput(sourceTime) ?? sourceTime) * projectFps);
+      setState((previous) => ({ ...previous, frame: tick, sourceTime }));
+    }
     pinSource(frame / projectFps);
   }
   const seek = (frame: number) =>

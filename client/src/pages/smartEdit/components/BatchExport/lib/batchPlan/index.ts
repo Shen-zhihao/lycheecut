@@ -127,7 +127,7 @@ export function planBatch(
       const useCurrent = preset.value === 'current';
       const { settings, size: fixedSize } = useCurrent
         ? { settings: state.settings, size: options.size }
-        : presetOptions(preset.value);
+        : presetOptions(preset.value, fps);
       const video = settings.kind === 'video';
       const sound = settings.kind === 'audio' || (video && settings.audio !== 'none');
       const primary = !settings.trackId || settings.trackId === 'primary';

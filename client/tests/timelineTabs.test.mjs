@@ -114,6 +114,7 @@ test('子序列使用变速后的输出时钟，拒绝非法边界、循环、�
     { sourceId: 'gone' },
     { id: '../x' },
     { volumeDb: -61 },
+    { transparent: 'true' },
     { start: -1 },
     { duration: 0 },
     { in: 1.5 },

@@ -37,13 +37,16 @@ function validateRequest(request) {
     !record(timeline.mediaKinds) ||
     !Array.isArray(timeline.clips) ||
     !Array.isArray(timeline.tracks) ||
-    !timeline.clips.length ||
+    (!timeline.clips.length && !timeline.nested?.length) ||
     timeline.clips.length > 1000 ||
     !timeline.tracks.length ||
     timeline.tracks.length > 24
   )
     fail('invalid');
   const selected = mode === 'loudness' || mode === 'sync';
+  const nested = !!timeline.nested?.length;
+  if (nested && (selected || !record(timeline.sequenceSources))) fail('invalid');
+  if (!nested && timeline.sequenceSources !== undefined) fail('invalid');
   if (
     (mode === 'sync' && clipIds.length !== 2) ||
     (selected ? clipIds.length !== timeline.clips.length : clipIds.length > 0) ||
@@ -59,10 +62,17 @@ function validateRequest(request) {
       fs.existsSync(output)
     )
       fail('invalid');
-    if (trackId != null && !timeline.tracks.some((track) => track?.id === trackId)) fail('invalid');
+    if (
+      trackId != null &&
+      !timeline.tracks.some((track) => track?.id === trackId) &&
+      !timeline.master?.buses?.some((bus) => bus?.id === trackId)
+    )
+      fail('invalid');
   } else if (output != null || trackId != null) fail('invalid');
   const slots = new Set();
-  for (const clip of timeline.clips) {
+  const children = Object.values(timeline.sequenceSources ?? {});
+  if (children.some((child) => !Array.isArray(child?.timeline?.clips))) fail('invalid');
+  for (const clip of [...timeline.clips, ...children.flatMap((child) => child.timeline.clips)]) {
     if (
       !record(clip) ||
       typeof clip.asset !== 'string' ||
@@ -103,8 +113,12 @@ function meterRate(frames, fps = 30, channels = 1) {
 function appendMeters(graph, outputs, rate) {
   return outputs.flatMap((output, index) => {
     const label = '[meter' + index + ']';
+    if (output.id === null) {
+      graph.push(output.label + 'asplit[masterMeter][masterR128]');
+      graph.push('[masterR128]ebur128=metadata=1:peak=true,ametadata=mode=print:file=loudness.txt,anullsink');
+    }
     graph.push(
-      output.label +
+      (output.id === null ? '[masterMeter]' : output.label) +
         'aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo,' +
         'asetnsamples=n=' +
         48000 / rate +
@@ -116,6 +130,52 @@ function appendMeters(graph, outputs, rate) {
     );
     return ['-map', label];
   });
+}
+
+// EBU R128 每 100 ms 给出一组数据。静音和不足测量窗的部分没有有效读数。
+async function readProgramLoudness(file, signal) {
+  const stream = fs.createReadStream(file, { encoding: 'utf8', signal });
+  const lines = readline.createInterface({ input: stream, crlfDelay: Infinity });
+  const momentary = [],
+    shortTerm = [];
+  let integrated = null,
+    range = null,
+    peak = 0;
+  try {
+    for await (const line of lines) {
+      const data = /^lavfi\.r128\.(M|S|I|LRA|true_peak)=(.+)$/.exec(line);
+      if (!data) continue;
+      // 浮点静音窗归零时 ebur128 有时会报告 nan，不能将其当作 0 LUFS。
+      if (
+        (['M', 'S'].includes(data[1]) && /^-?(?:inf|nan)$/i.test(data[2])) ||
+        (data[1] === 'I' && data[2] === '-inf')
+      ) {
+        if (data[1] === 'M') momentary.push(null);
+        if (data[1] === 'S') shortTerm.push(null);
+        if (data[1] === 'I') integrated = null;
+        continue;
+      }
+      const n = Number(data[2]);
+      if (!Number.isFinite(n)) fail('failed');
+      const value = n <= -70 ? null : Number(n.toFixed(1));
+      if (data[1] === 'M') momentary.push(momentary.length < 3 ? null : value);
+      if (data[1] === 'S') shortTerm.push(shortTerm.length < 29 ? null : value);
+      if (data[1] === 'I') integrated = value;
+      if (data[1] === 'LRA') range = Number(n.toFixed(1));
+      if (data[1] === 'true_peak') peak = Math.max(peak, n);
+    }
+  } finally {
+    lines.close();
+    stream.destroy();
+  }
+  if (momentary.length !== shortTerm.length) fail('failed');
+  return {
+    integrated,
+    range: integrated === null || shortTerm.length < 30 ? null : range,
+    truePeak: peak > 0 ? Number((20 * Math.log10(peak)).toFixed(2)) : null,
+    momentary,
+    shortTerm,
+  };
 }
 
 async function readPeaks(file, ticks, signal) {
@@ -153,7 +213,12 @@ async function processMix(job, probes, { map, total, fps }, request, signal) {
   if (!meters && trackId === null) {
     const { timeline } = job;
     const solo = timeline.tracks.some((track) => track.solo);
-    const audible = timeline.tracks.filter((t) => !t.muted && (!solo || t.solo));
+    const audible = timeline.tracks.filter(
+      (t) =>
+        !t.muted &&
+        (!solo || t.solo) &&
+        !timeline.master?.buses?.some((bus) => bus.id === t.busId && bus.muted)
+    );
     if (
       timeline.master?.muted ||
       !timeline.clips.some(
@@ -170,9 +235,22 @@ async function processMix(job, probes, { map, total, fps }, request, signal) {
   const samples = total * (48000 / fps);
   const { buildAudioGraph } = require('./clipRender.cjs');
   const { graph, inputs, outputs } = buildAudioGraph(job, probes, map, total, { work, meters, trackId });
+  if (meters && request.timeline.nested?.length) {
+    const visible = new Set([
+      null,
+      ...request.timeline.tracks.map((track) => track.id),
+      ...(request.timeline.master?.buses ?? []).map((bus) => bus.id),
+    ]);
+    for (let index = outputs.length - 1; index >= 0; index--) {
+      if (!visible.has(outputs[index].id)) {
+        graph.push(outputs[index].label + 'anullsink');
+        outputs.splice(index, 1);
+      }
+    }
+  }
   if (
     !outputs.length ||
-    outputs.length > job.timeline.tracks.length + 1 ||
+    outputs.length > job.timeline.tracks.length + (job.timeline.master?.buses?.length ?? 0) + 1 ||
     !outputs.some((row) => row.id === trackId)
   )
     fail('silent');
@@ -221,7 +299,8 @@ async function processMix(job, probes, { map, total, fps }, request, signal) {
     const peaks = await readPeaks(filename, ticks, signal);
     channels.push({ id: row.id, peaks });
   }
-  return { rate, channels };
+  const loudness = await readProgramLoudness(path.join(work, 'loudness.txt'), signal);
+  return { rate, channels, loudness };
 }
 
 async function runAudio(request, signal) {
@@ -232,6 +311,20 @@ async function runAudio(request, signal) {
   const probes = await inspectAssets(assets, signal, false);
   const projection = timelineProjection(timeline, assets, editing);
   signal.throwIfAborted();
+  if (projection.sequences) {
+    const { prepareSequences } = require('./sequenceRender.cjs');
+    const work = fs.mkdtempSync(path.join(request.work, 'submix-'));
+    try {
+      const flat = await prepareSequences({ timeline, editing, assets }, projection.sequences, probes, {
+        work,
+        signal,
+        audioOnly: true,
+      });
+      return await processMix(flat, probes, projection, request, signal);
+    } finally {
+      fs.rmSync(work, { recursive: true, force: true });
+    }
+  }
   if (mode === 'meters' || mode === 'export')
     return processMix({ timeline, assets, editing }, probes, projection, request, signal);
   const inputs = clipIds.map((id) => {

@@ -129,6 +129,120 @@ test('工程与合成器均拒绝超限或无效的声道参数，主输出和�
     assert.throws(() => validateTimeline(invalid, assets));
   }
 });
+const eq = { bands: [{ frequencyHz: 480, gainDb: -12, q: 3 }] };
+const bus = { id: 'bus_speech', name: '对白', gainDb: -6 };
+const routing = { ...base, master: { buses: [bus] }, tracks: [{ ...track, busId: bus.id }] };
+async function samples(request) {
+  assert.equal(await render(request), true);
+  const buffer = execFileSync(ffmpeg, ['-v', 'error', '-i', request.output, '-f', 'f32le', 'pipe:1'], {
+    maxBuffer: 4 * 1024 * 1024,
+  });
+  return new Float32Array(buffer.buffer, buffer.byteOffset, buffer.byteLength / 4);
+}
+test('专业混音参数只允许有效的频段、路由、顺序和关键帧，旧工程字段可选', () => {
+  const assets = { source: { duration: 4, kind: 'audio', has_audio: true } };
+  assert.deepEqual(readTimeline(structuredClone(routing)), routing);
+  for (const invalid of [
+    { tracks: [{ ...track, busId: 'bus_missing' }] },
+    { tracks: [{ ...track, busId: bus.id }], master: { buses: [bus, bus] } },
+    { master: { buses: [{ ...bus, busId: 'bus_next' }] } },
+    { master: { equalizer: { bands: [{ frequencyHz: 25000, gainDb: -6, q: 0 }] } } },
+    { master: { noiseReduction: 101 } },
+    { master: { dereverb: -1 } },
+    { master: { processorOrder: ['reverb', 'reverb'] } },
+    { master: { processorOrder: ['volume=5'] } },
+    {
+      master: {
+        mixAutomation: [
+          { frame: 2, gainDb: 1, pan: 0 },
+          { frame: 2, gainDb: 0, pan: 0 },
+        ],
+      },
+    },
+    { master: { mixAutomation: [{ frame: 1, gainDb: 0, pan: 101 }] } },
+  ]) {
+    assert.throws(() => readTimeline({ ...base, ...invalid }));
+    assert.throws(() => validateTimeline({ ...base, ...invalid }, assets));
+  }
+});
+test('专业混音对目标频段衰减，单轨导出不含总线，母带经过总线一次，旁通恢复原始样本', tools, async (t) => {
+  const job = fixture(t);
+  const master = { buses: [{ ...bus, equalizer: eq }] };
+  const source = { ...routing, master };
+  const dry = await samples(job('export', source, [], 'a1'));
+  const group = await samples(job('export', source, [], bus.id));
+  const mix = await samples(job('export', source));
+  const bypassed = await samples(
+    job('export', { ...routing, master: { buses: [{ ...bus, equalizer: eq, bypass: true }] } })
+  );
+  const at = 48025 * 2;
+  for (const data of [dry, group, mix, bypassed]) assert.equal(data.length, 288000);
+  assert.ok(Math.abs(dry[at] - 0.25) < 0.00001);
+  assert.ok(Math.abs(group[at] / dry[at] - 10 ** (-18 / 20)) < 0.001);
+  assert.ok(Math.abs(mix[at] - group[at]) < 0.00001);
+  assert.ok(Math.abs(bypassed[at] / dry[at] - 10 ** (-6 / 20)) < 0.001);
+  const { channels, loudness } = await render(job('meters', source));
+  assert.deepEqual(
+    channels.map((item) => item.id),
+    ['a1', bus.id, null]
+  );
+  assert.ok(Number.isFinite(loudness.integrated) && Number.isFinite(loudness.truePeak));
+});
+test('专业混音自动化按源帧精确投影，支持线性和保持，两端声像可分辨', tools, async (t) => {
+  const job = fixture(t);
+  const mixAutomation = [
+    { frame: 0, pan: -100, gainDb: -6 },
+    { frame: 30, pan: 0, gainDb: 0, curve: 'hold' },
+    { frame: 60, pan: 100, gainDb: -6 },
+  ];
+  const out = await samples(job('export', { ...base, master: { mixAutomation } }));
+  assert.ok(Math.abs(out[51]) < 0.0002);
+  assert.ok(Math.abs(out[72025 * 2] - 0.25) < 0.0002);
+  assert.ok(Math.abs(out[96025 * 2]) < 0.0002);
+  assert.ok(Math.abs(out[96050 * 2 + 1] - 0.1 * 10 ** (-6 / 20)) < 0.001);
+});
+test('专业混音降噪与去混响保持起止采样，滤镜顺序改变实际信号', tools, async (t) => {
+  const job = fixture(t, 'aevalsrc=0.8*eq(n\\,4800)+0.7*eq(n\\,143800):s=48000:d=4');
+  const active = { ...track, noiseReduction: 50, dereverb: 55 };
+  const out = await samples(job('export', { ...base, tracks: [active] }));
+  assert.equal(out.length, 288000);
+  for (const index of [4800, 143800]) assert.ok(Math.abs(out[index * 2]) > 0.15);
+  const tone = fixture(t);
+  const processors = { ...track, equalizer: eq, compressor: { thresholdDb: -25, ratio: 8 } };
+  const first = await samples(tone('export', { ...base, tracks: [processors] }));
+  const last = await samples(
+    tone('export', { ...base, tracks: [{ ...processors, processorOrder: ['compressor', 'equalizer'] }] })
+  );
+  assert.ok(Math.abs(first[96050] - last[96050]) > 0.001);
+});
+
+test('嵌套调音台仅合成子序列声音，保留源入点、总线增益和独立实例静音', tools, async (t) => {
+  const job = fixture(t);
+  const { mediaKinds, ...child } = routing;
+  const part = { id: 'intro', sourceId: 'scene', in: 15, start: 0, duration: 30, volumeDb: -3 };
+  const source = {
+    ...base,
+    clips: [],
+    nested: [part, { ...part, id: 'end', start: 30, muted: true }],
+    sequenceSources: { scene: { timeline: child, editing: { automation }, subtitles: false } },
+  };
+  const request = job('meters', source);
+  const result = await render(request);
+  assert.deepEqual(
+    result.channels.map((channel) => channel.id),
+    [null]
+  );
+  assert.equal(result.loudness.momentary.at(-1), null);
+  assert.ok(Number.isFinite(result.loudness.integrated));
+  assert.ok(Math.abs(result.channels[0].peaks[8] - 0.25 * 10 ** (-9 / 20)) < 0.0002);
+  const out = await samples(job('export', source));
+  assert.equal(out.length, 192000);
+  assert.ok(Math.abs(out[50] - 0.25 * 10 ** (-9 / 20)) < 0.0002);
+  assert.ok(out.slice(96200).every((value) => value === 0));
+  const invalid = structuredClone(source);
+  invalid.sequenceSources.scene.timeline.clips[0].asset = 'private';
+  await assert.rejects(render(job('meters', invalid)));
+});
 test('从画面分离出两条声部后对白投影只读取实际播放的人声', () => {
   const main = { ...clip, id: 'picture', track: 'v1', audioDetached: true };
   const voice = { ...clip, id: 'v', detachedFrom: 'picture', stemPair: 'x', stem: 'voice' };

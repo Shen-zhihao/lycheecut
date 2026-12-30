@@ -21,15 +21,25 @@ function checkContainer(format, container) {
 }
 
 function checkVideo(stream, { profile, width, height, frames }) {
-  const prores = profile.codec === 'prores';
-  const tag = { h264: 'avc1', hevc: 'hvc1', prores: 'apch' }[profile.codec];
+  // prores_ks 接收 10 位输入，4444 在不同解码器中可呈现为 10 或 12 位。ap4h 本身不保证带 Alpha。
+  const expected = {
+    h264: { codec: 'h264', tag: 'avc1', formats: { yuv420p: 8 } },
+    hevc: { codec: 'hevc', tag: 'hvc1', formats: { yuv420p: 8 } },
+    prores: { codec: 'prores', tag: 'apch', profile: 'HQ', formats: { yuv422p10le: 10 } },
+    prores4444: {
+      codec: 'prores',
+      tag: 'ap4h',
+      profile: '4444',
+      formats: { yuva444p10le: 10, yuva444p12le: 12 },
+    },
+  }[profile.codec];
+  const depth = expected.formats[stream.pix_fmt];
   if (
-    !tag ||
-    stream.codec_name !== profile.codec ||
-    stream.codec_tag_string !== tag ||
-    stream.pix_fmt !== (prores ? 'yuv422p10le' : 'yuv420p') ||
-    (stream.bits_per_raw_sample !== undefined && Number(stream.bits_per_raw_sample) !== (prores ? 10 : 8)) ||
-    (prores && stream.profile !== 'HQ') ||
+    stream.codec_name !== expected.codec ||
+    stream.codec_tag_string !== expected.tag ||
+    !Number.isInteger(depth) ||
+    (stream.bits_per_raw_sample !== undefined && Number(stream.bits_per_raw_sample) !== depth) ||
+    (expected.profile && stream.profile !== expected.profile) ||
     stream.disposition?.attached_pic ||
     stream.width !== width ||
     stream.height !== height
@@ -70,7 +80,7 @@ function checkAudio(stream, codec, samples) {
   return seconds;
 }
 
-async function decode(file, { frames, fps, samples, signal, report, quality }) {
+async function decode(file, { frames, fps, samples, signal, report, quality, alpha }) {
   const label = '完整解码导出文件';
   const update = timelineProgress('verify-decode', frames || samples, fps || 48000, report);
   if (signal?.aborted) throw mediaFailure(label, { aborted: true });
@@ -93,9 +103,13 @@ async function decode(file, { frames, fps, samples, signal, report, quality }) {
             '-map',
             '0:v:0',
             '-vf',
-            'scale=16:16',
+            // 逐帧提取 Alpha，禁止自动补出缺失的平面。仅质检缩略图垫中灰，避免把透明空白报成黑帧。
+            alpha
+              ? 'split[image][opacity];[opacity]alphaextract,scale=16:16,format=gray[mask];' +
+                "[image]scale=16:16,format=gray[luma];[luma][mask]blend=all_expr='128+(A-128)*B/255'"
+              : 'scale=16:16',
             '-pix_fmt',
-            'gray',
+            alpha ? '+gray' : 'gray',
             '-fps_mode:v',
             'passthrough',
             '-f',
@@ -108,6 +122,7 @@ async function decode(file, { frames, fps, samples, signal, report, quality }) {
               ? [
                   '-map',
                   '0:v:0',
+                  ...(alpha ? ['-vf', 'alphaextract', '-pix_fmt', '+'] : []),
                   '-fps_mode:v',
                   'passthrough',
                   '-stats_enc_pre:v',
@@ -256,6 +271,7 @@ async function verifyEncodedFile(
     video && collectQuality ? qualitySignals({ frames, fps: profile.fps, picture, sound, samples }) : null;
   const result = await decode(input, {
     quality,
+    alpha: profile.codec === 'prores4444',
     frames: video ? frames : 0,
     fps: profile.fps,
     samples,

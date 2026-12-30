@@ -1,0 +1,11 @@
+/* 合成选项共用标签列，避免中英文混排时拆开“输入”。 */
+.clip-compositing {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: var(--space-2);
+}
+
+.clip-compositing .clip-choice {
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+}

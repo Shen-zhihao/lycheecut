@@ -14,6 +14,8 @@ type GraphicTiming = {
   exit?: 'fade' | 'rise';
   motionFrames?: number;
   motionPath?: GraphicMotionPoint[];
+  parentId?: string;
+  parentAnchor?: { x: number; y: number };
 };
 
 export type TimelineGraphic = GraphicTiming &
@@ -33,6 +35,18 @@ export type TimelineGraphic = GraphicTiming &
 export function validateGraphics(value: unknown, fps: number): TimelineGraphic[];
 export function graphicEnd(graphics?: readonly TimelineGraphic[]): number;
 export function graphicMotionFrames(graphic: TimelineGraphic): number;
+export function graphicPose(
+  graphics: readonly TimelineGraphic[],
+  layer: TimelineGraphic,
+  frame: number
+): { x: number; y: number; opacity: number; disabled: boolean };
+export function resolveGraphic(graphics: readonly TimelineGraphic[], layer: TimelineGraphic): TimelineGraphic;
+export function bindGraphic(
+  graphics: readonly TimelineGraphic[],
+  layer: TimelineGraphic,
+  parentId: string | undefined,
+  frame: number
+): TimelineGraphic;
 
 export function motionAt(
   path: readonly GraphicMotionPoint[] | undefined,

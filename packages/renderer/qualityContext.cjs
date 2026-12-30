@@ -7,6 +7,7 @@ const {
   captionRows,
 } = require('./runtime/caption-layer.js');
 const { sampleKeyframes } = require('./runtime/clipKeyframes.js');
+const { resolveGraphic, motionAt } = require('./runtime/graphics.js');
 
 // 先按合成时的 工程时基 取帧，选区归零后再转换至成片时钟。字幕与 ASS 一样向上对齐。
 function outputClock({ editing, delivery, timeline }, sourceTotal, fps, frames, offset) {
@@ -103,15 +104,17 @@ function checkCrop(context, clips) {
     delivery.follow?.axis === axis
       ? delivery.follow.points.map(({ frame, offset }) => ({ frame, value: offset }))
       : undefined;
-  for (const layer of timeline.graphics ?? []) {
+  for (const original of timeline.graphics ?? []) {
+    const layer = resolveGraphic(timeline.graphics, original);
     if (layer.disabled || layer.opacity === 0) continue;
     const start = clock.clipFrame(layer.start);
     const end = clock.clipFrame(layer.start + layer.duration);
     if (end <= start) continue;
-    const center = layer[axis] / 100;
     const radius = layer[axis === 'x' ? 'width' : 'height'] / 200;
     checks.add('crop');
     scan(context, start, end, 'crop_risk', (_, index) => {
+      const center =
+        (layer[axis] + motionAt(layer.motionPath, clock.source(index) - layer.start)[axis]) / 100;
       const frame = Math.ceil(((index + 0.5) * clock.rate) / context.fps) - 1;
       const edge = (1 - kept) * sampleKeyframes(points, frame, delivery[axis] ?? 0.5);
       return center - radius < edge - 1e-6 || center + radius > edge + kept + 1e-6;
@@ -299,6 +302,7 @@ function contextSignals({ job, sourceTotal, levels, fps, frames, offset = 0 }) {
       const peak = volume?.length ? Math.max(...volume.map((point) => point.value)) : (clip.volume_db ?? 0);
       return (
         !track.muted &&
+        !job.timeline.master?.buses?.some((bus) => bus.id === track.busId && bus.muted) &&
         peak + (track.gainDb ?? 0) > -45 &&
         (!solo || track.solo) &&
         !clip.audioDetached &&
