@@ -18,9 +18,18 @@ export default defineConfig({
     target: 'es2022',
     rollupOptions: {
       output: {
+        // Keep manual groups explicit so shared dependencies do not create cross-chunk cycles.
+        onlyExplicitManualChunks: true,
         manualChunks(id) {
           if (id.includes('/node_modules/')) return 'vendor';
-          if (id.includes('/src/pages/smartEdit/lib/editCursors/')) return 'edit-cursors';
+          if (id.includes('/src/pages/smartEdit/lib/editCursors/'))
+            return 'edit-cursors';
+          if (
+            id.includes('/src/lib/scopedMedia/') ||
+            id.endsWith('/src/pages/smartEdit/hooks/useVisionTask.ts')
+          )
+            // Keep shared local-media helpers outside the page and timeline chunks.
+            return 'local-media-bridge';
           const timeline = id.split('/src/pages/smartEdit/')[1];
           if (
             timeline &&
