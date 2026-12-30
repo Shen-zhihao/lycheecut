@@ -2,7 +2,7 @@
 use super::*;
 use std::collections::HashSet;
 
-fn resolve_clip(
+pub(super) fn resolve_clip(
     document: &Document,
     snapshot: Uuid,
     reference: &Value,
@@ -183,6 +183,7 @@ pub(super) fn changed_tracks(
 ) -> Result<Vec<String>, &'static str> {
     let original = before.timeline()?;
     let changed = after.timeline()?;
+    let resized = original["width"] != changed["width"] || original["height"] != changed["height"];
     let mut result = Vec::new();
     let mut seen = HashSet::new();
     for t in [changed, original] {
@@ -209,7 +210,13 @@ pub(super) fn changed_tracks(
                     .ok_or(VERIFY)?
                     .iter()
                     .filter(|item| item["track"] == id));
-            if !same {
+            if !same
+                || (resized
+                    && row["kind"] == "video"
+                    && changed["clips"]
+                        .as_array()
+                        .is_some_and(|items| items.iter().any(|clip| clip["track"] == id)))
+            {
                 result.push(label);
             }
         }

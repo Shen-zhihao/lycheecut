@@ -3,7 +3,8 @@
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
-const { hashFile, plain } = require('./media-cache.cjs');
+const { regular, status, ensureModelFile } = require('./modelFile.cjs');
+const { plain } = require('./media-cache.cjs');
 const source =
   'https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/';
 const WHISPER_MODEL = {
@@ -26,11 +27,6 @@ const preference = 'preferred-model';
 function location(cache) {
   if (!cache || !path.isAbsolute(cache)) throw Error('storage');
   return plain(path.join(cache, 'whisper'));
-}
-function regular(file) {
-  const stat = fs.lstatSync(file, { throwIfNoEntry: false });
-  if (stat && (!stat.isFile() || stat.nlink !== 1)) throw Error('storage');
-  return stat;
 }
 function selectedModel(cache) {
   const file = path.join(location(cache), preference);
@@ -55,68 +51,10 @@ function selectModel(cache, id) {
     fs.rmSync(temporary, { force: true });
   }
 }
-async function status(file, spec, signal) {
-  const stat = regular(file);
-  if (!stat) return 'missing';
-  return stat.size === spec.bytes && (await hashFile(file, signal)) === spec.sha256 ? 'ready' : 'damaged';
-}
 async function ensureWhisperModel(cache, signal, report = () => {}, id = selectedModel(cache)) {
   const spec = models.get(id);
   if (!spec) throw Error('manifest');
-  const folder = location(cache);
-  const file = path.join(folder, spec.name);
-  signal?.throwIfAborted();
-  if ((await status(file, spec, signal)) === 'ready') return file;
-  fs.mkdirSync(folder, { recursive: true, mode: 0o700 });
-  const temporary = file + '.' + crypto.randomUUID() + '.part';
-  const timeout = AbortSignal.timeout(15 * 60 * 1000);
-  const stop = signal ? AbortSignal.any([signal, timeout]) : timeout;
-  report({ stage: 'download-model', percent: 0 });
-  const handle = await fs.promises.open(temporary, 'wx', 0o600);
-  try {
-    const hash = crypto.createHash('sha256');
-    let received = 0,
-      percent = 0;
-    try {
-      const response = await fetch(spec.url, { signal: stop });
-      if (
-        response.status !== 200 ||
-        !response.body ||
-        (response.headers.has('content-length') &&
-          Number(response.headers.get('content-length')) !== spec.bytes)
-      ) {
-        await response.body?.cancel();
-        throw Error('download');
-      }
-      for await (const chunk of response.body) {
-        stop.throwIfAborted();
-        received += chunk.byteLength;
-        if (received > spec.bytes) throw Error('integrity');
-        hash.update(chunk);
-        await handle.writeFile(chunk);
-        const progress = Math.floor((received / spec.bytes) * 100);
-        if (progress > percent && progress < 100) {
-          percent = progress;
-          report({ stage: 'download-model', percent });
-        }
-      }
-    } finally {
-      await handle.close();
-    }
-    stop.throwIfAborted();
-    if (received !== spec.bytes || hash.digest('hex') !== spec.sha256) throw Error('integrity');
-    regular(file);
-    fs.renameSync(temporary, file);
-    report({ stage: 'download-model', percent: 100 });
-    return file;
-  } catch (error) {
-    signal?.throwIfAborted();
-    if (['ENOSPC', 'EACCES', 'EROFS', 'EPERM'].includes(error.code) || error.message === 'storage')
-      throw Error('storage');
-    throw Error(error.message === 'integrity' ? 'integrity' : 'download');
-  } finally {
-    fs.rmSync(temporary, { force: true });
-  }
+  return ensureModelFile(location(cache), spec, signal, report);
 }
 async function manageWhisper(cache, action, id, report) {
   const folder = location(cache);

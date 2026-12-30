@@ -481,11 +481,17 @@ impl Runtime {
         if self.node.canonicalize().ok() != node.canonicalize().ok() {
             return Err("not_ready");
         }
+        // 候选包含整个时间线及已有蒙版，不能比有效工程的大小上限更小。
+        let output_limit = crate::project::LIMIT;
         let mut child = Command::new(node)
             .arg(&self.worker)
             .env_clear()
             .env("PATH", TOOL_PATH)
             .env("LIKEAI_WORK_DIR", &work.0)
+            .env(
+                "LYCHEECUT_VISION_DIR",
+                crate::optional_components::vision_directory().unwrap_or_default(),
+            )
             .env("LIKEAI_MEDIA_CACHE_DIR", work.0.join("cache"))
             .env("HOME", &work.0)
             .env("XDG_CACHE_HOME", work.0.join("cache"))
@@ -519,7 +525,7 @@ impl Runtime {
         });
         let reader = thread::spawn(move || {
             let mut bytes = Vec::new();
-            stdout.take(16 * 1024 * 1024 + 1).read_to_end(&mut bytes)?;
+            stdout.take(output_limit + 1).read_to_end(&mut bytes)?;
             Ok::<_, std::io::Error>(bytes)
         });
         let start = Instant::now();
@@ -540,7 +546,7 @@ impl Runtime {
         };
         let written = writer.join().unwrap_or(false);
         let bytes = reader.join().map_err(|_| FAILED)?.map_err(|_| FAILED)?;
-        if !success || !written || bytes.len() > 16 * 1024 * 1024 || !live() {
+        if !success || !written || bytes.len() as u64 > output_limit || !live() {
             return Err(FAILED);
         }
         let data: Value = serde_json::from_slice(&bytes).map_err(|_| FAILED)?;

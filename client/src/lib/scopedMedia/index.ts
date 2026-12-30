@@ -1,5 +1,5 @@
 // 转写、审片与试剪各自订阅本次操作的进度和终态。原生端释放媒体进程后才返回结果。
-import { invoke, type LocalAsset } from '@/native';
+import type { LocalAsset } from '@/native';
 import type { MultitrackTimeline } from '@/domain/multitrack';
 import type { Editing } from '../../../../packages/renderer/runtime/editing.js';
 
@@ -31,7 +31,39 @@ export type TimelineReviewJob = {
   assets: Record<string, Omit<LocalAsset, 'name'>>;
   coverage: ReviewRange[];
 };
+export type VisualRequest =
+  | { type: 'dimensions'; fps: number }
+  | { type: 'scenes'; fps: number; ranges?: import('@/domain/visualIntelligence').SceneRange[] }
+  | { type: 'search'; query: string; fps: number }
+  | {
+      type: 'subject';
+      fps: number;
+      detector: 'portrait' | 'object';
+      start: number;
+      frames: number;
+      anchor: number;
+      region?: { x: number; y: number; width: number; height: number };
+    }
+  | {
+      type: 'reframe';
+      fps: number;
+      start: number;
+      frames: number;
+      pace: import('@/domain/timeline').FollowPace;
+      detector: 'portrait' | 'object';
+      mask?: import('@/domain/timeline').SubjectMask;
+    };
+type VisualJob = {
+  schema_version: 1;
+  kind: 'visual-analysis';
+  reviewKey: string;
+  workspaceId: string;
+  request: VisualRequest;
+  assets: Record<string, Omit<LocalAsset, 'name'>>;
+  allowDownload: boolean;
+};
 type MediaJob =
+  | VisualJob
   | { kind: 'transcribe'; workspaceId: string; asset: Pick<LocalAsset, 'kind' | 'asset_id' | 'path'> }
   | { kind: 'pause-trial'; trialKey: string; workspaceId: string }
   | SemanticReviewJob
@@ -75,12 +107,12 @@ export async function runScopedMedia(
     const task =
       job.kind === 'transcribe'
         ? { ...job, requestId: id, schema_version: 1, options: { language: 'auto' } }
-        : job.kind === 'review-timeline'
+        : job.kind === 'review-timeline' || job.kind === 'visual-analysis'
           ? job
           : { ...job, schema_version: 1, reviewed: true };
-    taskId = await invoke<string>('start_render', { job: task, preview: false });
+    taskId = await bridge.core.invoke<string>('start_render', { job: task, preview: false });
     const cancel = () => {
-      void invoke('cancel_render', { [key]: id }).then(
+      void bridge.core.invoke('cancel_render', { [key]: id }).then(
         () => finish(null),
         () => finish(Error('未能停止本机媒体任务。'))
       );
@@ -99,6 +131,12 @@ export async function runScopedMedia(
         'type' in result
       ) {
         if (result.type === resultType) return result;
+        if (job.kind === 'visual-analysis' && result.type === 'error' && 'modelError' in result) {
+          if (result.modelError === 'mask_too_large') throw Error('蒙版轮廓较复杂，请分割片段后分析。');
+          if (result.modelError === 'not_ready')
+            throw Error('请在组件管理中检查所选模型，并确认当前素材可读取。');
+          throw Error('视觉模型未就绪，请在组件管理中检查下载和存储空间。');
+        }
         if (job.kind === 'transcribe' && result.type === 'error' && 'modelError' in result) {
           switch (result.modelError) {
             case 'download':
@@ -110,6 +148,12 @@ export async function runScopedMedia(
           }
         }
       }
+      if (job.kind === 'visual-analysis')
+        throw Error(
+          job.request.type === 'subject'
+            ? '跟踪未完成，请在遮挡或切镜处分割，或重新选择主体。'
+            : '画面分析未完成，请检查素材和本地模型后重试。'
+        );
       if (job.kind === 'review-timeline') throw Error('本机审片未完成，请检查素材后重试。');
       throw Error(
         job.kind === 'pause-trial'
@@ -124,4 +168,37 @@ export async function runScopedMedia(
   } finally {
     stop();
   }
+}
+
+export async function runVision(
+  workspaceId: string,
+  asset: LocalAsset | undefined,
+  request: VisualRequest,
+  signal: AbortSignal,
+  allowDownload: boolean,
+  progress: (value: MediaProgress) => void
+) {
+  if (request.type !== 'search' && (!asset || asset.missing || asset.kind === 'audio'))
+    throw Error('请重新关联可用的画面素材。');
+  const assets: VisualJob['assets'] = {};
+  if (asset) {
+    const { asset_id, path, sha256, kind, duration } = asset;
+    assets.source = { asset_id, path, sha256, kind, duration };
+  }
+  const result = await runScopedMedia(
+    {
+      kind: 'visual-analysis',
+      schema_version: 1,
+      reviewKey: crypto.randomUUID(),
+      workspaceId,
+      request,
+      assets,
+      allowDownload,
+    },
+    signal,
+    progress
+  );
+  signal.throwIfAborted();
+  if (!result || typeof result !== 'object' || !('data' in result)) throw Error('未收到完整画面分析结果。');
+  return result.data;
 }

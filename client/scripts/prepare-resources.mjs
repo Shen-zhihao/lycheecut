@@ -240,6 +240,8 @@ export async function prepareResources({
     'editCandidates',
     'editReview',
     'multitrack',
+    'motion',
+    'visualEdits',
     'semanticCleanup',
     'semanticEdit',
     'speechSelection',
@@ -269,6 +271,21 @@ export async function prepareResources({
   }
   copyTree(playwright, path.join(staging, 'packages/renderer/node_modules/playwright'));
   copyTree(core, path.join(staging, 'packages/renderer/node_modules/playwright-core'));
+  // 只随运行时提供当前平台的 CPU 推理引擎。模型由组件管理单独校验和下载。
+  const engine = createRequire(requireRenderer.resolve('onnxruntime-node'));
+  const nativeRoot = path.resolve(path.dirname(engine.resolve('onnxruntime-node')), '..');
+  const commonRoot = path.resolve(path.dirname(engine.resolve('onnxruntime-common')), '../..');
+  const nativeBin = path.join('bin', 'napi-v6', process.platform, process.arch);
+  for (const [moduleName, source, parts] of [
+    ['onnxruntime-node', nativeRoot, ['package.json', 'dist', nativeBin]],
+    ['onnxruntime-common', commonRoot, ['package.json', 'dist/cjs']],
+  ]) {
+    for (const part of parts)
+      copyTree(
+        path.join(source, part),
+        path.join(staging, 'packages/renderer/node_modules', moduleName, part)
+      );
+  }
   const templates = path.join(staging, 'packages/templates');
   copyTree(path.join(root, 'packages/templates'), templates);
   if (process.platform === 'darwin') {
@@ -317,6 +334,10 @@ export async function prepareResources({
     !override
   );
   const notices = path.join(staging, 'licenses');
+  copyNotice(
+    path.join(renderer, 'ONNXRUNTIME-LICENSE.txt'),
+    path.join(notices, 'ONNXRuntime-MIT-LICENSE.txt')
+  );
   copyNotice(
     path.join(root, 'client/src/shortcuts/LICENSE.OpenReel.txt'),
     path.join(notices, 'OpenReel-MIT-LICENSE.txt')

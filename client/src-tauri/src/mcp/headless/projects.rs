@@ -97,12 +97,46 @@ fn fit_page<T: serde::Serialize>(items: &mut Vec<T>) -> Result<(), &'static str>
 }
 
 impl Active {
+    // 列表与画面分析必须按同一顺序签发引用。模板私有槽位不参与素材库共享。
+    fn shared_assets(
+        &self,
+        include_library: bool,
+    ) -> Result<Vec<&crate::project::ProjectAsset>, &'static str> {
+        let mut seen = std::collections::HashSet::new();
+        let mut assets = Vec::new();
+        for clip in self.document.timeline()?["clips"].as_array().ok_or(BUSY)? {
+            let asset = self
+                .document
+                .assets()
+                .get(clip["asset"].as_str().ok_or(BUSY)?)
+                .ok_or(BUSY)?;
+            if seen.insert(&asset.asset_id) {
+                assets.push(asset);
+            }
+        }
+        if include_library {
+            for (slot, asset) in self.document.assets() {
+                if slot.starts_with("lib_") && seen.insert(&asset.asset_id) {
+                    if assets.len() >= 100 {
+                        return Err("capacity_exceeded");
+                    }
+                    assets.push(asset);
+                }
+            }
+        }
+        Ok(assets)
+    }
+
     fn read(&self, name: &str, args: &Value) -> Reply {
         let timeline = self.document.timeline()?;
         let clips = timeline["clips"].as_array().ok_or(BUSY)?;
-        let mut assets = Vec::new();
         let mut items = Vec::new();
         let mut references = HashMap::new();
+        let assets:Vec<Value>=self.shared_assets(name!="read_timeline")?.into_iter().enumerate().map(|(index,asset)|{
+            let key=format!("{}-{index}",self.snapshot);
+            references.insert(&asset.asset_id,key.clone());
+            json!({"assetId":key,"kind":asset.kind,"duration":asset.duration,"hasAudio":asset.has_audio,"missing":self.document.missing(&asset.asset_id)})
+        }).collect();
         let tracks = timeline["tracks"].as_array().ok_or(BUSY)?;
         let solo = tracks.iter().any(|row| row["solo"] == true);
         for (index, clip) in clips.iter().enumerate() {
@@ -111,14 +145,7 @@ impl Active {
                 .assets()
                 .get(clip["asset"].as_str().ok_or(BUSY)?)
                 .ok_or(BUSY)?;
-            let asset_id = references.entry(&asset.asset_id).or_insert_with(|| {
-                let key = format!("{}-{}", self.snapshot, assets.len());
-                assets.push(json!({
-                    "assetId":key, "kind":asset.kind, "duration":asset.duration,
-                    "hasAudio":asset.has_audio, "missing":self.document.missing(&asset.asset_id)
-                }));
-                key
-            });
+            let asset_id = references.get(&asset.asset_id).ok_or(BUSY)?;
             let track = tracks
                 .iter()
                 .position(|track| track["id"] == clip["track"])
@@ -142,23 +169,6 @@ impl Active {
             items.push(json!({"clipId":format!("{}-{index}",self.snapshot),"assetId":asset_id,"track":track,
                 "trackKind":row["kind"],"muted":muted,"disabled":clip["disabled"]==true,
                 "startFrame":start,"endFrame":end,"sourceStartFrame":clip["in"],"sourceEndFrame":source_end}));
-        }
-        // 先沿用时间线第一次出现的顺序，再追加仅入库的素材。模板私有槽位不在共享范围内。
-        if name != "read_timeline" {
-            for (slot, asset) in self.document.assets() {
-                if !slot.starts_with("lib_") || references.contains_key(&asset.asset_id) {
-                    continue;
-                }
-                if assets.len() >= 100 {
-                    return Err("capacity_exceeded");
-                }
-                let key = format!("{}-{}", self.snapshot, assets.len());
-                references.insert(&asset.asset_id, key.clone());
-                assets.push(
-                    json!({"assetId":key,"kind":asset.kind,"duration":asset.duration,
-                    "hasAudio":asset.has_audio,"missing":self.document.missing(&asset.asset_id)}),
-                );
-            }
         }
         if name == "inspect_asset" {
             fields(args, &["snapshotId", "assetId"])?;
@@ -247,6 +257,10 @@ impl Projects {
             | "review_montage"
             | "transcribe_media"
             | "preview_splits"
+            | "analyze_scenes"
+            | "search_assets"
+            | "preview_subject"
+            | "preview_reframe"
             | "preview_caption_style"
             | "preview_timeline"
             | "preview_transcript_edits"

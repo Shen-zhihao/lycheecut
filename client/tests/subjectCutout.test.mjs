@@ -112,6 +112,23 @@ test('旧时间线仍可读取，新工程限制主体蒙版保存范围和精�
   assert.doesNotThrow(() => readTimelineBook(initialTimelineBook()));
 });
 
+test('旧工程不需要构图轨迹，跨时间线读取拒绝伪造坐标和额外字段', () => {
+  const original = project();
+  const track = {
+    points: [
+      { frame: 12, x: 0.3, y: 0.7 },
+      { frame: 15, x: 0.4, y: 0.6 },
+    ],
+  };
+  original.clips[0].effects.reframe = track;
+  assert.deepEqual(readTimeline(original), original);
+  for (const extra of [{ x: -1 }, { y: 2 }, { frame: 16 }, { cut: false }, { path: 'hidden' }]) {
+    const invalid = structuredClone(original);
+    Object.assign(invalid.clips[0].effects.reframe.points[0], extra);
+    assert.throws(() => readTimeline(invalid));
+  }
+});
+
 import { registerHooks } from 'node:module';
 import { existsSync } from 'node:fs';
 import { cutTimelineRanges } from '../../packages/editor-core/src/multitrack.ts';
@@ -299,7 +316,7 @@ test('语义剪切和停顿试剪不重复保存已删帧，也不改变剩余�
 });
 
 test('主体动态模糊框随远近缩放，兼容旧跟踪器固定框尺寸，越界尺寸拒绝绑定', async () => {
-  const { bindMotion } = await import('@/pages/smartEdit/lib/bindMotion');
+  const { bindMotion } = await import('@/domain/visualIntelligence');
   const raw = project();
   raw.width = 640;
   raw.height = 360;
@@ -389,7 +406,7 @@ test('重开后从遮罩中直接提取轨迹，修剪后从新素材入点取�
 });
 
 test('成片改写倒放、平移、裁切、缩放、旋转后，AI 跟踪继承输出时钟与动态尺寸', async () => {
-  const { bindMotion } = await import('@/pages/smartEdit/lib/bindMotion');
+  const { bindMotion } = await import('@/domain/visualIntelligence');
   const timeline = project();
   const analysis = {
     clipId: 's',
@@ -435,4 +452,27 @@ test('成片改写倒放、平移、裁切、缩放、旋转后，AI 跟踪继�
       assert.ok(Math.abs(mask.keyframes.at(-1).points[0].x - 37.2) < 1e-4);
     }
   }
+});
+
+test('智能构图的源帧只能沿用同一素材，替换或跨标签重连需先移除旧构图', async () => {
+  const { replaceClip } = await import('@/pages/smartEdit/lib/clipOperations');
+  const { relinkLibraryAsset } = await import('@/lib/editorMedia');
+  const timeline = project();
+  timeline.clips[0].effects = { reframe: { points: [{ frame: 12, x: 0.51, y: 0.32 }] } };
+  const original = { asset_id: 'first', kind: 'video', duration: 30, name: 'source', path: '/source.mov' };
+  const other = { ...original, asset_id: 'another', path: '/replacement.mov' };
+  const assets = { lib_clip: original, other };
+  assert.throws(() => replaceClip({ timeline, assets }, 's', 'other'), /构图/);
+  const book = {
+    activeId: 'main',
+    tabs: [
+      { id: 'main', name: '主时间线' },
+      { id: 'alt', name: '竖屏', draft: { timeline } },
+    ],
+  };
+  assert.throws(() => relinkLibraryAsset(assets, 'lib_clip', other, emptyTimeline(), book), /构图/);
+  assert.equal(
+    relinkLibraryAsset(assets, 'lib_clip', { ...original, path: '/moved.mov' }, timeline).lib_clip.path,
+    '/moved.mov'
+  );
 });

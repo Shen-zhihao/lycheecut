@@ -26,3 +26,9 @@ export function probeMediaDuration(info, kind) {
     kind
   );
 }
+
+// 工程入点以视频首帧为零，FFmpeg 的输入定位则以容器起点为零。
+export function videoInputOffset(video, format) {
+  const offset = Number(video?.start_time) - Number(format?.start_time);
+  return Number.isFinite(offset) && offset > 0 ? offset : 0;
+}

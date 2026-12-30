@@ -24,10 +24,10 @@ export default defineConfig({
           const timeline = id.split('/src/pages/smartEdit/')[1];
           if (
             timeline &&
-            (/^components\/(EditorTimeline|SequenceLanes|SequencePanel|GraphicLayers|MotionBinding|MotionAnalysis|SubjectCutout|CameraPalette|SourceMonitor|DeliveryControls\/data|AudioMixer|AudioSync|VoiceSeparation|LoudnessMatch|AdjustmentLayers|TimelineActions|TimelineContextMenu|TrackHeader|EditPointMenu|BeatCuts|SceneCuts|Voiceover|MediaVisuals|MediaLibrary|MultitrackProperties)\//.test(
+            (/^components\/(EditorTimeline|SequenceLanes|SequencePanel|GraphicLayers|MotionBinding|MotionAnalysis|SubjectCutout|AutoReframe|VisionProgress|CameraPalette|SourceMonitor|DeliveryControls\/data|AudioMixer|AudioSync|VoiceSeparation|LoudnessMatch|AdjustmentLayers|TimelineActions|TimelineContextMenu|TrackHeader|EditPointMenu|BeatCuts|SceneCuts|Voiceover|MediaVisuals|MediaLibrary|MultitrackProperties)\//.test(
               timeline
             ) ||
-              /^lib\/(bindMotion|subjectCutout|transitionPresets|audioLinks|audioWorkbench|voiceSeparation|clipCollections|clipOperations|clipSpeed|precisionTrim|contextTarget|timelineInteraction|timelineRows|localMediaImport|mediaImport)\//.test(
+              /^lib\/(visualAnalysis|subjectCutout|transitionPresets|audioLinks|audioWorkbench|voiceSeparation|clipCollections|clipOperations|clipSpeed|precisionTrim|contextTarget|timelineInteraction|timelineRows|localMediaImport|mediaImport)\//.test(
                 timeline
               ) ||
               timeline === 'hooks/useMultitrack.ts')

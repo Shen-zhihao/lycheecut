@@ -11,6 +11,7 @@ import {
   validateColorGrade,
   validateRegionMask,
   validateSubjectMask,
+  validateFraming,
   validateSpeedRamp,
 } from '../../../../packages/editor-core/src/timeline.ts';
 import { createTimeMap } from '../../../../packages/renderer/runtime/automation.js';
@@ -247,6 +248,7 @@ function validAdjustments(layers: unknown, maxFrames: number) {
       !Number.isInteger(layer.duration) ||
       (layer.disabled !== undefined && typeof layer.disabled !== 'boolean') ||
       !record(layer.effects) ||
+      layer.effects.reframe !== undefined ||
       layer.effects.subjectMask !== undefined
     )
       return false;
@@ -328,6 +330,10 @@ function validTimeline(value: unknown): value is MultitrackTimeline {
   if (value.tracks.some((track) => track.duckUnder !== undefined && !tracks.has(track.duckUnder)))
     return false;
   for (const clip of value.clips) {
+    if (record(clip) && record(clip.effects) && clip.effects.reframe !== undefined) {
+      if (!value.tracks.some((track) => track.id === clip.track && track.kind === 'video')) return false;
+      validateFraming(clip.effects.reframe, value.fps);
+    }
     if (record(clip) && record(clip.effects) && clip.effects.subjectMask !== undefined) {
       if (
         !value.tracks.some((track) => track.id === clip.track && track.kind === 'video') ||
@@ -435,14 +441,16 @@ export function changeTimeline(
   book: TimelineBook,
   current: TimelineContent,
   id: string,
-  create: boolean | { timeline: MultitrackTimeline; name: string } = false
+  create: boolean | { timeline: MultitrackTimeline; name: string; copyCurrent?: true } = false
 ) {
   const target = book.tabs.find((tab) => tab.id === id);
   if (!id || (create ? !!target : !target?.draft)) throw Error('无法切换到指定时间线。');
   const content =
     target?.draft ??
     (typeof create === 'object'
-      ? { timeline: create.timeline, editing: normalizeEditing(), subtitles: false }
+      ? create.copyCurrent
+        ? structuredClone({ ...current, timeline: create.timeline })
+        : { timeline: create.timeline, editing: normalizeEditing(), subtitles: false }
       : structuredClone(current));
   const tabs: TimelineBook['tabs'] = book.tabs.map((tab) => {
     if (tab.id === book.activeId) return { ...tab, draft: current };

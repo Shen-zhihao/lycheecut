@@ -1600,5 +1600,155 @@
         "operationId": "invalid"
       }
     ]
+  },
+  "analyze_scenes": {
+    "arguments": {
+      "snapshotId": "44444444-4444-4444-8444-444444444444",
+      "operationId": "f17e4000-aaaa-4000-8888-000000000001",
+      "assetIds": [
+        "44444444-4444-4444-8444-444444444444-0"
+      ]
+    },
+    "result": {
+      "name": "analyze_scenes",
+      "operationId": "f17e4000-aaaa-4000-8888-000000000001",
+      "jobId": "f17e4000-aaaa-4000-8888-000000000100",
+      "status": "succeeded"
+    },
+    "rejected": [
+      {
+        "snapshotId": "44444444-4444-4444-8444-444444444444",
+        "operationId": "f17e4000-aaaa-4000-8888-000000000001",
+        "assetIds": [
+          "44444444-4444-4444-8444-444444444444-0"
+        ],
+        "path": "blocked"
+      },
+      {}
+    ]
+  },
+  "search_assets": {
+    "arguments": {
+      "snapshotId": "44444444-4444-4444-8444-444444444444",
+      "operationId": "f17e4000-aaaa-4000-8888-000000000002",
+      "indexJobId": "f17e4000-aaaa-4000-8888-000000000100",
+      "query": "日落时的海边"
+    },
+    "result": {
+      "name": "search_assets",
+      "operationId": "f17e4000-aaaa-4000-8888-000000000002",
+      "jobId": "f17e4000-aaaa-4000-8888-000000000101",
+      "status": "succeeded"
+    },
+    "rejected": [
+      {
+        "snapshotId": "44444444-4444-4444-8444-444444444444",
+        "operationId": "f17e4000-aaaa-4000-8888-000000000002",
+        "indexJobId": "f17e4000-aaaa-4000-8888-000000000100",
+        "query": "日落时的海边",
+        "path": "blocked"
+      },
+      {}
+    ]
+  },
+  "preview_subject": {
+    "arguments": {
+      "snapshotId": "44444444-4444-4444-8444-444444444444",
+      "operationId": "f17e4000-aaaa-4000-8888-000000000003",
+      "clipId": "44444444-4444-4444-8444-444444444444-0",
+      "detector": "portrait",
+      "effect": "blur_background",
+      "feather": 4
+    },
+    "result": {
+      "name": "preview_subject",
+      "operationId": "f17e4000-aaaa-4000-8888-000000000003",
+      "jobId": "f17e4000-aaaa-4000-8888-000000000102",
+      "status": "succeeded",
+      "candidateId": "f17e4000-aaaa-4000-8888-000000000202",
+      "frames": 30,
+      "preserved": 0,
+      "sourceFrames": 30,
+      "changes": 1,
+      "cuts": []
+    },
+    "rejected": [
+      {
+        "snapshotId": "44444444-4444-4444-8444-444444444444",
+        "operationId": "f17e4000-aaaa-4000-8888-000000000003",
+        "clipId": "44444444-4444-4444-8444-444444444444-0",
+        "detector": "portrait",
+        "effect": "blur_background",
+        "feather": 4,
+        "path": "blocked"
+      },
+      {}
+    ]
+  },
+  "preview_reframe": {
+    "arguments": {
+      "snapshotId": "44444444-4444-4444-8444-444444444444",
+      "operationId": "f17e4000-aaaa-4000-8888-000000000004",
+      "clipId": "44444444-4444-4444-8444-444444444444-0",
+      "ratio": "9:16",
+      "pace": "steady"
+    },
+    "result": {
+      "name": "preview_reframe",
+      "operationId": "f17e4000-aaaa-4000-8888-000000000004",
+      "jobId": "f17e4000-aaaa-4000-8888-000000000103",
+      "status": "succeeded",
+      "candidateId": "f17e4000-aaaa-4000-8888-000000000203",
+      "frames": 30,
+      "preserved": 0,
+      "sourceFrames": 30,
+      "changes": 1,
+      "cuts": []
+    },
+    "rejected": [
+      {
+        "snapshotId": "44444444-4444-4444-8444-444444444444",
+        "operationId": "f17e4000-aaaa-4000-8888-000000000004",
+        "clipId": "44444444-4444-4444-8444-444444444444-0",
+        "ratio": "9:16",
+        "pace": "steady",
+        "path": "blocked"
+      },
+      {}
+    ]
+  },
+  "read_scene_results": {
+    "arguments": {
+      "snapshotId": "44444444-4444-4444-8444-444444444444",
+      "jobId": "f17e4000-aaaa-4000-8888-000000000101",
+      "limit": 10
+    },
+    "result": {
+      "jobId": "f17e4000-aaaa-4000-8888-000000000101",
+      "items": [
+        {
+          "assetId": "44444444-4444-4444-8444-444444444444-0",
+          "startFrame": 0,
+          "endFrame": 30,
+          "posterFrame": 15,
+          "labels": [
+            "日落晚霞",
+            "海边沙滩"
+          ],
+          "score": 0.43
+        }
+      ],
+      "total": 1,
+      "nextOffset": null
+    },
+    "rejected": [
+      {
+        "snapshotId": "44444444-4444-4444-8444-444444444444",
+        "jobId": "f17e4000-aaaa-4000-8888-000000000101",
+        "limit": 10,
+        "path": "blocked"
+      },
+      {}
+    ]
   }
 }

@@ -10,6 +10,7 @@
     "browsers:install": "playwright install chromium"
   },
   "dependencies": {
+    "onnxruntime-node": "1.24.3",
     "playwright": "1.62.1",
     "playwright-core": "1.62.1"
   }

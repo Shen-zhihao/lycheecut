@@ -19,6 +19,7 @@ mod montage;
 mod parity;
 mod queries;
 mod semantic;
+mod vision;
 
 struct Candidate {
     montage: Option<montage::Mapping>,
@@ -44,6 +45,7 @@ pub(super) struct Editing {
     approved: Option<(Instant, Preview)>,
     report: Option<montage::Report>,
     speech: Option<(Uuid, Value)>,
+    vision: vision::SceneState,
     gaps: Option<(u64, Vec<(Uuid, Value)>)>,
     candidate: Option<Candidate>,
     output: Option<Output>,
@@ -465,6 +467,23 @@ impl Projects {
         let Ok(runtime) = Runtime::resolve(config) else {
             return;
         };
+        if active.sources.is_none() && grant.preview {
+            if has_clips
+                || active
+                    .document
+                    .assets()
+                    .keys()
+                    .any(|slot| slot.starts_with("lib_"))
+            {
+                actions.push("analyze_scenes");
+            }
+            if active.editing.vision.index.is_some() {
+                actions.extend(["search_assets", "read_scene_results"]);
+            }
+            if has_clips {
+                actions.extend(["preview_subject", "preview_reframe"]);
+            }
+        }
         if active.sources.is_some() && grant.source.is_some() {
             actions.push("inspect_source");
             if grant.preview && runtime.rendering() {
@@ -562,14 +581,19 @@ impl Projects {
         let mut worker = self.worker.take().ok_or(BUSY)?;
         let result = worker.finish().and_then(|product| {
             check()?;
-            self.active.as_mut().ok_or(STALE)?.accept_media(
-                &worker.action,
-                &worker.args,
-                product,
-                config,
-                grant,
-                check,
-            )
+            let active = self.active.as_mut().ok_or(STALE)?;
+            if matches!(worker.action.as_str(), "analyze_scenes" | "search_assets") {
+                active.document.require_current(config, &grant.owner)?;
+                return vision::accept(
+                    active,
+                    worker.job,
+                    &worker.action,
+                    &worker.args,
+                    product.data,
+                    grant,
+                );
+            }
+            active.accept_media(&worker.action, &worker.args, product, config, grant, check)
         });
         let mut payload = match result {
             Ok(mut data) => {
@@ -656,13 +680,22 @@ impl Projects {
         ) {
             return Err(BUSY);
         }
+        if name == "read_scene_results" {
+            return vision::page(&active.editing.vision, args, grant);
+        }
         if name == "get_candidate_summary" {
             return queries::query(active, name, args, grant);
         }
         if name == "detect_scene_cuts" {
             return parity::scenes(&mut active.editing, args, grant);
         }
+        let mut vision_source = None;
         let edit_options = match name {
+            "preview_subject" | "preview_reframe" | "analyze_scenes" | "search_assets" => {
+                let (options, source) = vision::prepare(active, name, args, grant, config)?;
+                vision_source = source;
+                Some(options)
+            }
             "preview_splits" => Some(parity::splits(active, args)?),
             "preview_timeline" => {
                 if !grant.script {
@@ -946,7 +979,9 @@ impl Projects {
                 }
                 options = json!({"indices":indices,"keepMs":keep_ms});
             }
-            "preview_timeline" | "preview_splits" => {
+            "preview_timeline" | "preview_splits" | "analyze_scenes" | "search_assets"
+            | "preview_subject" | "preview_reframe" => {
+                supplied = vision_source;
                 options = edit_options.ok_or(INVALID)?;
             }
             "preview_caption_style" => {
@@ -1139,7 +1174,12 @@ impl Projects {
             None => document.source(config)?,
         };
         if let Some((_, speech)) = &editing.speech {
-            source["speech"] = speech.clone();
+            if !matches!(
+                name,
+                "analyze_scenes" | "search_assets" | "preview_subject" | "preview_reframe"
+            ) {
+                source["speech"] = speech.clone();
+            }
         }
         if let Some(visible) = subtitles {
             source["subtitles"] = json!(visible);

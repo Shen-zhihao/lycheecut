@@ -450,6 +450,54 @@ fn split_and_review_use_real_media_and_confirmation_on_current_snapshot() {
     );
     grant.processing = true;
     grant.preview = true;
+    let visual = json!({"snapshotId":snapshot,"operationId":Uuid::new_v4(),"clipId":clip["clipId"],"detector":"object","effect":"cutout"});
+    grant.preview = false;
+    assert_eq!(
+        invoke(
+            &mut projects,
+            &config,
+            &grant,
+            "preview_subject",
+            visual.clone()
+        ),
+        Err("preview_not_granted")
+    );
+    grant.preview = true;
+    assert_eq!(
+        invoke(
+            &mut projects,
+            &config,
+            &grant,
+            "preview_subject",
+            visual.clone()
+        ),
+        Err("invalid_input")
+    );
+    let mut label = visual.clone();
+    label["detector"] = json!("portrait");
+    label["effect"] = json!("track_label");
+    label["text"] = json!("主角");
+    assert_eq!(
+        invoke(&mut projects, &config, &grant, "preview_subject", label),
+        Err("script_not_granted")
+    );
+    let mut wrong = json!({"snapshotId":snapshot,"operationId":Uuid::new_v4(),"clipId":clip["clipId"],"ratio":"9:16","path":"outside"});
+    assert_eq!(
+        invoke(
+            &mut projects,
+            &config,
+            &grant,
+            "preview_reframe",
+            wrong.clone()
+        ),
+        Err("invalid_input")
+    );
+    wrong.as_object_mut().unwrap().remove("path");
+    wrong["clipId"] = json!(format!("{}-1", Uuid::new_v4()));
+    assert_eq!(
+        invoke(&mut projects, &config, &grant, "preview_reframe", wrong),
+        Err("snapshot_stale")
+    );
     let available = projects.actions(&grant, &config);
     assert!(available.contains(&"preview_splits") && !available.contains(&"preview_timeline"));
     let flows = invoke(

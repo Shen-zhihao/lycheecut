@@ -156,6 +156,35 @@ fn speed(value: &Value) -> bool {
     previous == 1.0
 }
 
+pub(super) fn valid_framing(track: &Value, fps: u64) -> bool {
+    if !fields(track, &["points"]) {
+        return false;
+    }
+    let Some(points) = track["points"]
+        .as_array()
+        .filter(|rows| (1..=32).contains(&rows.len()))
+    else {
+        return false;
+    };
+    let mut previous = None;
+    for point in points {
+        let Some(frame) = point["frame"].as_u64() else {
+            return false;
+        };
+        if !fields(point, &["frame", "x", "y", "cut"])
+            || frame >= 3600 * fps
+            || previous.is_some_and(|p| p >= frame)
+            || !bounded(&point["x"], 0.0, 1.0)
+            || !bounded(&point["y"], 0.0, 1.0)
+            || point.get("cut").is_some_and(|v| v != true)
+        {
+            return false;
+        }
+        previous = Some(frame);
+    }
+    true
+}
+
 pub(crate) fn validate(effects: &Value, max_frames: u64) -> Result<(), String> {
     if effects.get("colorGrade").is_some_and(|value| !color(value))
         || effects

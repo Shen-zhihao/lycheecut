@@ -54,6 +54,7 @@ export function motionSource(app: EditorController, clip: TimelineClip, locked: 
   const { rotation, scale, fit, x, y, motion, keyframes } = effects ?? {};
   const transforms = [keyframes?.x, keyframes?.y, keyframes?.scale, keyframes?.rotation];
   const transformed =
+    effects?.reframe ||
     fit === 'cover' ||
     rotation ||
     (scale ?? 100) !== 100 ||

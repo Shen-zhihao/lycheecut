@@ -76,13 +76,65 @@ function smooth(x, curve) {
   if (curve === 'smooth') return `pow(${x},2)*(3-2*(${x}))`;
   return x;
 }
+// 在改变播放速度前按素材时钟移动取景窗，硬切只在切镜帧换机位。平衡分支限制表达式深度。
+function framingCrop(track, clip, width, height, preparedReverse) {
+  const { points } = track;
+  const time = preparedReverse
+    ? '(' + (clip.in + (clip.sourceDuration ?? clip.duration) - 1) + '-n)'
+    : '(' + clip.in + '+n)';
+  function axis(key, start = 0, end = points.length) {
+    if (end - start === 1) {
+      const left = points[start],
+        right = points[start + 1];
+      if (!right || right.cut || right[key] === left[key]) return number(left[key]);
+      return (
+        '(' +
+        number(left[key]) +
+        '+(' +
+        number(right[key] - left[key]) +
+        ')*clip((' +
+        time +
+        '-' +
+        left.frame +
+        ')/' +
+        (right.frame - left.frame) +
+        ',0,1))'
+      );
+    }
+    const cut = (start + end) >> 1;
+    return (
+      'if(lt(' +
+      time +
+      ',' +
+      points[cut].frame +
+      '),' +
+      axis(key, start, cut) +
+      ',' +
+      axis(key, cut, end) +
+      ')'
+    );
+  }
+  const ratio = width + '/' + height;
+  return (
+    "crop=w='min(iw,ih*" +
+    ratio +
+    ")':h='min(ih,iw/ (" +
+    ratio +
+    "))':x='clip(iw*" +
+    axis('x') +
+    "-ow/2,0,iw-ow)':y='clip(ih*" +
+    axis('y') +
+    "-oh/2,0,ih-oh)':exact=1"
+  );
+}
+
 function motionFilters(fx, clip, clock, { width, height, keys, index }) {
   const scale = value(fx.scale, 10, 300, 100) / 100;
   const rotation = value(fx.rotation, -360, 360, 0);
   const transform = Boolean(keys.x || keys.y || keys.scale || keys.rotation || rotation);
   const x = (value(fx.x, -100, 100, 0) + 100) / 200,
     y = (value(fx.y, -100, 100, 0) + 100) / 200;
-  const cover = fx.fit === 'cover';
+  const cover = !!fx.reframe || fx.fit === 'cover';
   const fit = cover ? 'increase' : 'decrease';
   const filters = [
     `scale=${width}:${height}:force_original_aspect_ratio=${fit}:force_divisible_by=2`,
@@ -184,6 +236,7 @@ function videoLayer(graph, background, ref, clip, fx, clock, options) {
     ref = appendSubjectMask(graph, input, subject, index);
     filters.length = 0;
   }
+  if (fx.reframe) filters.push(framingCrop(fx.reframe, clip, width, height, options.preparedReverse));
   const motion = motionFilters(subject ? { ...fx, alphaMode: undefined } : fx, clip, clock, options);
   if (fx.freeze !== undefined) {
     if (!Number.isSafeInteger(fx.freeze)) throw Error('定格位置必须是片段内的整数帧。');
@@ -538,7 +591,21 @@ function compositionGraph(job, probes, map, total, { work, prepared, video, vide
           clip,
           incoming ? fx : { ...fx, transition: undefined },
           clock,
-          { width, height, fps, work, index, inFrames, outFrames, black, keys, map, alpha, subject }
+          {
+            width,
+            height,
+            fps,
+            work,
+            index,
+            inFrames,
+            outFrames,
+            black,
+            keys,
+            map,
+            alpha,
+            subject,
+            preparedReverse: Boolean(reversed),
+          }
         );
       }
       if (audible) {

@@ -64,17 +64,21 @@ test('无界面工程工具单独声明写权限，原模式不提供工程列�
     'request_apply_edits',
     'open_in_desktop',
     'preview_splits',
+    'analyze_scenes',
+    'search_assets',
+    'preview_subject',
+    'preview_reframe',
     'request_local_media_import',
     'request_project_action',
   ];
-  assert.equal(catalog.length, 52);
+  assert.equal(catalog.length, 57);
   assert.equal(tools.size, catalog.length);
   assert.deepEqual(Object.keys(examples).sort(), [...tools.keys()].sort());
   assert.equal(
     desktop.some((tool) => tool.name === 'list_projects'),
     false
   );
-  assert.equal(desktop.length, 37);
+  assert.equal(desktop.length, 42);
   for (const { name } of desktop) assert.ok(tools.has(name), name);
   for (const tool of catalog) {
     assert.equal(tool.annotations.readOnlyHint, !writes.includes(tool.name));
@@ -697,4 +701,59 @@ test('视觉预演只接受明确的调色、转场、标题与关键帧参数',
     { ...changes[1], path: 'unexpected' },
   ])
     assert.ok(!input({ ...base, changes: [change] }));
+});
+
+test('视觉分析限快照与临时编号，两套工具拒绝外部模型、绝对路径、未框选物体和伪造特征', () => {
+  for (const [catalogue, clip] of [
+    [desktop, crypto.randomUUID()],
+    [catalog, clipId],
+  ]) {
+    const schema = (name) => validator.compile(catalogue.find((tool) => tool.name === name).inputSchema);
+    const input = { snapshotId, operationId, clipId: clip, detector: 'object', effect: 'cutout' };
+    const subject = schema('preview_subject');
+    assert.equal(subject(input), false);
+    const ok = { ...input, region: { x: 50, y: 50, width: 50, height: 90 } };
+    assert.ok(subject(ok));
+    for (const bad of [
+      { url: 'https://invalid' },
+      { allowDownload: true },
+      { clipId: 'other' },
+      { text: 'unused' },
+      { anchor: -1 },
+    ])
+      assert.equal(subject({ ...ok, ...bad }), false);
+    assert.ok(schema('preview_reframe')({ snapshotId, operationId, ratio: '9:16', pace: 'steady' }));
+    assert.equal(schema('analyze_scenes')({ snapshotId, operationId, assets: ['/outside.mp4'] }), false);
+    const search = { snapshotId, operationId, query: '海面', indexJobId: jobId };
+    assert.ok(schema('search_assets')(search));
+    assert.equal(schema('search_assets')({ ...search, feature: [1] }), false);
+    assert.equal(schema('read_scene_results')({ snapshotId, jobId, limit: 51 }), false);
+  }
+});
+
+test('按片内帧提交修补笔画和手动取景，不能把模型参数与已有蒙版混用', () => {
+  for (const [catalogue, clip] of [
+    [desktop, crypto.randomUUID()],
+    [catalog, clipId],
+  ]) {
+    const schema = (name) => validator.compile(catalogue.find((tool) => tool.name === name).inputSchema);
+    const subject = schema('preview_subject');
+    const frame = schema('preview_reframe');
+    const base = { snapshotId, operationId, clipId: clip };
+    const stroke = { frame: 0, radius: 8, mode: 'restore', points: [{ x: 40, y: 70 }] };
+    const input = { ...base, detector: 'saved', effect: 'cutout', strokes: [stroke] };
+    assert.ok(subject(input));
+    for (const invalid of [
+      { anchor: 0 },
+      { region: { x: 40, y: 50, width: 30, height: 20 } },
+      { detector: 'portrait' },
+      { strokes: [{ ...stroke, points: [] }] },
+    ])
+      assert.equal(subject({ ...input, ...invalid }), false);
+    const manual = { ...base, ratio: '16:9', focusPoints: [{ frame: 10, x: 26, y: 47, cut: true }] };
+    assert.ok(frame(manual));
+    assert.equal(frame({ ...manual, pace: 'fast' }), false);
+    assert.equal(frame({ ...manual, clipId: undefined }), false);
+    assert.equal(frame({ ...manual, focusPoints: [{ frame: 2, x: -1, y: 4 }] }), false);
+  }
 });

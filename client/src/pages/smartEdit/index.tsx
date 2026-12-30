@@ -1607,6 +1607,17 @@ function MultitrackWorkspace({
             {right === 'properties' && (
               <MultitrackProperties
                 app={app}
+                onReframeCopy={
+                  switchingBlocked
+                    ? undefined
+                    : (timeline, ratio) => {
+                        const base = '重构 ' + ratio;
+                        let name = base;
+                        for (let index = 2; timelineTabs.some((tab) => tab.name === name); index++)
+                          name = base + ' · ' + index;
+                        switchTimeline(crypto.randomUUID(), { timeline, name, copyCurrent: true });
+                      }
+                }
                 editing={m}
                 onSplit={canSplit && singleEditable && !trackLocked ? splitSelected : undefined}
                 locked={locked || trackLocked}

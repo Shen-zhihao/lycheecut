@@ -354,3 +354,17 @@ test('原生帧率下图文和多语言轨在时间线副本里独立，非法�
     assert.throws(() => readTimeline({ ...timeline, graphics: [{ ...timeline.graphics[0], ...bad }] }));
   }
 });
+
+test('重构副本继承原字幕、自动化和画面参数，独立撤销且切换后原稿不变', () => {
+  const copy = changeTimeline(initialTimelineBook(), main, 'vertical', {
+    timeline: { ...main.timeline, width: 1080, height: 1920 },
+    name: '重构 9:16',
+    copyCurrent: true,
+  });
+  assert.equal(copy.content.subtitles, true);
+  assert.deepEqual(copy.content.editing, main.editing);
+  copy.content.editing.captions[0].text = '竖屏版';
+  const original = changeTimeline(copy.book, copy.content, 'main');
+  assert.equal(original.content.editing.captions[0].text, '第一稿');
+  assert.equal(original.book.tabs[1].draft.timeline.height, 1920);
+});

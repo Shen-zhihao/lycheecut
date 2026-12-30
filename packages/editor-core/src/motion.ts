@@ -1,6 +1,116 @@
-// 跟踪结果只在确认时转换为可编辑的图文、蒙版或画面关键帧，工程与素材均不被直接改写。
-import type { Timeline, TimelineClip, TimelineGraphic, RegionMask } from '@/domain/timeline';
-import type { MotionResult } from '@/pages/smartEdit/components/MotionAnalysis';
+// 主体、跟踪标签和动态蒙版共用同一条来源轨迹，投影到当前画幅后生成可编辑的关键帧。
+import {
+  decodeSubjectFrame,
+  observeSubject,
+  subjectCovers,
+  framingWindow,
+  sampleFraming,
+  type SubjectObservation,
+  type Timeline,
+  type TimelineClip,
+  type TimelineGraphic,
+  type RegionMask,
+  type SubjectMask,
+} from './timeline.ts';
+export type MotionSample = {
+  frame: number;
+  x: number;
+  y: number;
+  confidence: number;
+  width?: number;
+  height?: number;
+};
+export type MotionResult = {
+  clipId: string;
+  kind: 'track' | 'stabilize';
+  width: number;
+  height: number;
+  samples: MotionSample[];
+  observations?: MotionSample[];
+  box: { width: number; height: number };
+};
+
+export class MotionError extends Error {}
+
+export function simplifyTrajectory<T extends MotionSample>(
+  points: T[],
+  anchor: number,
+  tolerance: number,
+  required?: Set<number>
+) {
+  const selected = points.filter(
+    (p, i) => !i || i === points.length - 1 || p.frame === anchor || required?.has(p.frame)
+  );
+  const weakest = points.reduce((a, b) => (a.confidence < b.confidence ? a : b));
+  if (weakest.confidence < 0.65 && !selected.includes(weakest)) {
+    selected.push(weakest);
+    selected.sort((a, b) => a.frame - b.frame);
+  }
+  if (selected.length > 32) throw Error('构图变化过多，请分段绑定轨迹。');
+  while (selected.length < 32) {
+    let split: T | undefined;
+    let worst = tolerance;
+    let segment = 1;
+    for (const p of points) {
+      while (p.frame > selected[segment].frame) segment++;
+      const from = selected[segment - 1],
+        to = selected[segment];
+      const t = (p.frame - from.frame) / (to.frame - from.frame);
+      const deviation = (start = 0, end = 0, actual = 0) => actual - start - t * (end - start);
+      const error = Math.hypot(
+        deviation(from.x, to.x, p.x),
+        deviation(from.y, to.y, p.y),
+        deviation(from.width, to.width, p.width) / 2,
+        deviation(from.height, to.height, p.height) / 2
+      );
+      if (error > worst) {
+        worst = error;
+        split = p;
+      }
+    }
+    if (!split) break;
+    selected.push(split);
+    selected.sort((a, b) => a.frame - b.frame);
+  }
+  return selected;
+}
+
+// 保存过的蒙版只需要读取当前片段仍使用的帧，不再次访问分割引擎。
+export function motionFromSubject(
+  mask: SubjectMask,
+  clip: TimelineClip,
+  width: number,
+  height: number,
+  anchor = 0,
+  allowReview = false
+): MotionResult {
+  if (
+    !subjectCovers(mask, clip) ||
+    clip.duration < 2 ||
+    (clip.sourceDuration ?? clip.duration) !== clip.duration
+  )
+    throw new MotionError('请在未变速且至少两帧的片段上绑定轨迹。');
+  const points: Required<MotionSample>[] = [];
+  let previous: SubjectObservation | undefined;
+  for (let frame = 0; frame < clip.duration; frame++) {
+    const encoded = mask.frames[clip.in - mask.start + frame];
+    const alpha = decodeSubjectFrame(encoded, mask.width, mask.height);
+    const observation = observeSubject(alpha, mask.width, mask.height, frame, previous);
+    if (!allowReview && observation.confidence < 0.65)
+      throw new MotionError(`片内第 ${frame} 帧轨迹不稳定，请重新框选主体后再绑定。`);
+    points.push({ frame, ...observation.region, confidence: observation.confidence });
+    previous = observation;
+  }
+  return {
+    kind: 'track',
+    clipId: clip.id,
+    width,
+    height,
+    box: { width: points[0].width, height: points[0].height },
+    observations: points,
+    samples: simplifyTrajectory(points, anchor, 0.2),
+  };
+}
 
 export type MotionTarget =
   | { kind: 'stabilize'; strength: number }
@@ -57,7 +167,7 @@ function projectTrack(timeline: Timeline, clip: TimelineClip, analysis: MotionRe
     )
   )
     throw Error('已有画面变换或位置关键帧。请在时间线副本中还原构图后绑定，避免覆盖原动画。');
-  const cover = fx?.fit === 'cover';
+  const cover = !!fx?.reframe || fx?.fit === 'cover';
   const scale = cover
     ? Math.max(timeline.width / width, timeline.height / height)
     : Math.min(timeline.width / width, timeline.height / height);
@@ -72,8 +182,40 @@ function projectTrack(timeline: Timeline, clip: TimelineClip, analysis: MotionRe
   const aspect = timeline.width / timeline.height;
   const movement = fx?.motion;
   const initialScale = (fx?.scale ?? 100) / 100;
-  const ordered = fx?.reverse ? [...samples].reverse() : samples;
-  return ordered.map((sample) => {
+  // 保留裁切运动的中间帧；主体本身静止也可能因镜头移动而在画布上移动。
+  let source = samples;
+  const required = new Set<number>();
+  if (fx?.reframe) {
+    if (clip.duration > 12 * timeline.fps) throw Error('请分段绑定轨迹。');
+    for (const point of fx.reframe.points) {
+      if (!point.cut) continue;
+      const next = point.frame - clip.in;
+      if (next <= 0 || next >= clip.duration) continue;
+      const cut = fx.reverse ? clip.duration - next : next;
+      required.add(cut - 1);
+      required.add(cut);
+    }
+    let right = 1;
+    source = Array.from({ length: clip.duration }, (_, frame) => {
+      const observation = analysis.observations?.[frame];
+      if (observation?.frame === frame) return observation;
+      while (samples[right].frame < frame) right++;
+      const a = samples[right - 1],
+        b = samples[right];
+      const progress = (frame - a.frame) / (b.frame - a.frame);
+      const interpolate = (left: number, right: number) => left + progress * (right - left);
+      return {
+        frame,
+        x: interpolate(a.x, b.x),
+        y: interpolate(a.y, b.y),
+        width: interpolate(a.width ?? box.width, b.width ?? box.width),
+        height: interpolate(a.height ?? box.height, b.height ?? box.height),
+        confidence: interpolate(a.confidence, b.confidence),
+      };
+    });
+  }
+  const ordered = fx?.reverse ? [...source].reverse() : source;
+  const projected = ordered.map((sample) => {
     const frame = fx?.reverse ? clip.duration - 1 - sample.frame : sample.frame;
     let zoom = initialScale;
     if (initialScale > 1 && movement && movement !== 'still') {
@@ -89,18 +231,40 @@ function projectTrack(timeline: Timeline, clip: TimelineClip, analysis: MotionRe
             : time;
       zoom = 1 + (initialScale - 1) * amount * amount * (3 - 2 * amount);
     }
-    const x = (sample.x - anchorX) * factorX + anchorX - 50;
-    const y = (sample.y - anchorY) * factorY + anchorY - 50;
+    const crop =
+      fx?.reframe && framingWindow(sampleFraming(fx.reframe, clip.in + sample.frame), width / height, aspect);
+    const x = crop
+      ? (sample.x - 100 * crop.left) / crop.width - 50
+      : (sample.x - anchorX) * factorX + anchorX - 50;
+    const y = crop
+      ? (sample.y - 100 * crop.top) / crop.height - 50
+      : (sample.y - anchorY) * factorY + anchorY - 50;
     const w = (sample.width ?? box.width) * factorX;
     const h = (sample.height ?? box.height) * factorY;
     return {
       frame,
+      confidence: sample.confidence,
       x: rounded(50 + ((1 - zoom) * (fx?.x ?? 0)) / 2 + zoom * (x * cosine - (y * sine) / aspect)),
       y: rounded(50 + ((1 - zoom) * (fx?.y ?? 0)) / 2 + zoom * (x * sine * aspect + y * cosine)),
       width: zoom * (Math.abs(cosine) * w + (Math.abs(sine) * h) / aspect),
       height: zoom * (Math.abs(cosine) * h + Math.abs(sine) * w * aspect),
     };
   });
+  if (!fx?.reframe) return projected;
+  const simplified = simplifyTrajectory(projected, 0, 0.15, required);
+  // 遮挡或快速移动使 32 个点不足以覆盖轮廓时，禁止以不完整的跟踪框替代。
+  let right = 1;
+  for (const point of projected) {
+    while (simplified[right].frame < point.frame) right++;
+    const a = simplified[right - 1],
+      b = simplified[right];
+    const t = (point.frame - a.frame) / (b.frame - a.frame);
+    const error = (field: 'x' | 'y' | 'width' | 'height') =>
+      Math.abs(point[field] - (a[field] + (b[field] - a[field]) * t));
+    if (error('x') + error('width') / 2 > 0.5 || error('y') + error('height') / 2 > 0.5)
+      throw Error('构图或轮廓变化过快，请分段跟踪或用主体蒙版直接模糊。');
+  }
+  return simplified;
 }
 
 function stabilize(
@@ -199,8 +363,7 @@ export function bindMotion<T extends Timeline>(timeline: T, analysis: MotionResu
     };
   }
   const graphics = timeline.graphics ?? [];
-  const first = points[0];
-  const path = points.map(({ frame, x, y }) => ({ frame, x: rounded(x - first.x), y: rounded(y - first.y) }));
+
   if (target.kind === 'graphic') {
     const layer = graphics.find((item) => item.id === target.id);
     if (!layer || layer.disabled || layer.motionPath?.length)
@@ -235,6 +398,14 @@ export function bindMotion<T extends Timeline>(timeline: T, analysis: MotionResu
   if (!text || Array.from(text).length > 32 || /[\p{Cc}\p{Cs}]/u.test(text))
     throw Error('请填写 1 至 32 字的单行跟踪标签。');
   if (graphics.length >= 64) throw Error('图文轨已满，请先移除部分图文。');
+  // 以整段可用空间决定标签在主体上方或下方，避免逐帧换边。图层中心还须留出半个标签的空间。
+  const above = points.every((point) => point.y - point.height / 2 >= 13);
+  const positions = points.map(({ x, y, height, frame }) => ({
+    frame,
+    x: Math.max(18, Math.min(82, x)),
+    y: Math.max(7, Math.min(90, y + (above ? -1 : 1) * (height / 2 + 6))),
+  }));
+  const first = positions[0];
   const label: TimelineGraphic = {
     id: crypto.randomUUID(),
     kind: 'text',
@@ -245,12 +416,16 @@ export function bindMotion<T extends Timeline>(timeline: T, analysis: MotionResu
     start: clip.start,
     duration: clip.duration,
     x: first.x,
-    y: clamp(first.y - first.height / 2 - 6),
+    y: first.y,
     width: 32,
     height: 9,
     opacity: 100,
     fontSize: Math.min(4, (29 * timeline.width) / (timeline.height * Math.max(1, Array.from(text).length))),
-    motionPath: path,
+    motionPath: positions.map(({ frame, x, y }) => ({
+      frame,
+      x: rounded(x - first.x),
+      y: rounded(y - first.y),
+    })),
   };
   label.fontSize = Math.max(1, label.fontSize);
   return { ...timeline, graphics: [...graphics, label] };

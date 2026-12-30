@@ -16,6 +16,8 @@ import type { TimelineSpeech } from '@/domain/timelineSpeech';
 import { semanticWordItem, semanticWords } from '@/domain/semanticEdit';
 import { captionCleanupFindings } from '@/domain/semanticCleanup';
 import type { WholeResult } from './index';
+import { publicScene } from '@/domain/visualIntelligence';
+import { prepareVisualTask, visualTasks, type VisualTask, type VisualState } from './vision.ts';
 import {
   captionSettings,
   captionStyleProposal,
@@ -40,6 +42,7 @@ type Job = {
     | 'project_action_unconfirmed'
     | 'verification_failed'
     | 'transcription_failed'
+    | 'analysis_failed'
     | 'preview_failed';
   summary?: ImportSummary;
   fullDecode?: boolean;
@@ -156,6 +159,8 @@ export function createEditingSession(
   const jobs = new Map<string, { job: Job; input: string }>();
   const pauses = new Map<number, string>();
   let running: Job | undefined;
+  let visual: VisualState = {};
+  let visualAbort: AbortController | undefined;
   let selectingOutput = false;
   let selectingMedia = false;
   let transcript: { id: string; value: TimelineSpeech } | undefined;
@@ -167,7 +172,8 @@ export function createEditingSession(
   const live = () => !closed && authorized();
   function cancel() {
     if (!running) return;
-    if (running.name === 'transcribe_media') context().app.cancelTranscription();
+    if (visualTasks.includes(running.name)) visualAbort?.abort();
+    else if (running.name === 'transcribe_media') context().app.cancelTranscription();
     else if (['auto_edit', 'preview_edits'].includes(running.name)) context().editor.cancel();
     else return;
     running.status = 'cancelling';
@@ -187,6 +193,7 @@ export function createEditingSession(
       'candidateId',
       'outputId',
       'clipId',
+      'indexJobId',
     ]) {
       if (!(key in args)) continue;
       const value = args[key];
@@ -213,6 +220,10 @@ export function createEditingSession(
       }
       args[list] = normalized;
     }
+    if (name === 'analyze_scenes' && 'assetIds' in args) {
+      if (!Array.isArray(args.assetIds) || !args.assetIds.every(validId)) return invalid;
+      args.assetIds = args.assetIds.map((id) => id.toLowerCase());
+    }
     if (!args.snapshotId) return invalid;
     if (args.snapshotId !== snapshotId) return stale;
     const offset = args.offset === undefined ? 0 : args.offset,
@@ -233,6 +244,23 @@ export function createEditingSession(
       total: rows.length,
       nextOffset: offset + count < rows.length ? offset + count : null,
     });
+    if (name === 'read_scene_results') {
+      if (!allowed(args, 'jobId', 'limit', 'offset') || typeof args.jobId !== 'string') return invalid;
+      const rows =
+        visual.index?.jobId === args.jobId
+          ? visual.index.rows
+          : visual.matches?.jobId === args.jobId
+            ? visual.matches.rows
+            : undefined;
+      if (!rows) return stale;
+      const { items, total, nextOffset } = page(rows);
+      return {
+        jobId: args.jobId,
+        items: rows.slice(offset, offset + items.length).map(publicScene),
+        total,
+        nextOffset,
+      };
+    }
     if (name === 'get_operation') {
       if (!allowed(args, 'operationId') || typeof args.operationId !== 'string') return invalid;
       return jobs.get(args.operationId)?.job ?? recent(args.operationId) ?? stale;
@@ -242,7 +270,10 @@ export function createEditingSession(
       const found = [...jobs.values()].find((entry) => entry.job.jobId === args.jobId)?.job;
       if (!found) return stale;
       if (name === 'cancel_job') {
-        if (found !== running || !['auto_edit', 'preview_edits', 'transcribe_media'].includes(found.name))
+        if (
+          found !== running ||
+          !['auto_edit', 'preview_edits', 'transcribe_media', ...visualTasks].includes(found.name)
+        )
           return denied;
         cancel();
       }
@@ -492,6 +523,7 @@ export function createEditingSession(
       if (before && plan) {
         // 与无界面回执保持一致，只报告变化的轨道序号，避免传出自定义名称。
         const seen = new Set<string>();
+        const resized = before.width !== plan.timeline.width || before.height !== plan.timeline.height;
         for (const source of [plan.timeline, before]) {
           const counters = { video: 0, audio: 0 };
           for (const track of source.tracks) {
@@ -500,7 +532,10 @@ export function createEditingSession(
             seen.add(track.id);
             const original = before.clips.filter((clip) => clip.track === track.id);
             const proposed = plan.timeline.clips.filter((clip) => clip.track === track.id);
-            if (JSON.stringify(original) !== JSON.stringify(proposed))
+            if (
+              (resized && track.kind === 'video' && proposed.length > 0) ||
+              JSON.stringify(original) !== JSON.stringify(proposed)
+            )
               tracks.push((track.kind === 'video' ? 'V' : 'A') + ordinal);
           }
         }
@@ -627,9 +662,14 @@ export function createEditingSession(
       return recent(args.operationId) ? { code: 'operation_unconfirmed' } : stale;
     if (running || busy || jobs.size >= 100) return { code: 'media_busy' };
     let proposal: WholeResult | undefined;
+    let vision: VisualTask | undefined;
     let indices: number[] | undefined;
     const keep = frames(args.keepMs === undefined ? 400 : args.keepMs);
-    if (name === 'preview_splits') {
+    if (visualTasks.includes(name)) {
+      const task = prepareVisualTask(name, args, app, clips, access.script, visual);
+      if (typeof task !== 'function') return task;
+      vision = task;
+    } else if (name === 'preview_splits') {
       if (
         !allowed(args, 'operationId', 'clipId', 'frames') ||
         typeof args.clipId !== 'string' ||
@@ -799,6 +839,8 @@ export function createEditingSession(
     }
     jobs.set(job.operationId, { job, input });
     running = job;
+    const initialSnapshot = snapshotId;
+    if (vision) visualAbort = confirmation;
     async function execute() {
       const update = access.update;
       let updating = false;
@@ -815,6 +857,32 @@ export function createEditingSession(
           return;
         }
         access.onActivity?.(job.status === 'awaiting_confirmation' ? 'confirming' : 'running');
+        if (vision) {
+          await access.check();
+          confirmation.signal.throwIfAborted();
+          const result = await vision(confirmation.signal);
+          await access.check();
+          if (
+            !live() ||
+            confirmation.signal.aborted ||
+            initialSnapshot !== snapshotId ||
+            app.editorRevision !== context().app.editorRevision
+          ) {
+            job.status = 'cancelled';
+            return;
+          }
+          if ('index' in result) {
+            visual = { index: { jobId: job.jobId, rows: result.index } };
+            job.status = 'succeeded';
+            return;
+          }
+          if ('matches' in result) {
+            visual.matches = { jobId: job.jobId, rows: result.matches };
+            job.status = 'succeeded';
+            return;
+          }
+          proposal = result.candidate;
+        }
         if (name === 'transcribe_media') {
           const speech = await app.analyzeSpeech();
           if (!speech || !live() || job.status === 'cancelling') {
@@ -1080,7 +1148,10 @@ export function createEditingSession(
         }
         if (job.status !== 'cancelled') job.status = 'succeeded';
       } catch {
-        if (confirmation.signal.aborted) return;
+        if (confirmation.signal.aborted) {
+          if (vision) job.status = 'cancelled';
+          return;
+        }
         if (name === 'request_local_media_import') {
           job.status = 'failed';
           job.reason = !started || confirmedFailure ? 'import_failed' : 'import_unconfirmed';
@@ -1090,21 +1161,23 @@ export function createEditingSession(
         job.status = job.status === 'cancelling' ? 'cancelled' : 'failed';
         if (job.status === 'failed')
           job.reason =
-            name === 'request_export'
-              ? 'export_unconfirmed'
-              : name === 'request_apply_edits'
-                ? 'apply_unconfirmed'
-                : name === 'request_import_media'
-                  ? 'import_unconfirmed'
-                  : name === 'request_save_project'
-                    ? 'save_unconfirmed'
-                    : name === 'request_project_action'
-                      ? 'project_action_unconfirmed'
-                      : name === 'verify_export'
-                        ? 'verification_failed'
-                        : name === 'transcribe_media'
-                          ? 'transcription_failed'
-                          : 'preview_failed';
+            name === 'search_assets' || name === 'analyze_scenes'
+              ? 'analysis_failed'
+              : name === 'request_export'
+                ? 'export_unconfirmed'
+                : name === 'request_apply_edits'
+                  ? 'apply_unconfirmed'
+                  : name === 'request_import_media'
+                    ? 'import_unconfirmed'
+                    : name === 'request_save_project'
+                      ? 'save_unconfirmed'
+                      : name === 'request_project_action'
+                        ? 'project_action_unconfirmed'
+                        : name === 'verify_export'
+                          ? 'verification_failed'
+                          : name === 'transcribe_media'
+                            ? 'transcription_failed'
+                            : 'preview_failed';
       } finally {
         selectingOutput = false;
         selectingMedia = false;
@@ -1114,6 +1187,7 @@ export function createEditingSession(
           if (job.status === 'succeeded' || job.status === 'cancelled') receipt.status = job.status;
         }
         running = undefined;
+        visualAbort = undefined;
         cancelImport = undefined;
         if (began && updating) {
           if (name === 'request_local_media_import') update?.abort?.();
@@ -1131,6 +1205,8 @@ export function createEditingSession(
       return !!id && candidateId === id && live();
     },
     refresh(nextId: string, nextClips: SharedClip[], nextProject: string) {
+      visualAbort?.abort();
+      visual = {};
       snapshotId = nextId;
       clips = nextClips;
       project = nextProject;
@@ -1146,6 +1222,7 @@ export function createEditingSession(
       cancel();
       if (candidateId && context().editor.result?.id === candidateId) context().editor.discard();
       jobs.clear();
+      visual = {};
       transcript = undefined;
     },
   };

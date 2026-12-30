@@ -2,6 +2,7 @@
 import { useState, useLayoutEffect } from 'react';
 import MotionAnalysis, { type MotionResult } from '@/pages/smartEdit/components/MotionAnalysis';
 import MotionBinding from '@/pages/smartEdit/components/MotionBinding';
+import AutoReframe, { type ReframeCopy } from '@/pages/smartEdit/components/AutoReframe';
 import SubjectCutout from '@/pages/smartEdit/components/SubjectCutout';
 import RegionMaskEditor from '@/pages/smartEdit/components/MultitrackProperties/components/RegionMaskEditor';
 import { OptionSelect, Button, Icon, IconButton, Switch } from '@/components/ui';
@@ -42,6 +43,7 @@ import './style.css';
 type MultitrackPropertiesProps = {
   app: EditorController;
   editing: MultitrackEditing;
+  onReframeCopy?: ReframeCopy;
   onSplit?: () => void;
   locked: boolean;
 };
@@ -56,7 +58,13 @@ const formats = [
   [3840, 2160, '4K 横屏 16:9'],
 ] as const;
 
-export function MultitrackProperties({ app, editing, onSplit, locked }: MultitrackPropertiesProps) {
+export function MultitrackProperties({
+  app,
+  editing,
+  onSplit,
+  locked,
+  onReframeCopy,
+}: MultitrackPropertiesProps) {
   const { clip, t, patch } = editing;
   const [copied, copy] = useState<EffectCopy>();
   const [motion, setMotion] = useState<MotionResult>();
@@ -102,6 +110,11 @@ export function MultitrackProperties({ app, editing, onSplit, locked }: Multitra
             if (!readOnly && format) app.setTimeline({ ...t, width: format[0], height: format[1] });
           }}
         >
+          {!formats.some(([width, height]) => t.width === width && t.height === height) && (
+            <option value={t.width + 'x' + t.height}>
+              {t.width} × {t.height}
+            </option>
+          )}
           {formats.map(([width, height, label]) => (
             <option key={label} value={`${width}x${height}`}>
               {label}
@@ -313,6 +326,7 @@ export function MultitrackProperties({ app, editing, onSplit, locked }: Multitra
           />
           {!audioOnly && (
             <>
+              <AutoReframe app={app} editor={editor} onCopy={onReframeCopy} />
               <VisualEffects editor={editor} />
               <RegionMaskEditor editor={editor} frame={editing.frame} fps={t.fps} />
               {!image && (

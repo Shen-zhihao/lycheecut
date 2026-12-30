@@ -173,6 +173,39 @@
     "get_candidate_summary": {
       "snapshotId": "11111111-1111-4111-8111-111111111111",
       "candidateId": "44444444-1111-4111-8111-111111111111"
+    },
+    "analyze_scenes": {
+      "snapshotId": "11111111-1111-4111-8111-111111111111",
+      "operationId": "f17e4000-aaaa-4000-8888-000000000001",
+      "assetIds": [
+        "22222222-2222-4222-8222-222222222222"
+      ]
+    },
+    "search_assets": {
+      "snapshotId": "11111111-1111-4111-8111-111111111111",
+      "operationId": "f17e4000-aaaa-4000-8888-000000000002",
+      "indexJobId": "f17e4000-aaaa-4000-8888-000000000100",
+      "query": "日落时的海边"
+    },
+    "preview_subject": {
+      "snapshotId": "11111111-1111-4111-8111-111111111111",
+      "operationId": "f17e4000-aaaa-4000-8888-000000000003",
+      "clipId": "33333333-1111-4111-8111-111111111111",
+      "detector": "portrait",
+      "effect": "blur_background",
+      "feather": 4
+    },
+    "preview_reframe": {
+      "snapshotId": "11111111-1111-4111-8111-111111111111",
+      "operationId": "f17e4000-aaaa-4000-8888-000000000004",
+      "clipId": "33333333-1111-4111-8111-111111111111",
+      "ratio": "9:16",
+      "pace": "steady"
+    },
+    "read_scene_results": {
+      "snapshotId": "11111111-1111-4111-8111-111111111111",
+      "jobId": "f17e4000-aaaa-4000-8888-000000000101",
+      "limit": 10
     }
   },
   "reject": [
@@ -351,6 +384,26 @@
           },
           {
             "name": "get_candidate_summary",
+            "version": 1
+          },
+          {
+            "name": "analyze_scenes",
+            "version": 1
+          },
+          {
+            "name": "search_assets",
+            "version": 1
+          },
+          {
+            "name": "preview_subject",
+            "version": 1
+          },
+          {
+            "name": "preview_reframe",
+            "version": 1
+          },
+          {
+            "name": "read_scene_results",
             "version": 1
           }
         ],
@@ -1078,6 +1131,88 @@
         ],
         "expiresAt": "2026-12-26T12:00:00Z"
       }
+    ],
+    "analyze_scenes": [
+      {
+        "name": "analyze_scenes",
+        "operationId": "f17e4000-aaaa-4000-8888-000000000001",
+        "jobId": "f17e4000-aaaa-4000-8888-000000000100",
+        "status": "running"
+      },
+      {
+        "name": "analyze_scenes",
+        "operationId": "f17e4000-aaaa-4000-8888-000000000001",
+        "jobId": "f17e4000-aaaa-4000-8888-000000000100",
+        "status": "succeeded"
+      }
+    ],
+    "search_assets": [
+      {
+        "name": "search_assets",
+        "operationId": "f17e4000-aaaa-4000-8888-000000000002",
+        "jobId": "f17e4000-aaaa-4000-8888-000000000101",
+        "status": "running"
+      },
+      {
+        "name": "search_assets",
+        "operationId": "f17e4000-aaaa-4000-8888-000000000002",
+        "jobId": "f17e4000-aaaa-4000-8888-000000000101",
+        "status": "succeeded"
+      }
+    ],
+    "preview_subject": [
+      {
+        "name": "preview_subject",
+        "operationId": "f17e4000-aaaa-4000-8888-000000000003",
+        "jobId": "f17e4000-aaaa-4000-8888-000000000102",
+        "status": "running"
+      },
+      {
+        "name": "preview_subject",
+        "operationId": "f17e4000-aaaa-4000-8888-000000000003",
+        "jobId": "f17e4000-aaaa-4000-8888-000000000102",
+        "status": "succeeded",
+        "candidateId": "f17e4000-aaaa-4000-8888-000000000202",
+        "frames": 30,
+        "preserved": 0
+      }
+    ],
+    "preview_reframe": [
+      {
+        "name": "preview_reframe",
+        "operationId": "f17e4000-aaaa-4000-8888-000000000004",
+        "jobId": "f17e4000-aaaa-4000-8888-000000000103",
+        "status": "running"
+      },
+      {
+        "name": "preview_reframe",
+        "operationId": "f17e4000-aaaa-4000-8888-000000000004",
+        "jobId": "f17e4000-aaaa-4000-8888-000000000103",
+        "status": "succeeded",
+        "candidateId": "f17e4000-aaaa-4000-8888-000000000203",
+        "frames": 30,
+        "preserved": 0
+      }
+    ],
+    "read_scene_results": [
+      {
+        "jobId": "f17e4000-aaaa-4000-8888-000000000101",
+        "items": [
+          {
+            "assetId": "22222222-2222-4222-8222-222222222222",
+            "startFrame": 0,
+            "endFrame": 30,
+            "posterFrame": 15,
+            "labels": [
+              "日落晚霞",
+              "海边沙滩"
+            ],
+            "score": 0.43
+          }
+        ],
+        "total": 1,
+        "nextOffset": null
+      }
     ]
   },
   "denied": {
@@ -1388,6 +1523,59 @@
         "snapshotId": "11111111-1111-4111-8111-111111111111",
         "candidateId": "44444444-1111-4111-8111-111111111111",
         "path": "/tmp"
+      },
+      "code": "invalid_input"
+    },
+    "analyze_scenes": {
+      "arguments": {
+        "snapshotId": "11111111-1111-4111-8111-111111111111",
+        "operationId": "f17e4000-aaaa-4000-8888-000000000001",
+        "assetIds": [
+          "22222222-2222-4222-8222-222222222222"
+        ],
+        "path": "forbidden"
+      },
+      "code": "invalid_input"
+    },
+    "search_assets": {
+      "arguments": {
+        "snapshotId": "11111111-1111-4111-8111-111111111111",
+        "operationId": "f17e4000-aaaa-4000-8888-000000000002",
+        "indexJobId": "f17e4000-aaaa-4000-8888-000000000100",
+        "query": "日落时的海边",
+        "path": "forbidden"
+      },
+      "code": "invalid_input"
+    },
+    "preview_subject": {
+      "arguments": {
+        "snapshotId": "11111111-1111-4111-8111-111111111111",
+        "operationId": "f17e4000-aaaa-4000-8888-000000000003",
+        "clipId": "33333333-1111-4111-8111-111111111111",
+        "detector": "portrait",
+        "effect": "blur_background",
+        "feather": 4,
+        "path": "forbidden"
+      },
+      "code": "invalid_input"
+    },
+    "preview_reframe": {
+      "arguments": {
+        "snapshotId": "11111111-1111-4111-8111-111111111111",
+        "operationId": "f17e4000-aaaa-4000-8888-000000000004",
+        "clipId": "33333333-1111-4111-8111-111111111111",
+        "ratio": "9:16",
+        "pace": "steady",
+        "path": "forbidden"
+      },
+      "code": "invalid_input"
+    },
+    "read_scene_results": {
+      "arguments": {
+        "snapshotId": "11111111-1111-4111-8111-111111111111",
+        "jobId": "f17e4000-aaaa-4000-8888-000000000101",
+        "limit": 10,
+        "path": "forbidden"
       },
       "code": "invalid_input"
     }

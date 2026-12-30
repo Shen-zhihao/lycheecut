@@ -9,6 +9,7 @@ const { validCompositing, validLayerBindings } = require('./runtime/compositing.
 const { validClipOverlaps } = require('./runtime/timelineBounds.js');
 const { validateColorGrade } = require('./runtime/colorGrade.js');
 const { validateRegionMask } = require('./runtime/regionMask.js');
+const { validateFraming } = require('./runtime/autoReframe.js');
 const { validateSubjectMask } = require('./runtime/subjectMask.js');
 const { validateSpeedRamp } = require('./runtime/speedRamp.js');
 const { validateGraphics, graphicEnd } = require('./runtime/graphics.js');
@@ -23,6 +24,8 @@ function validateBase(t, assets, instances = 0) {
   const fps = timelineFps(t);
   const graphics = validateGraphics(t.graphics, fps);
   if (!validLayerBindings(t)) throw Error('图文父级或调整层合成参数无效。');
+  if (t.adjustments?.some((layer) => layer.effects?.reframe !== undefined))
+    throw Error('调整图层不能使用智能构图。');
   if (t.adjustments?.some((layer) => layer.effects?.subjectMask !== undefined))
     throw Error('调整图层不能使用主体蒙版。');
   const maxFrames = MAX_TIMELINE_SECONDS * fps;
@@ -124,6 +127,10 @@ function validateBase(t, assets, instances = 0) {
     if (c.effects?.regionMask !== undefined) {
       const mask = validateRegionMask(c.effects.regionMask);
       if (mask.keyframes?.some((key) => key.frame >= c.duration)) throw Error('蒙版关键帧超出当前片段。');
+    }
+    if (c.effects?.reframe !== undefined) {
+      if (audioTrack || !['video', 'image'].includes(a.kind)) throw Error('智能构图只能用于视频轨上的画面。');
+      validateFraming(c.effects.reframe, fps);
     }
     if (c.effects?.subjectMask !== undefined) {
       if (audioTrack || a.kind !== 'video') throw Error('主体蒙版只能用于视频轨道上的视频片段。');

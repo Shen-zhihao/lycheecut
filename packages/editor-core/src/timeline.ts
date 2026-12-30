@@ -1,4 +1,18 @@
 // 多轨基础结构、工程素材绑定与分割规则。
+export {
+  observeSubject,
+  trackSubject,
+  brushSubject,
+  type SubjectObservation,
+} from '../../renderer/runtime/subjectTracking.js';
+import type { FramingTrack } from '../../renderer/runtime/autoReframe.js';
+export {
+  validateFraming,
+  sampleFraming,
+  framingWindow,
+  type FramingTrack,
+  type FollowPace,
+} from '../../renderer/runtime/autoReframe.js';
 import type { EditorAsset } from './types.ts';
 import type { AdvancedGrade } from '../../renderer/runtime/colorGrade.js';
 import { sampleMask, type RegionMask } from '../../renderer/runtime/regionMask.js';
@@ -88,6 +102,7 @@ export type ClipEffects = {
   colorGrade?: AdvancedGrade;
   regionMask?: RegionMask;
   subjectMask?: SubjectMask;
+  reframe?: FramingTrack;
   speedRamp?: SpeedPoint[];
   rotation?: number;
   keyframes?: Partial<Record<KeyframeChannel, KeyframePoint[]>>;

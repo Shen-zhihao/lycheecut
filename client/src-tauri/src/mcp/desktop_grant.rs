@@ -150,6 +150,10 @@ impl Grant {
         match name {
             "get_connection_status" | "get_capabilities" => true,
             "request_local_media_import" => self.automation && self.selection.is_full(),
+            "analyze_scenes" | "search_assets" | "read_scene_results" | "preview_reframe"
+            | "preview_subject" => {
+                self.automation && self.selection.is_full() && !self.selection.is_empty()
+            }
             "get_operation_receipt" => self.history && self.selection.is_full(),
             _ if self.selection.is_empty() => match name {
                 "get_edit_context" | "read_timeline" | "list_assets" => {
@@ -552,6 +556,26 @@ mod tests {
         let mut grant = Grant::new(snapshot, "2026-12-15T00:00:00Z".to_owned());
         grant.id = Uuid::parse_str("11111111-1111-4111-8111-111111111111").unwrap();
         grant
+    }
+    #[test]
+    fn vision_tools_are_scoped_to_approved_whole_timeline() {
+        let mut grant = grant();
+        for action in [
+            "analyze_scenes",
+            "search_assets",
+            "read_scene_results",
+            "preview_subject",
+            "preview_reframe",
+        ] {
+            assert!(!grant.allows(action));
+            grant.automation = true;
+            assert!(!grant.allows(action));
+            grant.selection.kind = "all".into();
+            grant.selection.ranges[0].end_frame = 180;
+            assert!(grant.allows(action));
+            grant.selection.kind = "clip".into();
+            grant.automation = false;
+        }
     }
     #[test]
     fn discovery_rejects_unknown_or_out_of_range_positions() {

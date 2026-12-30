@@ -8,6 +8,9 @@ import { safeMessage } from '@/api';
 const description = {
   'whisper-small': { title: 'Whisper Small', summary: '适合日常口播，识别更快', icon: 'mic' },
   'whisper-medium': { title: 'Whisper Medium', summary: '适合方言和复杂口音，处理较慢', icon: 'mic' },
+  'vision-portrait': { title: '精细人像', summary: '本地人像抠图、跟踪与人物取景', icon: 'film' },
+  'vision-object': { title: '前景物体', summary: '本地框选、跟踪与前景取景', icon: 'layers' },
+  'vision-scenes': { title: '中文图文检索', summary: '识别场景，用自然语言查找镜头', icon: 'spark' },
   chromium: { title: '模板渲染引擎', summary: 'Chromium · 导出网页模板时下载', icon: 'film' },
   mono: { title: '中文等宽字体', summary: '用于代码、终端和口播卡片', icon: 'layers' },
   emoji: { title: '彩色表情字体', summary: '用于口播卡片中的彩色表情', icon: 'spark' },
@@ -43,7 +46,8 @@ async function manage(action: Operation, id?: string) {
   if (
     !Array.isArray(result) ||
     !result.every(valid) ||
-    ![0, 2, 3, 5].includes(result.length) ||
+    ![0, 2, 3, 5].includes(result.filter((item) => !item.id.startsWith('vision-')).length) ||
+    ![0, 3].includes(result.filter((item) => item.id.startsWith('vision-')).length) ||
     (result.some((item) => item.id.startsWith('whisper-')) &&
       (result.filter((item) => item.id.startsWith('whisper-')).length !== 2 ||
         result.filter((item) => item.selected).length !== 1)) ||
@@ -92,7 +96,9 @@ export default function ComponentManager({
           '」？' +
           (item.id.startsWith('whisper-')
             ? '已有字幕会保留。下次用此模型转写时需重新下载。'
-            : '下次使用相关模板时会重新下载。')
+            : item.id.startsWith('vision-')
+              ? '已有蒙版和构图保留。再次分析时需重新下载。'
+              : '下次使用相关模板时会重新下载。')
       ))
     )
       return;
@@ -103,21 +109,24 @@ export default function ComponentManager({
     setProgress(undefined);
     let stop: (() => void) | undefined;
     try {
-      if (action === 'install' && item?.id.startsWith('whisper-')) {
-        stop = await window.__TAURI__?.event.listen<unknown>('whisper-download-progress', ({ payload }) => {
-          if (
-            payload &&
-            typeof payload === 'object' &&
-            'id' in payload &&
-            payload.id === item.id &&
-            'percent' in payload &&
-            typeof payload.percent === 'number' &&
-            Number.isInteger(payload.percent) &&
-            payload.percent >= 0 &&
-            payload.percent <= 100
-          )
-            setProgress(payload.percent);
-        });
+      if (action === 'install' && item && (item.id.startsWith('whisper-') || item.id.startsWith('vision-'))) {
+        stop = await window.__TAURI__?.event.listen<unknown>(
+          item.id.startsWith('vision-') ? 'vision-download-progress' : 'whisper-download-progress',
+          ({ payload }) => {
+            if (
+              payload &&
+              typeof payload === 'object' &&
+              'id' in payload &&
+              payload.id === item.id &&
+              'percent' in payload &&
+              typeof payload.percent === 'number' &&
+              Number.isInteger(payload.percent) &&
+              payload.percent >= 0 &&
+              payload.percent <= 100
+            )
+              setProgress(payload.percent);
+          }
+        );
       }
       const result = await manage(action, item?.id);
       setItems(result);
@@ -179,6 +188,12 @@ export default function ComponentManager({
           </label>
           <p>首次本地转写只下载所选模型。也可提前下载供离线使用。已有字幕、普通剪辑和导出不需要语音模型。</p>
         </>
+      )}
+      {items?.some((item) => item.id.startsWith('vision-')) && (
+        <p>
+          视觉模型可单独下载，也可首次分析时按需获取。打开工程、预览和导出已存效果无需模型。MCP
+          只使用已安装的权重。
+        </p>
       )}
       {items?.length === 0 && <p role="status">当前版本使用随包或开发环境资源，无需另装。</p>}
       <div className="editor-settings-list">

@@ -1,11 +1,10 @@
 // 在本机逐帧分割，从指定锚点往两个方向独立跟踪。仅返回压缩透明度和可编辑的轨迹。
 import {
-  decodeSubjectFrame,
+  trackSubject,
+  type SubjectObservation,
   encodeSubjectFrame,
   isTimelineFps,
-  subjectCovers,
   type SubjectMask,
-  type TimelineClip,
 } from '@/domain/timeline';
 import { invoke } from '@/native';
 import {
@@ -28,9 +27,7 @@ type SubjectRequest = {
   height: number;
 };
 type Frame = { width: number; height: number; pixels: Uint8Array };
-type Observation = { region: Region; pixels: number; alpha: Uint8Array; confidence: number };
 const invalid = '主体遮罩结果不完整，请检查素材后重试。';
-const round = (value: number) => Math.round(value * 10000) / 10000;
 
 function base64(bytes: Uint8Array) {
   let value = '';
@@ -80,100 +77,7 @@ function validBox(region: Region | undefined) {
   );
 }
 
-// 置信度是覆盖和时序一致性的估计，不把框内所有像素都视为前景。
-function observe(
-  alpha: Uint8Array,
-  width: number,
-  height: number,
-  frame: number,
-  previous?: Observation
-): Observation {
-  const rows = new Uint32Array(height),
-    columns = new Uint32Array(width);
-  let count = 0,
-    solid = 0,
-    intersection = 0;
-  for (let index = 0; index < alpha.length; index++) {
-    const value = alpha[index];
-    if (value < 128) continue;
-    count++;
-    if (value >= 200) solid++;
-    columns[index % width]++;
-    rows[Math.floor(index / width)]++;
-    if (previous && previous.alpha[index] >= 128) intersection++;
-  }
-  if (count < Math.max(16, alpha.length * 0.0007) || count > alpha.length * 0.985 || solid < count * 0.4)
-    throw new MotionError(`片内第 ${frame} 帧没有清晰的主体，请缩短范围或更换起始画面。`);
-  // 仅计算跟踪框时忽略极少数离散点。保留透明边缘、孔洞和原始八位数值。
-  function span(histogram: Uint32Array) {
-    const tail = Math.floor(count * 0.002);
-    let left = 0,
-      right = histogram.length,
-      remaining = tail;
-    while (left < right && histogram[left] <= remaining) remaining -= histogram[left++];
-    remaining = tail;
-    while (right > left && histogram[right - 1] <= remaining) remaining -= histogram[--right];
-    return {
-      center: ((left + right) * 50) / histogram.length,
-      length: ((right - left) * 100) / histogram.length,
-    };
-  }
-  const horizontal = span(columns),
-    vertical = span(rows);
-  const region = {
-    x: horizontal.center,
-    y: vertical.center,
-    width: horizontal.length,
-    height: vertical.length,
-  };
-  let confidence = 0.65 + (0.35 * solid) / count;
-  if (previous) {
-    const overlap = (2 * intersection) / (count + previous.pixels);
-    const area = Math.min(count, previous.pixels) / Math.max(count, previous.pixels);
-    const distance = Math.hypot(
-      (region.x - previous.region.x) / Math.max(region.width, previous.region.width),
-      (region.y - previous.region.y) / Math.max(region.height, previous.region.height)
-    );
-    confidence *= 0.5 * overlap + 0.3 * area + 0.2 * Math.max(0, 1 - distance);
-    if (confidence < 0.45 || distance > 0.6 || overlap < 0.25)
-      throw new MotionError(`片内第 ${frame} 帧主体跟踪丢失，请在遮挡或切镜处分割后重新分析。`);
-  }
-  return { region, pixels: count, alpha, confidence: round(confidence) };
-}
-
-// 保存过的蒙版只需要读取当前片段仍使用的帧，不再次访问分割引擎。
-export function motionFromSubject(
-  mask: SubjectMask,
-  clip: TimelineClip,
-  width: number,
-  height: number
-): MotionResult {
-  if (
-    !subjectCovers(mask, clip) ||
-    clip.duration < 2 ||
-    (clip.sourceDuration ?? clip.duration) !== clip.duration
-  )
-    throw new MotionError('请在未变速且至少两帧的片段上绑定轨迹。');
-  const points: (Region & { frame: number; confidence: number })[] = [];
-  let previous: Observation | undefined;
-  for (let frame = 0; frame < clip.duration; frame++) {
-    const encoded = mask.frames[clip.in - mask.start + frame];
-    const alpha = decodeSubjectFrame(encoded, mask.width, mask.height);
-    const observation = observe(alpha, mask.width, mask.height, frame, previous);
-    if (observation.confidence < 0.65)
-      throw new MotionError(`片内第 ${frame} 帧轨迹不稳定，请重新框选主体后再绑定。`);
-    points.push({ frame, ...observation.region, confidence: observation.confidence });
-    previous = observation;
-  }
-  return {
-    kind: 'track',
-    clipId: clip.id,
-    width,
-    height,
-    box: { width: points[0].width, height: points[0].height },
-    samples: simplifyTrajectory(points, 0, 0.2),
-  };
-}
+export { motionFromSubject } from '@/domain/visualIntelligence';
 
 export async function analyzeSubject(
   request: SubjectRequest,
@@ -206,7 +110,7 @@ export async function analyzeSubject(
     maskWidth = 0,
     maskHeight = 0,
     remaining = 8 * 1024 * 1024;
-  async function segment(frame: number, previous?: Observation) {
+  async function segment(frame: number, previous?: SubjectObservation) {
     signal.throwIfAborted();
     const image = await read(frame, signal);
     signal.throwIfAborted();
@@ -244,8 +148,13 @@ export async function analyzeSubject(
     }
     signal.throwIfAborted();
     const alpha = unpack(result, maskWidth, maskHeight);
-    const match = observe(alpha, maskWidth, maskHeight, frame, previous);
-    frames[frame] = encodeSubjectFrame(alpha);
+    let match: SubjectObservation;
+    try {
+      match = trackSubject(alpha, maskWidth, maskHeight, frame, previous);
+    } catch (reason) {
+      throw new MotionError(reason instanceof Error ? reason.message : invalid);
+    }
+    frames[frame] = encodeSubjectFrame(match.alpha);
     remaining -= frames[frame].length;
     if (remaining < 0) throw new MotionError('主体轮廓较复杂，超出单个遮罩的保存上限，请分割后再分析。');
     points[frame] = { frame, ...match.region, confidence: match.confidence };
@@ -279,6 +188,7 @@ export async function analyzeSubject(
       width,
       height,
       samples,
+      observations: points,
       box: { width: first.region.width, height: first.region.height },
     },
   };

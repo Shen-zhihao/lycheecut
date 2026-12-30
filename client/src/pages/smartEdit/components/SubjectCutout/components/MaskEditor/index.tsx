@@ -24,6 +24,7 @@ export default function MaskEditor({
   onCancel,
   uncertainFrames = [],
   onReviewFrame,
+  onModified,
   children,
 }: {
   editor: EffectEditor;
@@ -36,6 +37,7 @@ export default function MaskEditor({
   onCancel?: () => void;
   uncertainFrames?: readonly number[];
   onReviewFrame?: (frame: number) => void;
+  onModified?: (modified: boolean) => void;
   children?: ReactNode;
 }) {
   const [settings, setSettings] = useState<Partial<Pick<SubjectMask, 'mode' | 'inverted' | 'feather'>>>({});
@@ -49,20 +51,27 @@ export default function MaskEditor({
   const [enlarged, setEnlarged] = useState(false);
   const [saved, setSaved] = useState(false);
   const output = useRef<HTMLCanvasElement>(null);
-  const draft = { ...mask, ...settings };
+  const [strokes, setStrokes] = useState<string[][]>([]);
+  const draft = { ...mask, ...settings, frames: strokes.at(-1) ?? mask.frames };
   const stored = editor.clip.effects?.subjectMask;
   const dirty =
+    strokes.length > 0 ||
     (!saved && !!motion) ||
     draft.mode !== mask.mode ||
     draft.feather !== mask.feather ||
     draft.inverted !== mask.inverted;
+  useLayoutEffect(() => {
+    onModified?.(dirty);
+    return () => onModified?.(false);
+  }, [dirty, onModified]);
   const sourceCanvas = video?.canvas;
   const ready = video?.ready;
-  const encoded = video && mask.frames[editor.clip.in + video.reviewFrame - mask.start];
+  const encoded = video && draft.frames[editor.clip.in + video.reviewFrame - mask.start];
   const canUseAnalysis = !!(ready && encoded && !previewError);
 
   useLayoutEffect(() => {
     setSettings({});
+    setStrokes([]);
     setRemovePending(false);
     setSaved(false);
     setCheckedFrames([]);
@@ -94,6 +103,7 @@ export default function MaskEditor({
       editor.change({ subjectMask: validateSubjectMask(draft, editor.clip, fps) });
       setSaved(true);
       setSettings({});
+      setStrokes([]);
       setError('');
     } catch (reason: unknown) {
       setError(reason instanceof Error ? reason.message : '无法应用主体蒙版。');
@@ -112,6 +122,7 @@ export default function MaskEditor({
         else if (onCancel) onCancel();
         else {
           setSettings({});
+          setStrokes([]);
           setError('');
         }
       }}
@@ -143,6 +154,19 @@ export default function MaskEditor({
               offset={editor.clip.in}
               duration={editor.clip.duration}
               mask={draft}
+              onPaint={(frames) => {
+                if (!current()) return;
+                setStrokes((previous) => [...previous.slice(-23), frames]);
+                setCheckedFrames((previous) => previous.filter((frame) => frame !== video.reviewFrame));
+              }}
+              onUndo={
+                strokes.length
+                  ? () => {
+                      setStrokes((previous) => previous.slice(0, -1));
+                      setCheckedFrames([]);
+                    }
+                  : undefined
+              }
               ready={video.ready}
               onFrame={onReviewFrame}
               onClose={() => setEnlarged(false)}
@@ -209,6 +233,7 @@ export default function MaskEditor({
         unit="%"
         change={(feather) => setSettings((previous) => ({ ...previous, feather }))}
       />
+      {!!strokes.length && <p className="clip-note">已修补当前蒙版。保存后可从修补结果重新提取轨迹。</p>}
       {removePending ? (
         <>
           <p className="clip-warning" role="status">
@@ -244,9 +269,9 @@ export default function MaskEditor({
           {motion && onResult && (
             <Button
               size="sm"
-              disabled={!canUseAnalysis || uncertain}
+              disabled={!canUseAnalysis || uncertain || !!strokes.length}
               onClick={() => {
-                if (canUseAnalysis && !uncertain && current()) onResult(motion);
+                if (!strokes.length && canUseAnalysis && !uncertain && current()) onResult(motion);
               }}
             >
               绑定跟踪轨迹
@@ -264,6 +289,7 @@ export default function MaskEditor({
                 if (onCancel) onCancel();
                 else {
                   setSettings({});
+                  setStrokes([]);
                   setError('');
                 }
               }}

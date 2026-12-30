@@ -1,0 +1,66 @@
+/* 检查器内的可编辑源画面取景框。 */
+.auto-reframe,
+.focus-preview {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+}
+.clip-inspector .auto-reframe label:not(.check) {
+  display: flex;
+  flex-direction: row;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--font-small);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.clip-inspector .auto-reframe label :is(select, input) {
+  width: 0;
+  min-width: 0;
+  flex: 1;
+  accent-color: var(--primary);
+}
+.clip-inspector .auto-reframe select {
+  background: var(--paper);
+  color: var(--ink);
+  border-radius: var(--radius-input);
+  border: 1px solid var(--line);
+  height: var(--control-small);
+}
+.focus-source {
+  position: relative;
+  justify-self: center;
+  max-width: 100%;
+  width: auto;
+  max-height: 34vh;
+  overflow: hidden;
+  background: var(--ed-screen);
+}
+.focus-source :is(video, img) {
+  display: block;
+  max-width: 100%;
+  width: auto;
+  max-height: 34vh;
+}
+.focus-window {
+  position: absolute;
+  box-sizing: border-box;
+  pointer-events: none;
+  border: 2px solid var(--primary);
+  box-shadow: 0 0 0 100vmax color-mix(in srgb, var(--ed-screen) 62%, transparent);
+}
+
+.focus-preview .motion-points {
+  display: flex;
+  flex-wrap: wrap;
+  max-height: calc(var(--control-small) * 2 + var(--space-2));
+}
+.focus-preview .motion-points button {
+  flex: 0 0 auto;
+}
+.auto-reframe .motion-actions .ui-button {
+  white-space: normal;
+  height: auto;
+  min-height: var(--control-small);
+}

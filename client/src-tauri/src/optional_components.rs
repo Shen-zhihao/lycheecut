@@ -57,20 +57,54 @@ pub(crate) fn configure_transcription(
     Ok(())
 }
 
+pub(crate) fn configure_vision(
+    app: &tauri::AppHandle,
+    command: &mut Command,
+) -> Result<(), String> {
+    let root = storage::config_directory(app)?
+        .canonicalize()
+        .map_err(|_| "无法读取组件目录。")?;
+    command.env(
+        "LYCHEECUT_VISION_DIR",
+        crate::clean_path(&root.join("vision-models")),
+    );
+    Ok(())
+}
+
+#[cfg(target_os = "macos")]
+pub(crate) fn vision_directory() -> Option<std::path::PathBuf> {
+    let conf: Value = serde_json::from_str(include_str!("../tauri.conf.json")).ok()?;
+    Some(
+        dirs::data_local_dir()?
+            .join(conf["identifier"].as_str()?)
+            .join("vision-models"),
+    )
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Group {
+    Render,
+    Speech,
+    Vision,
+}
+
 fn run(
     app: &tauri::AppHandle,
     action: &str,
     id: &str,
     mode: &str,
-    models: bool,
+    group: Group,
 ) -> Result<Vec<Value>, String> {
-    if !models && (!cfg!(target_os = "macos") || cfg!(debug_assertions)) {
+    if group == Group::Render && (!cfg!(target_os = "macos") || cfg!(debug_assertions)) {
         return Ok(vec![]);
     }
     let runtime = runtime_paths(app)?;
     let mut command = Command::new(&runtime.node);
     configure(app, &mut command)?;
-    let script = if models {
+    let script = if group == Group::Vision {
+        configure_vision(app, &mut command)?;
+        "packages/renderer/visionModels.cjs"
+    } else if group == Group::Speech {
         configure_transcription(app, &mut command)?;
         "packages/renderer/whisper-model.cjs"
     } else {
@@ -101,11 +135,15 @@ fn run(
             let _ = child.wait();
             return Err("组件状态读取中断。".into());
         };
-        if models && action == "install" {
+        if group != Group::Render && action == "install" {
             if let Ok(percent @ 0..=100) = line.parse::<u8>() {
                 let _ = app.emit_to(
                     "main",
-                    "whisper-download-progress",
+                    if group == Group::Vision {
+                        "vision-download-progress"
+                    } else {
+                        "whisper-download-progress"
+                    },
                     serde_json::json!({"id":id,"percent":percent}),
                 );
                 continue;
@@ -141,6 +179,7 @@ pub(crate) fn prepare(app: &tauri::AppHandle, job: &Value, preview: bool) -> Res
                 "timeline"
                     | "talking-concat"
                     | "transcribe"
+                    | "visual-analysis"
                     | "review-timeline"
                     | "semantic-review"
                     | "pause-trial"
@@ -154,7 +193,7 @@ pub(crate) fn prepare(app: &tauri::AppHandle, job: &Value, preview: bool) -> Res
         "prepare",
         id,
         if preview { "preview" } else { "export" },
-        false,
+        Group::Render,
     )?;
     Ok(())
 }
@@ -171,6 +210,7 @@ pub async fn manage_render_components(
     }
     match (action.as_str(), id.as_deref()) {
         ("list", None)
+        | ("install" | "remove", Some("vision-portrait" | "vision-object" | "vision-scenes"))
         | ("install" | "remove", Some("chromium" | "mono" | "emoji"))
         | ("install" | "remove" | "select", Some("whisper-small" | "whisper-medium")) => {}
         _ => return Err("不支持的组件操作。".into()),
@@ -185,15 +225,23 @@ pub async fn manage_render_components(
             )
         };
         let id = id.as_deref().unwrap_or("");
-        let speech = matches!(id, "whisper-small" | "whisper-medium");
-        let mut entries = run(&app, if speech { "list" } else { &action }, id, "", false)?;
-        entries.extend(run(
-            &app,
-            if speech { &action } else { "list" },
-            id,
-            "",
-            true,
-        )?);
+        let target = if id.starts_with("whisper-") {
+            Group::Speech
+        } else if id.starts_with("vision-") {
+            Group::Vision
+        } else {
+            Group::Render
+        };
+        let mut entries = Vec::new();
+        for group in [Group::Render, Group::Speech, Group::Vision] {
+            entries.extend(run(
+                &app,
+                if group == target { &action } else { "list" },
+                id,
+                "",
+                group,
+            )?);
+        }
         Ok(Value::Array(entries))
     })
     .await

@@ -31,13 +31,14 @@ async function main() {
       throw Error('后台导出任务或槽位无效。');
     exportSlot = Number(slot);
   }
+  const visualAnalysis = raw.kind === 'visual-analysis';
   const pauseTrial = raw.kind === 'pause-trial';
   const semanticReview = raw.kind === 'semantic-review';
   const timelineReview = raw.kind === 'review-timeline';
-  if ((pauseTrial || semanticReview || timelineReview) && preview)
+  if ((visualAnalysis || pauseTrial || semanticReview || timelineReview) && preview)
     throw Error('媒体核验任务不能作为导出预览。');
   const job =
-    raw.kind === 'timeline' || pauseTrial || semanticReview || timelineReview
+    raw.kind === 'timeline' || visualAnalysis || pauseTrial || semanticReview || timelineReview
       ? raw
       : readJob(args[index + 1], { preview });
   if (args.includes('--concat') && job.kind !== 'talking-concat') throw new Error('拼接任务类型无效');
@@ -68,6 +69,8 @@ async function main() {
         (value) => emit('progress', value),
         exportSlot
       );
+    if (visualAnalysis)
+      return await require('./visualAnalysis.cjs').runVisualJob(job, { signal: controller.signal, emit });
     if (pauseTrial)
       return await require('./pauseEdit.cjs').runPauseTrial(job, { signal: controller.signal, emit });
     if (timelineReview)

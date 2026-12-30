@@ -1896,3 +1896,230 @@ test('MCP 视觉候选用临时引用且只写候选，复用操作号且回执�
   assert.equal(JSON.stringify(app), before);
   close();
 });
+
+test('桌面视觉任务先生成候选，拒绝过期编号、越界区域和未授权标签，取消后丢弃迟到结果', async (t) => {
+  const session = fixture(false);
+  const { call, app, editor, access } = session;
+  const clipId = access.clips[0].clipId;
+  const base = { operationId: crypto.randomUUID(), clipId, ratio: '9:16' };
+  for (const bad of [{ ratio: '9:17' }, { pace: 'ultra' }, { path: 'secret.mov' }, { allowDownload: true }])
+    assert.deepEqual(call('preview_reframe', { ...base, ...bad }), { code: 'invalid_input' });
+  assert.deepEqual(call('preview_reframe', { ...base, clipId: crypto.randomUUID() }), {
+    code: 'snapshot_stale',
+  });
+  const subject = { operationId: crypto.randomUUID(), clipId, effect: 'cutout', detector: 'object' };
+  assert.deepEqual(call('preview_subject', subject), { code: 'invalid_input' });
+  assert.deepEqual(call('preview_subject', { ...subject, region: { x: 3, y: 30, width: 15, height: 20 } }), {
+    code: 'invalid_input',
+  });
+  assert.deepEqual(
+    call('preview_subject', { ...subject, detector: 'portrait', effect: 'track_label', text: '主角' }),
+    { code: 'permission_denied' }
+  );
+  const requests = [];
+  visualBridge(t, app, requests);
+  const job = call('preview_reframe', base);
+  assert.equal(job.status, 'running');
+  assert.equal(call('preview_reframe', base).jobId, job.jobId);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].job.allowDownload, false);
+  assert.equal(app.timeline.clips[0].effects, undefined);
+  requests[0].finish({ track: { points: [{ frame: 120, x: 0.35, y: 0.5 }] }, samples: 10, uncertain: 0 });
+  await new Promise((resolve) => setImmediate(resolve));
+  const receipt = call('get_job', { jobId: job.jobId });
+  assert.equal(receipt.status, 'succeeded');
+  assert.equal(editor.result.plan.timeline.width / editor.result.plan.timeline.height, 9 / 16);
+  assert.equal(call('review_edit', { candidateId: receipt.candidateId }).items[0].kind, 'reframe');
+  assert.equal(app.timeline.clips[0].effects, undefined);
+  const again = call('preview_reframe', { ...base, operationId: crypto.randomUUID() });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(call('cancel_job', { jobId: again.jobId }).status, 'cancelling');
+  requests[1].finish({ track: { points: [{ frame: 120, x: 0.75, y: 0.27 }] }, samples: 10, uncertain: 0 });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(call('get_job', { jobId: again.jobId }).status, 'cancelled');
+  assert.equal(editor.result.id, receipt.candidateId);
+});
+function visualBridge(t, app, requests) {
+  const previous = globalThis.window;
+  const events = new Map();
+  globalThis.window = {
+    __TAURI__: {
+      event: {
+        listen: async (name, callback) => {
+          events.set(name, callback);
+          return () => events.delete(name);
+        },
+      },
+      core: {
+        invoke: async (name, args) => {
+          if (name === 'cancel_render') return;
+          if (name !== 'start_render') throw Error('unexpected command');
+          const job = args.job;
+          const id = crypto.randomUUID();
+          const finish = (data) =>
+            events.get('visual-analysis-' + job.reviewKey)?.({
+              payload: { type: 'visual-analysis', reviewKey: job.reviewKey, task_id: id, data },
+            });
+          requests.push({ job, finish });
+          return id;
+        },
+      },
+    },
+  };
+  t.after(() => {
+    if (previous === undefined) delete globalThis.window;
+    else globalThis.window = previous;
+  });
+  app.editorProject = { workspaceId: 'active' };
+  app.withLocalFiles = async (action) => action();
+  app.closePreview = async () => {};
+}
+test('桌面语义任务复用本次索引，分页不传向量或路径，刷新快照后立即失效', async (t) => {
+  const { app, call, access, refresh } = fixture(false);
+  const requests = [];
+  visualBridge(t, app, requests);
+  const assetId = access.clips[0].assetId;
+  const operationId = crypto.randomUUID();
+  const job = call('analyze_scenes', { operationId, assetIds: [assetId] });
+  assert.equal(job.status, 'running');
+  await new Promise((resolve) => setImmediate(resolve));
+  const feature = Buffer.from(Float32Array.from({ length: 512 }, (_, i) => Number(i === 1)).buffer).toString(
+    'base64'
+  );
+  assert.deepEqual(requests[0].job.request.ranges, [{ start: 120, end: 360 }]);
+  requests[0].finish({
+    scenes: [{ startFrame: 120, endFrame: 360, posterFrame: 165, labels: ['日落晚霞'], feature }],
+  });
+  await new Promise((resolve) => setImmediate(resolve));
+  const read = call('read_scene_results', { jobId: job.jobId });
+  assert.deepEqual(read.items, [
+    { assetId, startFrame: 120, endFrame: 360, posterFrame: 165, labels: ['日落晚霞'] },
+  ]);
+  const search = call('search_assets', {
+    indexJobId: job.jobId,
+    query: '日落',
+    operationId: crypto.randomUUID(),
+  });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(requests[1].job.assets, {});
+  requests[1].finish({ feature });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(call('read_scene_results', { jobId: search.jobId }).items[0].score, 1);
+  const snapshotId = crypto.randomUUID();
+  refresh(snapshotId, access.clips, access.project);
+  assert.deepEqual(call('read_scene_results', { snapshotId, jobId: job.jobId }), { code: 'snapshot_stale' });
+});
+
+test('仅画布比例变化时预演回执仍列出所有受影响的有画面轨道', async (t) => {
+  const { app, access, call } = fixture(false);
+  const requests = [];
+  visualBridge(t, app, requests);
+  app.timeline.width = 1920;
+  app.timeline.height = 1080;
+  const track = { points: [{ frame: 120, x: 0.35, y: 0.5 }] };
+  app.timeline.clips[0].effects = { reframe: track };
+  const job = call('preview_reframe', {
+    operationId: crypto.randomUUID(),
+    ratio: '9:16',
+    clipId: access.clips[0].clipId,
+  });
+  await new Promise((resolve) => setImmediate(resolve));
+  requests[0].finish({ track, samples: 1, uncertain: 0 });
+  await new Promise((resolve) => setImmediate(resolve));
+  const { candidateId } = call('get_job', { jobId: job.jobId });
+  assert.deepEqual(call('get_candidate_summary', { candidateId }).affectedTracks, ['V1']);
+});
+
+test('仅音轨引用的视频不得分析，隐藏和未上轨区间不能拼进桌面视觉索引', async (t) => {
+  const session = fixture(false);
+  const { app, access, call, refresh } = session;
+  const requests = [];
+  visualBridge(t, app, requests);
+  const [first] = app.timeline.clips;
+  first.track = 'a1';
+  first.detachedFrom = 'original';
+  assert.deepEqual(
+    call('analyze_scenes', { operationId: crypto.randomUUID(), assetIds: [access.clips[0].assetId] }),
+    { code: 'snapshot_stale' }
+  );
+  assert.equal(requests.length, 0);
+  first.track = 'v1';
+  delete first.detachedFrom;
+  app.timeline.clips = [
+    { ...first, in: 15, duration: 15 },
+    { ...first, id: 'b', start: 15, in: 26, duration: 20 },
+    { ...first, id: 'h', in: 46, start: 35, duration: 50, disabled: true },
+    { ...first, id: 'c', start: 85, in: 120, duration: 15 },
+  ];
+  const current = captureMcpSelection(app, { kind: 'all' });
+  const snapshotId = crypto.randomUUID();
+  refresh(snapshotId, current.clips, access.project);
+  const job = call('analyze_scenes', { snapshotId, operationId: crypto.randomUUID() });
+  assert.equal(job.status, 'running');
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(requests[0].job.request.ranges, [
+    { start: 15, end: 46 },
+    { start: 120, end: 135 },
+  ]);
+  requests[0].finish({ scenes: [] });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(call('get_job', { snapshotId, jobId: job.jobId }).status, 'failed');
+});
+
+test('桌面 MCP 离线修补已存蒙版和设定取景点不启动模型，拒绝旧素材范围', async (t) => {
+  const { app, access, call, editor } = fixture(true);
+  const requests = [];
+  visualBridge(t, app, requests);
+  const clipId = access.clips[0].clipId;
+  const clip = app.timeline.clips[0];
+  const { encodeSubjectFrame, decodeSubjectFrame } =
+    await import('../../packages/renderer/runtime/subjectMask.js');
+  const old = encodeSubjectFrame(new Uint8Array(256));
+  clip.effects = {
+    subjectMask: {
+      version: 1,
+      start: 120,
+      width: 16,
+      height: 16,
+      frames: new Array(240).fill(old),
+      mode: 'cutout',
+      inverted: false,
+      feather: 0,
+    },
+  };
+  const subject = {
+    operationId: crypto.randomUUID(),
+    clipId,
+    detector: 'saved',
+    effect: 'cutout',
+    strokes: [{ frame: 2, radius: 2, mode: 'restore', points: [{ x: 50, y: 50 }] }],
+  };
+  assert.deepEqual(call('preview_subject', { ...subject, anchor: 1 }), { code: 'invalid_input' });
+  const task = call('preview_subject', subject);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(call('get_job', { jobId: task.jobId }).status, 'succeeded');
+  const mask = editor.result.plan.timeline.clips[0].effects.subjectMask;
+  assert.equal(decodeSubjectFrame(mask.frames[2], 16, 16)[136], 255);
+  assert.equal(clip.effects.subjectMask.frames[2], old);
+  const framing = {
+    operationId: crypto.randomUUID(),
+    clipId,
+    ratio: '9:16',
+    focusPoints: [
+      { frame: 0, x: 40, y: 50 },
+      { frame: 15, x: 80, y: 60, cut: true },
+    ],
+  };
+  assert.deepEqual(call('preview_reframe', { ...framing, focusPoints: [{ frame: 240, x: 0, y: 0 }] }), {
+    code: 'invalid_input',
+  });
+  const reframe = call('preview_reframe', framing);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(call('get_job', { jobId: reframe.jobId }).status, 'succeeded');
+  assert.deepEqual(editor.result.plan.timeline.clips[0].effects.reframe.points, [
+    { frame: 120, x: 0.4, y: 0.5 },
+    { frame: 135, x: 0.8, y: 0.6, cut: true },
+  ]);
+  assert.equal(requests.length, 0);
+});

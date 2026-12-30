@@ -2,58 +2,19 @@
 import { displacement, selectBlocks, type GrayFrame, type Region } from './blocks';
 
 export type { Region };
-type Sample = { frame: number; x: number; y: number; confidence: number; width?: number; height?: number };
-export type MotionResult = {
-  clipId: string;
-  kind: 'track' | 'stabilize';
-  width: number;
-  height: number;
-  samples: Sample[];
-  box: { width: number; height: number };
-};
+import {
+  MotionError,
+  simplifyTrajectory,
+  type MotionResult,
+  type MotionSample,
+} from '@/domain/visualIntelligence';
+export { MotionError, simplifyTrajectory, type MotionResult };
 type MotionRequest = Pick<MotionResult, 'clipId' | 'kind' | 'width' | 'height'> & {
   duration: number;
   fps: number;
   anchor: number;
   region: Region;
 };
-
-export class MotionError extends Error {}
-
-export function simplifyTrajectory(points: Sample[], anchor: number, tolerance: number) {
-  const selected = points.filter((p, i) => !i || i === points.length - 1 || p.frame === anchor);
-  const weakest = points.reduce((a, b) => (a.confidence < b.confidence ? a : b));
-  if (weakest.confidence < 0.65 && !selected.includes(weakest)) {
-    selected.push(weakest);
-    selected.sort((a, b) => a.frame - b.frame);
-  }
-  while (selected.length < 32) {
-    let split: Sample | undefined;
-    let worst = tolerance;
-    let segment = 1;
-    for (const p of points) {
-      while (p.frame > selected[segment].frame) segment++;
-      const from = selected[segment - 1],
-        to = selected[segment];
-      const t = (p.frame - from.frame) / (to.frame - from.frame);
-      const deviation = (start = 0, end = 0, actual = 0) => actual - start - t * (end - start);
-      const error = Math.hypot(
-        deviation(from.x, to.x, p.x),
-        deviation(from.y, to.y, p.y),
-        deviation(from.width, to.width, p.width) / 2,
-        deviation(from.height, to.height, p.height) / 2
-      );
-      if (error > worst) {
-        worst = error;
-        split = p;
-      }
-    }
-    if (!split) break;
-    selected.push(split);
-    selected.sort((a, b) => a.frame - b.frame);
-  }
-  return selected;
-}
 
 export async function analyzeMotion(
   request: MotionRequest,
@@ -74,7 +35,7 @@ export async function analyzeMotion(
   const frames = Array.from({ length: steps + 1 }, (_, i) => Math.round((i * last) / steps));
   const before = frames.filter((f) => f < anchor).reverse();
   const after = frames.filter((f) => f > anchor);
-  const points: Sample[] = [{ frame: anchor, x: 0, y: 0, confidence: 1 }];
+  const points: MotionSample[] = [{ frame: anchor, x: 0, y: 0, confidence: 1 }];
   const count = before.length + after.length + 1;
   progress(1 / count);
   for (const direction of [after, before]) {
@@ -118,5 +79,13 @@ export async function analyzeMotion(
       y: +y.toFixed(4),
       confidence: +confidence.toFixed(3),
     }));
-  return { clipId, kind, width, height, samples, box: { width: region.width, height: region.height } };
+  return {
+    clipId,
+    kind,
+    width,
+    height,
+    samples,
+    observations: normalized,
+    box: { width: region.width, height: region.height },
+  };
 }

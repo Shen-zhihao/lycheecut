@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { Button, FormDialog, Input } from '@/components/ui';
 import type { EditorController } from '@/pages/smartEdit/lib/editorController';
 import type { MotionResult } from '@/pages/smartEdit/components/MotionAnalysis';
-import { bindMotion, type MotionTarget } from '@/pages/smartEdit/lib/bindMotion';
+import { bindMotion, type MotionTarget } from '@/domain/visualIntelligence';
 import './style.css';
 
 type MotionBindingProps = {

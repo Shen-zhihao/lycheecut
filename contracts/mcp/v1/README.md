@@ -6,7 +6,7 @@
 
 状态查询可等待 0 至 30000 毫秒。桥接按 waitMs 加 5 秒设置单调截止时间。等待期间仍可使用 ping 和工具列表，其他工程请求会立即返回 not_ready。取消等待时，宿主须对原 JSON-RPC 请求发送 notifications/cancelled，并保持 requestId 与原请求编号及其 JSON 类型完全一致。桌面和桥接分别确认取消是否命中原等待。命中时取消通知和已取消的工具请求均不返回响应。若桌面已先完成自然状态回执，则原请求正常返回，迟到的取消不影响后续请求。桌面尚未接入且取消命中时，本轮配对会关闭，用户需重新开启共享。桌面已批准时，取消只结束状态查询，现有授权继续有效。宿主标准输入关闭或桥接进程退出时，本次配对立即关闭。
 
-桌面模式提供 37 项工具，Mac 支持固定连接及一次性配对，Windows 使用固定连接。Mac 独立后台操作请参考 [headless/v1](../headless/v1/README.md)。工具的唯一清单为 [tools.json](tools.json)，输入和拒绝用例见 [examples.json](examples.json)。桌面编译时直接嵌入清单。MCP 使用 [2025-11-25 生命周期](https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle)、[stdio 传输](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports)和[工具调用](https://modelcontextprotocol.io/specification/2025-11-25/server/tools)。操作顺序见[桌面使用说明](../../../docs/智能剪辑/当前能力与运行说明.md#mac-本机-mcp-agent)。
+桌面模式提供 42 项工具，Mac 支持固定连接及一次性配对，Windows 使用固定连接。Mac 独立后台操作请参考 [headless/v1](../headless/v1/README.md)。工具的唯一清单为 [tools.json](tools.json)，输入和拒绝用例见 [examples.json](examples.json)。桌面编译时直接嵌入清单。MCP 使用 [2025-11-25 生命周期](https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle)、[stdio 传输](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports)和[工具调用](https://modelcontextprotocol.io/specification/2025-11-25/server/tools)。操作顺序见[桌面使用说明](../../../docs/智能剪辑/当前能力与运行说明.md#mac-本机-mcp-agent)。
 
 ### 两种启动配置
 
@@ -88,6 +88,24 @@ Mac 用户在完整时间线勾选整片授权后，可使用[口播精剪](../.
 - `request_project_action` 接受 `create`、`open`、`save_copy`，分别用于申请新建、打开和另存副本。打开由用户在桌面工程列表选择，宿主收不到列表、工程名称、编号或路径。新建和打开前须保存未保存修改，完成后当前共享关闭，目标工程须由本人重新授权。另存以当前草稿生成独立副本，名称由桌面生成并在确认框展示，原工程和当前连接保持不变。原操作回执留在发起工程。如果在未保存的草稿中发起并切换成功，原草稿可能不再可查，请在桌面核对。
 
 异步操作传独立 UUID 作为 `operationId`。按 `jobId` 调用 `get_job`，按 `operationId` 调用 `get_operation`，或用 `list_jobs` 查看当前连接内的记录。同号同参返回原任务。同号异参拒绝。结果不明时核对原操作，不自动重放。`cancel_job` 可取消转写和停顿试剪；`preview_caption_style` 与 `preview_transcript_edits` 只提交同步候选，不成为可取消的媒体任务。每个连接最多 100 次操作，同时仅一个任务，关闭清空连接内任务和候选引用。客户端断开不会撤销用户已经确认启动的文件导出。
+
+## 本机画面分析与重构
+
+以下五项工具都使用当前工程快照。它们只读取本机已安装的模型，不会自动下载、请求云端模型或接受调用方指定的模型文件。可先在「工作区 → 组件管理」下载所需模型。模型输出仅作复查线索，不据此推断身份。
+
+- `analyze_scenes` 需要中文图文检索模型。可传 `assetIds` 选择 1 至 20 个公开的画面素材，省略时使用所有可用画面，超过 20 个请分批。只分析获准的源区间。等待任务成功后保留这一次的 `jobId` 作为 `indexJobId`。
+- `search_assets` 传 `indexJobId` 和不超过 120 个字符的 `query`，例如“在海边散步的人”。本机用已生成的图像向量匹配查询，不会重新解码全部视频。
+- `read_scene_results` 传索引或检索任务的 `jobId`，按 `offset` 和 `limit` 分页，最多 50 条。仅返回快照内的素材编号、30 fps 原片帧区间 `[startFrame, endFrame)`、代表帧 `posterFrame`、推测标签和检索相似度。没有匹配时为空。只保留最近一次成功索引及其最近一次成功检索。新索引或快照替换后不再使用旧引用。
+- `preview_subject` 以 `clipId` 选择 2 至 360 帧的原速正放视频。`detector` 填 `portrait`、`object` 或 `saved`。前景物体必须给出 `region`，人像可选。框的 `x、y` 是中心，宽和高使用 `width、height`，均按源画面左上角起算的百分比。`anchor` 是从零开始的片内帧。`effect` 支持 `cutout`、`blur`、`blur_background`、`track_blur` 和 `track_label`。前面三种可指定 `feather`，范围 0 至 100。跟踪标签还要传 1 至 32 字的 `text`，需要正文授权。
+- `preview_reframe` 传目标 `ratio`，支持 9:16、16:9、3:4、4:3、1:1、4:5。传 `clipId` 只处理该片段，省略则分析全部可编辑画面（最多 100 段）。已有主体蒙版优先，其他片段使用 `portrait` 或 `object`。跟随速度 `pace` 可选 `steady`、`normal`、`fast`。画幅影响整条时间线，已存在的画布蒙版和动态模糊框可能错位，需在重构前移除，之后再绑定。
+
+`saved` 复用已保存蒙版，不传 `anchor` 或 `region`。在保留主体、模糊主体或模糊背景时可传 `strokes`，每次最多 16 笔。每笔包含片内帧 `frame`、半径 `radius`（1 至 48 个蒙版像素）、模式 `mode=restore` 或 `mode=erase`，以及 1 至 32 个百分比坐标点 `points`。补回与擦除针对当前白色选区。只处理候选中的该帧。
+
+单片段手动构图可传 `focusPoints` 替代自动分析，不能同时指定 `detector` 或 `pace`。每个点含递增的片内源帧 `frame`、百分比焦点 `x、y`，可选 `cut=true` 避免跨切点插值。每个片段最多 32 点。手动取景和复用蒙版都不需要重新下载模型。
+
+桌面 MCP 需要整片编辑授权。使用 `read_timeline` 与 `list_assets` 取得临时编号。仅可见视频轨实际使用的区间参与分析，隐藏轨、禁用片段、仅有声音的引用和未上轨的素材不自动共享。要查找未上轨的整个素材库，请用桌面「素材」面板。
+
+除分页读取外，任务传独立的 `operationId`，用 `get_job` 查询或 `cancel_job` 取消。两个 `preview_` 工具仅生成候选。取回 `candidateId` 后在桌面播放复查，使用 `review_edit` 检查可应用状态。用户确认后按原流程申请应用、保存。重新获取快照再继续。
 
 ## 视觉预演
 

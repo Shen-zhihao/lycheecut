@@ -2,7 +2,7 @@
 
 Mac 专用。优先使用[Agent 连接](../../../../docs/mcp-background-service.md)，选择账号或独立本机工作区。自动注册使用统一的 `lycheecut`，通过 `get_capabilities` 核对 `headless/v1`，无需复制 JSON。
 
-手动接入时，使用应用包内的 `lycheecut` 和 `--stdio --headless`，与[桌面模式](../../v1/README.md)分别配置。工具定义见 [tools.json](./tools.json)，示例见 [examples.json](./examples.json)。无界面清单包含 52 项工具，使用前检查 `get_capabilities.actions` 及当前工程状态。
+手动接入时，使用应用包内的 `lycheecut` 和 `--stdio --headless`，与[桌面模式](../../v1/README.md)分别配置。工具定义见 [tools.json](./tools.json)，示例见 [examples.json](./examples.json)。无界面清单包含 57 项工具，使用前检查 `get_capabilities.actions` 及当前工程状态。
 
 选择账号工作区或独立本机工作区。两种模式不会自动切换，工具不能自行授予权限。
 
@@ -13,7 +13,7 @@ Mac 专用。优先使用[Agent 连接](../../../../docs/mcp-background-service.
 - 通用配置通过 `env.LYCHEECUT_MCP_TOKEN` 传递凭据，客户端名称不参与授权。凭据只在签发时显示。仅交给可信客户端，不要粘贴到聊天、提交到仓库或保存为全局环境变量。
 - 同一个授权范围只有一份有效通用凭据。重新生成、变更权限或撤销后，旧凭据失效。请更新客户端配置并重连，不要重放结果未知的操作。
 - 没有设置凭据时仅接受原有官方签名 Codex 直接启动。设置了空值、错误值或其他工作区的凭据会被拒绝，不会回退到签名通道。原有授权不会自动开放给其他客户端。
-- 先完成初始化和分页发现，再调用 `get_connection_status`。能列出 52 个工具只表示协议连接成功。收到 `untrusted_host` 时，核对客户端是否传入了本工作区最新配置中的环境变量。请勿把凭据发给助手排查。
+- 先完成初始化和分页发现，再调用 `get_connection_status`。能列出 57 个工具只表示协议连接成功。收到 `untrusted_host` 时，核对客户端是否传入了本工作区最新配置中的环境变量。请勿把凭据发给助手排查。
 
 ## 独立本机工作区
 
@@ -80,6 +80,24 @@ Mac 专用。优先使用[Agent 连接](../../../../docs/mcp-background-service.
 | `detect_scene_cuts`          | 需预览授权。在 `render_preview` 成功后分析同一候选的成片帧。返回镜头变化、黑场、静止、跳变和短残帧等疑点，最多 200 项                                                                                                                       |
 
 `preview_timeline` 需正文授权，单批最多 20 项。支持 `caption` 校字、`cut` 整句删减、`overlay` 空镜、`volume` 调音、`cut_words` 按词删减。校字每句最多 500 个 Unicode 码点。按词删减单独成批，只使用本轮可靠词时码，拒绝涉及受保护数字、金额或否定词的删减。遇到不支持的锁轨、音画关系、变速或自动化时保留原工程。
+
+## 本机画面分析与重构
+
+以下五项工具都使用当前工程快照。它们只读取本机已安装的模型，不会自动下载、请求云端模型或接受调用方指定的模型文件。可先在「工作区 → 组件管理」下载所需模型。模型输出仅作复查线索，不据此推断身份。
+
+- `analyze_scenes` 需要中文图文检索模型。可传 `assetIds` 选择 1 至 20 个公开的画面素材，省略时使用所有可用画面，超过 20 个请分批。只分析获准的源区间。等待任务成功后保留这一次的 `jobId` 作为 `indexJobId`。
+- `search_assets` 传 `indexJobId` 和不超过 120 个字符的 `query`，例如“在海边散步的人”。本机用已生成的图像向量匹配查询，不会重新解码全部视频。
+- `read_scene_results` 传索引或检索任务的 `jobId`，按 `offset` 和 `limit` 分页，最多 50 条。仅返回快照内的素材编号、30 fps 原片帧区间 `[startFrame, endFrame)`、代表帧 `posterFrame`、推测标签和检索相似度。没有匹配时为空。只保留最近一次成功索引及其最近一次成功检索。新索引或快照替换后不再使用旧引用。
+- `preview_subject` 以 `clipId` 选择 2 至 360 帧的原速正放视频。`detector` 填 `portrait`、`object` 或 `saved`。前景物体必须给出 `region`，人像可选。框的 `x、y` 是中心，宽和高使用 `width、height`，均按源画面左上角起算的百分比。`anchor` 是从零开始的片内帧。`effect` 支持 `cutout`、`blur`、`blur_background`、`track_blur` 和 `track_label`。前面三种可指定 `feather`，范围 0 至 100。跟踪标签还要传 1 至 32 字的 `text`，需要正文授权。
+- `preview_reframe` 传目标 `ratio`，支持 9:16、16:9、3:4、4:3、1:1、4:5。传 `clipId` 只处理该片段，省略则分析全部可编辑画面（最多 100 段）。已有主体蒙版优先，其他片段使用 `portrait` 或 `object`。跟随速度 `pace` 可选 `steady`、`normal`、`fast`。画幅影响整条时间线，已存在的画布蒙版和动态模糊框可能错位，需在重构前移除，之后再绑定。
+
+`saved` 复用已保存蒙版，不传 `anchor` 或 `region`。在保留主体、模糊主体或模糊背景时可传 `strokes`，每次最多 16 笔。每笔包含片内帧 `frame`、半径 `radius`（1 至 48 个蒙版像素）、模式 `mode=restore` 或 `mode=erase`，以及 1 至 32 个百分比坐标点 `points`。补回与擦除针对当前白色选区。只处理候选中的该帧。
+
+单片段手动构图可传 `focusPoints` 替代自动分析，不能同时指定 `detector` 或 `pace`。每个点含递增的片内源帧 `frame`、百分比焦点 `x、y`，可选 `cut=true` 避免跨切点插值。每个片段最多 32 点。手动取景和复用蒙版都不需要重新下载模型。
+
+无界面需要工程读写、媒体处理和预览授权。先导入并保存素材，使用 `list_assets` 或 `read_timeline` 返回的本轮临时引用。仅入库的画面素材可整段分析。已上轨素材仅分析可见视频轨的使用区间，跳过未使用的部分、隐藏轨、禁用片段和仅有声音的引用。
+
+除分页读取外，每次任务传新 `operationId`，使用 `get_job` 查询或 `cancel_job` 取消。确认旧任务结果后再提交新任务。两个预演任务成功后先用 `render_preview` 渲染候选，展示预览，然后 `review_edit`。取得明确的同版确认后，用配套的 `candidateId` 和 `previewId` 申请应用。保存时重新取得快照。建议在大幅调整画幅前先复制工程。
 
 ## 视觉预演
 

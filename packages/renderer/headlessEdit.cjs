@@ -321,6 +321,8 @@ async function transcribe(source, signal, { model, language = 'auto', terms, dia
 async function execute({ action, source, args }, signal) {
   if (action === 'auto_edit' && args?.semantic !== undefined && typeof args.semantic !== 'boolean')
     throw Error('invalid_input');
+  if (action === 'analyze_scenes' || action === 'search_assets')
+    return require('./headlessVision.cjs').analyzeScenes(source, args, signal);
   if (action === 'review_video') return require('./headlessReview.cjs').reviewVideo(source, args);
   if (action === 'inspect_source' || action === 'review_montage') {
     const report = await require('./montageEvidence.cjs').inspect(source, args, signal);
@@ -452,14 +454,16 @@ async function execute({ action, source, args }, signal) {
     const { speech } = await transcribe(source, signal);
     source = { ...source, speech };
   }
-  const candidate =
-    action === 'auto_edit' && args.semantic === true
+  const visual = action === 'preview_subject' || action === 'preview_reframe';
+  const candidate = visual
+    ? await require('./headlessVision.cjs').visualCandidate(source, action, args, editing, signal)
+    : action === 'auto_edit' && args.semantic === true
       ? await candidateWithSemantics(source, args, signal)
       : action === 'auto_edit' || action === 'preview_edits'
         ? await candidateForGaps(source, args, signal)
         : makeCandidate(source, action, args);
   const projection = timelineProjection(candidate.timeline, assets, candidate.editing);
-  return { ...candidate, frames: projection.total, sourceFrames: total };
+  return { ...candidate, frames: projection.total, sourceFrames: visual ? sourceTotal : total };
 }
 
 if (require.main === module) {

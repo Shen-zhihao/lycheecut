@@ -4,3 +4,5 @@ packages:
 
 allowBuilds:
   esbuild: true
+  # 使用随依赖提供的 CPU 后端，安装时不获取可选 GPU 运行库。
+  onnxruntime-node: false

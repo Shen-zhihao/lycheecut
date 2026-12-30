@@ -70,13 +70,13 @@ export function relinkLibraryAsset(
   book?: TimelineBook
 ) {
   const previous = assets[slot];
-  const usesMask = (source?: MultitrackTimeline) =>
-    source?.clips.some((clip) => clip.asset === slot && !!clip.effects?.subjectMask);
+  const usesSourceFrames = (source?: MultitrackTimeline) =>
+    source?.clips.some((clip) => clip.asset === slot && (clip.effects?.subjectMask || clip.effects?.reframe));
   if (
     (!previous || mediaKey(previous) !== mediaKey(file)) &&
-    (usesMask(timeline) || book?.tabs.some((tab) => usesMask(tab.draft?.timeline)))
+    (usesSourceFrames(timeline) || book?.tabs.some((tab) => usesSourceFrames(tab.draft?.timeline)))
   )
-    throw Error('这份素材已有主体蒙版，请先在引用它的时间线移除主体蒙版，再关联不同的视频。');
+    throw Error('请在引用这份素材的时间线移除主体蒙版和智能构图，再关联不同的素材。');
   const chosen = keepLibraryName(assets, file);
   let next = { ...assets, [slot]: chosen };
   for (const [key, item] of Object.entries(assets)) {

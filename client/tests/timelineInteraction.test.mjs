@@ -30,6 +30,7 @@ const {
   toggleTrack,
   trackAudible,
 } = await import('@/pages/smartEdit/lib/timelineInteraction');
+const { bindMotion } = await import('@/domain/visualIntelligence');
 hooks.deregister();
 
 const assets = {
@@ -453,7 +454,6 @@ test('主片后独立图文有有效时长，片尾字幕可用且纯图文有�
 });
 
 test('跟踪结果映射到画布并保留图文源帧，局部模糊只作用于框选区域，防抖保留声音', async () => {
-  const { bindMotion } = await import('../src/pages/smartEdit/lib/bindMotion/index.ts');
   const { validateGraphics, splitClip } = await import('../../packages/editor-core/src/timeline.ts');
   const input = project();
   input.width = 1920;

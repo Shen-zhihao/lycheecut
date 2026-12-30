@@ -1,0 +1,89 @@
+/* 窄素材栏内展示镜头标签、源帧范围和可复查的缩略图。 */
+.scene-search,
+.scene-search-body,
+.scene-hits {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+}
+.scene-search > .ui-button {
+  justify-content: flex-start;
+}
+.scene-search-body {
+  border: 1px solid var(--line);
+  padding: var(--space-2);
+  background: var(--sunk);
+  border-radius: var(--radius-control);
+}
+.scene-search-line {
+  display: flex;
+  gap: var(--space-1);
+  align-items: center;
+  justify-content: space-between;
+}
+.scene-search-line span,
+.scene-search-line input {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.scene-search-line .ui-button {
+  flex-shrink: 0;
+}
+.scene-search-body p,
+.scene-hit small {
+  color: var(--muted);
+  font-size: var(--font-caption);
+  margin: 0;
+  line-height: 1.5;
+}
+.scene-search-body [role='alert'] {
+  color: var(--err);
+}
+.scene-hits {
+  max-height: 38vh;
+  overflow: auto;
+}
+.scene-hit {
+  display: grid;
+  grid-template-columns: 30% minmax(0, 1fr);
+  gap: var(--space-2);
+  align-items: center;
+  background: var(--paper);
+  padding: var(--space-1);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+}
+.scene-hit:is(:hover, :focus-visible) {
+  border-color: var(--primary);
+}
+.scene-hit :is(strong, small) {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.scene-hit strong {
+  font-size: var(--font-small);
+}
+.scene-thumbnail {
+  position: relative;
+  aspect-ratio: 4/3;
+  background: var(--ed-screen);
+  overflow: hidden;
+  border-radius: var(--radius-input);
+}
+.scene-thumbnail .clip-visuals,
+.scene-thumbnail .clip-thumbnails {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.scene-thumbnail img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}

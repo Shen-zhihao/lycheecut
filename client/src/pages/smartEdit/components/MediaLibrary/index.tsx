@@ -9,6 +9,7 @@ import {
   MEDIA_CATALOG_LIMITS,
   type MediaCatalogFilter,
 } from '@/domain/mediaCatalog';
+import SceneSearch from '@/pages/smartEdit/components/MediaLibrary/components/SceneSearch';
 import MediaCatalog from '@/pages/smartEdit/components/MediaLibrary/components/MediaCatalog';
 import MediaCard from '@/pages/smartEdit/components/MediaLibrary/components/MediaCard';
 import SourceControls from '@/pages/smartEdit/components/MediaLibrary/components/SourceControls';
@@ -270,6 +271,21 @@ function LibraryBrowser({
           <option value="no">未上轨</option>
         </select>
       </div>
+      <SceneSearch
+        key={JSON.stringify([
+          app.editorProject.workspaceId,
+          fps,
+          items.map((item) => [item.id, item.assetId, item.status, item.duration]),
+        ])}
+        app={app}
+        items={items}
+        locked={locked}
+        onOpen={(selection) => {
+          setFilter(initialFilter);
+          setCursor(undefined);
+          onMonitor(selection);
+        }}
+      />
       <MediaCatalog
         catalog={app.mediaCatalog}
         items={items}

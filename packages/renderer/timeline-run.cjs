@@ -7,7 +7,7 @@ const { makeRender, timelineBackend } = require('./clipRender.cjs');
 const { spawn } = require('node:child_process');
 const { timelineProgress } = require('./timelineProgress.cjs');
 const { timelineProjection, timelineXML, sequenceLayout } = require('./timeline.cjs');
-const { probeMediaDuration } = require('./runtime/mediaDuration.js');
+const { probeMediaDuration, videoInputOffset } = require('./runtime/mediaDuration.js');
 const { verifyAssets } = require('./job.cjs');
 const { hashFile } = require('./media-cache.cjs');
 const { normalizeEditing } = require('./runtime/editing.js');
@@ -106,8 +106,8 @@ async function probeAssets(assets, signal, finalExport, nested = false) {
         a.has_audio = data.streams.some((stream) => stream.codec_type === 'audio');
         // 工程入点以画面的首帧为零。FFmpeg 的输入 -ss 则相对封装起点。
         const video = data.streams.find((stream) => stream.codec_type === 'video');
-        const offset = Number(video.start_time) - Number(data.format.start_time);
-        if (Number.isFinite(offset) && offset > 0) video.inputOffset = offset;
+        const offset = videoInputOffset(video, data.format);
+        if (offset) video.inputOffset = offset;
       }
       probes.set(id, data.streams);
     }

@@ -43,3 +43,23 @@
 .subject-review-dialog .ui-dialog-actions .subject-cutout-frame input {
   min-width: 0;
 }
+
+.subject-review-picture canvas[data-paint='true'] {
+  cursor: crosshair;
+  touch-action: none;
+}
+.subject-brush label {
+  display: flex;
+  flex: 1 1 170px;
+  min-width: 0;
+  white-space: nowrap;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--font-small);
+}
+.subject-brush input {
+  min-width: 0;
+  flex: 1;
+  max-width: clamp(70px, 16vw, 160px);
+  accent-color: var(--primary);
+}

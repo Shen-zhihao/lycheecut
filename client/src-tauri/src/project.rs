@@ -12,7 +12,7 @@ use std::{
 use tauri::Manager;
 use tauri_plugin_dialog::DialogExt;
 
-const LIMIT: u64 = 32 * 1024 * 1024;
+pub(crate) const LIMIT: u64 = 32 * 1024 * 1024;
 pub mod archive;
 #[cfg(target_os = "macos")]
 pub(crate) mod background;
@@ -222,6 +222,21 @@ fn validate_timeline(
             if let Some(effects) = clip.get("effects") {
                 compositing::validate(effects)?;
                 visual_effects::validate(effects, duration)?;
+                if let Some(focus) = effects.get("reframe") {
+                    let slot = clip["asset"].as_str().ok_or(invalid)?;
+                    if !(matches_kind(slot, "video") || matches_kind(slot, "image"))
+                        || !timeline["tracks"].as_array().is_some_and(|rows| {
+                            rows.iter().any(|row| {
+                                row["id"].is_string()
+                                    && row["id"] == clip["track"]
+                                    && row["kind"] == "video"
+                            })
+                        })
+                        || !visual_effects::valid_framing(focus, fps)
+                    {
+                        return Err("智能构图轨迹无效，请重新分析。".into());
+                    }
+                }
                 if let Some(mask) = effects.get("subjectMask") {
                     if !matches_kind(clip["asset"].as_str().ok_or(invalid)?, "video") {
                         return Err("主体遮罩只能用于视频片段。".into());
@@ -241,6 +256,9 @@ fn validate_timeline(
     if let Some(layers) = fields.get("adjustments") {
         for layer in layers.as_array().ok_or(invalid)? {
             graphics::reject_binding(layer)?;
+            if layer["effects"].get("reframe").is_some() {
+                return Err("调整图层不能使用智能构图。".into());
+            }
             if layer["effects"].get("subjectMask").is_some() {
                 return Err("主体遮罩只能用于视频片段。".into());
             }
@@ -1904,6 +1922,30 @@ mod tests {
             json!("../../input");
         assert!(sequences::validate_job(&nested_job(&draft)).is_err());
         assert!(validate(&serde_json::from_value(draft).unwrap()).is_err());
+    }
+
+    #[test]
+    fn reframe_tracks_in_nested_projects_are_checked_before_use() {
+        let mut draft = nested_project();
+        let pointer = "/timeline_book/tabs/1/draft/timeline/clips/0/effects";
+        draft
+            .pointer_mut("/timeline_book/tabs/1/draft/timeline/clips/0")
+            .unwrap()["effects"] = json!({"reframe":{"points":[{"frame":0,"x":0.25,"y":0.5},{"frame":10,"x":0.6,"y":0.5,"cut":true}]}});
+        let valid = |value: &serde_json::Value| {
+            validate(&serde_json::from_value(value.clone()).unwrap()).is_ok()
+        };
+        assert!(valid(&draft));
+        for bad in [
+            json!({"x":1.1,"y":0.5,"frame":1}),
+            json!({"x":0.8,"y":0.2,"frame":0}),
+            json!({"x":0.8,"y":0.2,"frame":1,"path":"x"}),
+            json!({"x":0.8,"y":0.2,"frame":1,"cut":false}),
+        ] {
+            let mut wrong = draft.clone();
+            wrong.pointer_mut(pointer).unwrap()["reframe"]["points"][1] = bad;
+            assert!(!valid(&wrong));
+            assert!(crate::validate_render_input(&nested_job(&wrong)).is_err());
+        }
     }
 
     #[test]

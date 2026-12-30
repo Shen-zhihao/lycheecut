@@ -778,11 +778,13 @@ fn start_prepared_render(
         delivery_profile::output_extension(&job, window.label(), preview, saved_export.is_some())?;
     let concat = job["kind"] == "talking-concat";
     // 本机媒体任务的进度和终态只发往本轮订阅，不进入导出通道。
+    let visual_analysis = job["kind"] == "visual-analysis";
     let pause_trial = job["kind"] == "pause-trial";
     let semantic_review = job["kind"] == "semantic-review";
     let timeline_review = job["kind"] == "review-timeline";
     let transcribe = job["kind"] == "transcribe";
     let (result_kind, key_field) = match job["kind"].as_str() {
+        Some("visual-analysis") => ("visual-analysis", "reviewKey"),
         Some("pause-trial") => ("pause-trial", "trialKey"),
         Some("semantic-review") => ("semantic-review", "reviewKey"),
         Some("review-timeline") => ("review-timeline", "reviewKey"),
@@ -792,7 +794,9 @@ fn start_prepared_render(
     let scoped = !result_kind.is_empty();
     let main_review = scoped && timeline_review && window.label() == "main";
     let framing_requested = main_review && job["framing"] == true;
-    let line_limit = if transcribe {
+    let line_limit = if visual_analysis {
+        9 * 1024 * 1024
+    } else if transcribe {
         8_000_000
     } else if framing_requested {
         5_000_000
@@ -805,6 +809,17 @@ fn start_prepared_render(
         workspace.require_session(job["workspaceId"].as_str().unwrap_or_default())?;
         if preview
             || saved_export.is_some()
+            || (visual_analysis
+                && (window.label() != "main"
+                    || !job["allowDownload"].is_boolean()
+                    || !job["request"].is_object()
+                    || job["assets"].as_object().is_none_or(|assets| {
+                        if job["request"]["type"] == "search" {
+                            !assets.is_empty()
+                        } else {
+                            assets.len() != 1 || !assets.contains_key("source")
+                        }
+                    })))
             || (timeline_review
                 && (!job["timeline"].is_object()
                     || !job["coverage"].is_array()
@@ -827,7 +842,11 @@ fn start_prepared_render(
             values.remove("workspaceId");
         }
     }
-    let timeline = job["kind"] == "timeline" || pause_trial || semantic_review || timeline_review;
+    let timeline = job["kind"] == "timeline"
+        || visual_analysis
+        || pause_trial
+        || semantic_review
+        || timeline_review;
     if !concat
         && !timeline
         && !transcribe
@@ -897,6 +916,16 @@ fn start_prepared_render(
                 return Err("无效素材槽位。".into());
             }
             let path = resolve_input(asset)?;
+            if visual_analysis {
+                if let Some(id) = asset["asset_id"].as_str() {
+                    let digest = id
+                        .get(..64)
+                        .filter(|_| storage::valid_media_id(id))
+                        .ok_or("素材标识无效。")?
+                        .to_owned();
+                    asset["sha256"] = json!(digest);
+                }
+            }
             if concat {
                 let expected = asset["sha256"]
                     .as_str()
@@ -1007,6 +1036,9 @@ fn start_prepared_render(
         json!({"kind": job["kind"], "delivery": job["delivery"], "output":{"path":output_path}});
     let mut command = Command::new(&runtime.node);
     optional_components::configure(&app, &mut command)?;
+    if visual_analysis {
+        optional_components::configure_vision(&app, &mut command)?;
+    }
     if transcribe {
         optional_components::configure_transcription(&app, &mut command)?;
     }
@@ -1134,12 +1166,14 @@ fn start_prepared_render(
                 if scoped {
                     match value["type"].as_str() {
                         Some(kind) if kind == result_kind => scoped_result = Some(value),
-                        Some("error") if transcribe => {
+                        Some("error") if transcribe || visual_analysis => {
                             // 仅传递模型管理的固定状态，避免暴露本机路径或下载地址。
                             model_error = match value["message"].as_str() {
                                 Some("download") => Some("download"),
                                 Some("integrity") => Some("integrity"),
                                 Some("storage") => Some("storage"),
+                                Some("not_ready") if visual_analysis => Some("not_ready"),
+                                Some("mask_too_large") if visual_analysis => Some("mask_too_large"),
                                 _ => None,
                             };
                         }

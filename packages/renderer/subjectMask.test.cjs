@@ -164,6 +164,28 @@ test('八位灰度乘原始透明度，反选不复活源透明度，opaque 只�
   assert.deepEqual([opaque(0)[3], opaque(1)[3]], [64, 192]);
 });
 
+test('智能画幅在原片坐标跟随、硬切、反向取帧，已存蒙版随画面一起裁切', (context) => {
+  const { render } = fixture(context, { width: 64, height: 32 });
+  const track = {
+    points: [
+      { frame: 2, x: 0.25, y: 0.5 },
+      { frame: 4, x: 0.75, y: 0.5, cut: true },
+    ],
+  };
+  const subject = { ...mask, start: 2, frames: [half, half, half, half] };
+  const draft = (reverse) => masked(subject, { reframe: track, reverse }, { in: 2, duration: 4 });
+  for (const reverse of [false, true]) {
+    const pixels = render(draft(reverse));
+    assert.deepEqual(
+      [0, 1, 2, 3].map((frame) => pixels(frame)[3]),
+      reverse ? [0, 0, 255, 255] : [255, 255, 0, 0]
+    );
+  }
+  const bad = draft(false);
+  bad.clips[0].effects.reframe = { points: [{ frame: 2, x: '0.3', y: 0 }] };
+  assert.throws(() => validateTimeline(bad, assets));
+});
+
 const timedMask = { ...mask, start: 2, frames: [16, 48, 96, 144, 192, 240].map(frame) };
 const range = { in: 3, sourceDuration: 4, duration: 4 };
 

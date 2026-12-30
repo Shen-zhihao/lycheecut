@@ -231,7 +231,7 @@ function installBridge({
     window: { getCurrentWindow: () => ({}) },
     event: {
       listen: async (name, cb) => {
-        if (name.startsWith('review-timeline-')) {
+        if (name.startsWith('review-timeline-') || name.startsWith('visual-analysis-')) {
           reviews.set(name, cb);
           return () => reviews.delete(name);
         }
@@ -623,6 +623,57 @@ function installBridge({
             return !window.movieChanged && args.id === saved.id && args.revision === saved.revision;
           case 'start_render': {
             const id = 'render' + ++task;
+            if (args.job.kind === 'visual-analysis') {
+              const { reviewKey, request } = args.job;
+              const receive = reviews.get('visual-analysis-' + reviewKey);
+              if (!receive || args.preview) throw Error('画面分析未绑定独立任务');
+              (window.visionJobs ??= []).push(args.job);
+              const vector = new Float32Array(512);
+              vector[request.query === '水下' ? 1 : 0] = 1;
+              const feature = btoa(String.fromCharCode(...new Uint8Array(vector.buffer)));
+              let data = { feature };
+              if (request.type === 'scenes')
+                data = {
+                  scenes: [{ startFrame: 0, endFrame: 300, posterFrame: 6, labels: ['海边沙滩'], feature }],
+                };
+              if (request.type === 'reframe')
+                data = {
+                  track: {
+                    points: [
+                      { frame: request.start, x: 0.2, y: 0.5 },
+                      { frame: request.start + request.frames - 1, x: 0.8, y: 0.5 },
+                    ],
+                  },
+                  samples: 2,
+                  uncertain: 0,
+                };
+              if (request.type === 'subject') {
+                const run = [141, 0, 141, 255];
+                const encoded = btoa(String.fromCharCode(...Array.from({ length: 8 }, () => run).flat()))
+                  .replaceAll('+', '-')
+                  .replaceAll('/', '_');
+                data = {
+                  width: 854,
+                  height: 480,
+                  uncertainFrames: [],
+                  mask: {
+                    version: 1,
+                    start: request.start,
+                    width: 16,
+                    height: 16,
+                    mode: 'cutout',
+                    inverted: false,
+                    feather: 0,
+                    frames: new Array(request.frames).fill(encoded),
+                  },
+                };
+              }
+              const done = () =>
+                receive({ payload: { type: 'visual-analysis', reviewKey, task_id: id, data } });
+              if (window.deferVision) window.finishVision = done;
+              else setTimeout(done, 25);
+              return id;
+            }
             if (args.preview) window.lastPreviewSettings = args.job.previewSettings;
             if (args.preview && args.job.timeline?.nested?.length)
               window.nestedPreview = structuredClone(args.job);
@@ -4611,6 +4662,217 @@ async function inspectSubject(page, button) {
   if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
   return group;
 }
+
+test('智能画面 · 场景分析后中文语义查找和源监视器选段，输入与切换不会重复分析', (t) =>
+  exercise(
+    t,
+    async ({ page, button }) => {
+      await page.setViewportSize({ width: 1760, height: 920 });
+      await button('素材').click();
+      await button('AI 场景与语义搜索').click({ timeout: 3000 });
+      await button('分析素材画面').click();
+      const query = page.getByLabel('按画面语义搜索');
+      await page.getByText('已分析 1 个镜头').waitFor();
+      await query.fill('水下');
+      await query.press('Enter');
+      await page.getByText('没有关联画面，请换个描述。').waitFor();
+      await query.fill('海边');
+      await button('查找画面').click();
+      await page.getByRole('button', { name: /定位镜头.*海边沙滩/ }).click();
+      assert.deepEqual(await page.evaluate(() => window.visionJobs.map((job) => job.request.type)), [
+        'scenes',
+        'search',
+        'search',
+      ]);
+      await page.locator('.monitor-deck').waitFor();
+    },
+    false,
+    false,
+    { sourceMonitor: true, subjectFrames: 12 }
+  ));
+
+test('智能画面 · 未装模型也可逐帧手动取景，保存后复查轨迹不触发推理', (t) =>
+  exercise(
+    t,
+    async ({ page, button }) => {
+      await inspectSubject(page, button);
+      await button('智能横竖屏重构').click();
+      await button('手动取景').click({ timeout: 2300 });
+      await page.locator('.focus-preview input[aria-label="水平焦点"]:enabled').waitFor();
+      const focus = page.getByLabel('水平焦点', { exact: true });
+      await focus.press('ArrowRight');
+      assert.equal(await focus.inputValue(), '50.1');
+      await button('应用到当前时间线').click();
+      await button('调整已有取景点').click();
+      assert.equal(await focus.inputValue(), '50.1');
+      await button('取消构图').click();
+      assert.equal(await page.evaluate(() => window.visionJobs?.length ?? 0), 0);
+    },
+    false,
+    false,
+    { sourceMonitor: true, subjectFrames: 12 }
+  ));
+
+test('智能画面 · 预览失败时不能直接应用或打点，取消后保留原稿', (t) =>
+  exercise(
+    t,
+    async ({ page, button }) => {
+      await inspectSubject(page, button);
+      await button('智能横竖屏重构').click();
+      await button('分析构图').click();
+      const player = page.locator('.focus-source video');
+      await player.waitFor();
+      await player.evaluate((el) => el.dispatchEvent(new Event('error')));
+      assert.ok(await button('应用到当前时间线').isDisabled());
+      assert.ok(await page.getByLabel('水平焦点', { exact: true }).isDisabled());
+      await button('取消构图').click();
+      assert.ok(await button('分析构图').isVisible());
+    },
+    false,
+    false,
+    { sourceMonitor: true, subjectFrames: 12 }
+  ));
+
+test('主体抠图 · 重分析取消保留上次修补，已存蒙版有改动时不绑定旧轨迹', (t) =>
+  exercise(
+    t,
+    async ({ page, button }) => {
+      const group = await inspectSubject(page, button);
+      await button('开始抠图').click();
+      const paint = async () => {
+        await button('放大复查').click();
+        const dialog = page.getByRole('dialog', { name: '主体复查' });
+        await dialog.getByRole('button', { name: '补回', exact: true }).click();
+        await dialog.getByRole('img', { name: '放大画面' }).click({ position: { x: 4, y: 5 } });
+        await button('返回检查器').click();
+      };
+      await paint();
+      await page.evaluate(() => {
+        window.deferSubject = true;
+      });
+      await group.getByRole('button', { name: '重新分析', exact: true }).click();
+      await page.waitForFunction(() => !!window.continueSubject);
+      await button('取消分析').click();
+      await page.evaluate(() => {
+        window.continueSubject();
+        window.deferSubject = false;
+      });
+      await group.getByText(/已修补当前蒙版/).waitFor({ timeout: 2400 });
+      await button('确认并保存蒙版').click();
+      await paint();
+      assert.ok(await button('从蒙版绑定轨迹').isDisabled());
+      await button('取消修改').click();
+      assert.ok(await button('从蒙版绑定轨迹').isEnabled());
+    },
+    false,
+    false,
+    { sourceMonitor: true, subjectFrames: 12 }
+  ));
+
+test('智能画面 · 本地框选单人，取消后不接收迟到的结果', (t) =>
+  exercise(
+    t,
+    async ({ page, button }) => {
+      const group = await inspectSubject(page, button);
+      await group.getByLabel('分割引擎').selectOption('local');
+      await button('框选人像').click({ timeout: 2000 });
+      await group.locator('canvas').first().focus();
+      await page.keyboard.press('Home');
+      await page.evaluate(() => {
+        window.deferVision = true;
+      });
+      await button('开始抠图').click({ timeout: 3500 });
+      await page.waitForFunction(() => !!window.finishVision);
+      const request = await page.evaluate(() => window.visionJobs[0].request);
+      assert.equal(request.detector, 'portrait');
+      assert.ok(request.region.width > 0);
+      await page.keyboard.press('Escape');
+      await page.evaluate(() => window.finishVision());
+      await button('开始抠图').waitFor();
+      assert.equal(await button('确认并保存蒙版').isVisible(), false);
+    },
+    false,
+    false,
+    { sourceMonitor: true, subjectFrames: 12 }
+  ));
+
+test('智能画面 · 本地精细人像、重构预览、取消和确认生成独立时间线', (t) =>
+  exercise(
+    t,
+    async ({ page, button }) => {
+      const group = await inspectSubject(page, button);
+      await group.getByLabel('分割引擎').selectOption('local');
+      await button('开始抠图').click();
+      await button('确认并保存蒙版').click({ timeout: 4000 });
+      const section = page.getByRole('region', { name: '智能横竖屏重构' });
+      await section.getByRole('button', { name: '智能横竖屏重构' }).click();
+      await section.getByLabel('目标画幅').selectOption('9:16');
+      const target = section.getByLabel('目标画幅');
+      const row = await target.evaluate((element) => ({
+        width: element.parentElement.clientWidth,
+        height: element.parentElement.clientHeight,
+        overflow: element.parentElement.scrollWidth - element.parentElement.clientWidth,
+      }));
+      assert.ok(row.height < 52 && row.overflow <= 1, JSON.stringify(row));
+      await button('分析构图').click();
+      await button('播放取景').click({ timeout: 3500 });
+      await button('暂停取景').click({ timeout: 3500 });
+      await page.setViewportSize({ width: 1180, height: 660 });
+      await section.getByLabel('构图复查帧').press('Home');
+      const focus = section.getByLabel('水平焦点', { exact: true });
+      await focus.press('ArrowRight');
+      assert.ok(Number(await focus.inputValue()) > 20);
+      assert.ok(
+        await section.locator('.auto-reframe').evaluate((el) => el.scrollWidth <= el.clientWidth + 1)
+      );
+      await button('取消构图').click();
+      await button('分析构图').click();
+      await button('生成重构副本').click();
+      await page
+        .getByText(/重构 9:16/)
+        .first()
+        .waitFor();
+      const jobs = await page.evaluate(() => window.visionJobs);
+      assert.deepEqual(
+        jobs.map((job) => job.request.type),
+        ['subject', 'reframe', 'reframe']
+      );
+      assert.equal(jobs[0].allowDownload, true);
+      assert.ok(jobs[1].request.mask);
+    },
+    false,
+    false,
+    { sourceMonitor: true, subjectFrames: 12 }
+  ));
+
+test('主体抠图 · 画笔只改当前帧，撤销笔画不改已存工程，保留系统和模型入口', (t) =>
+  exercise(
+    t,
+    async ({ page, button }) => {
+      const group = await inspectSubject(page, button);
+      const act = (name) => group.getByRole('button', { name, exact: true });
+      assert.ok(await group.getByLabel('分割引擎').isVisible());
+      await act('开始抠图').click();
+      await act('放大复查').click();
+      const dialog = page.getByRole('dialog', { name: '主体复查' });
+      const canvas = dialog.getByRole('img', { name: '放大画面' });
+      await dialog.getByRole('button', { name: '黑白蒙版' }).click();
+      const original = await canvas.evaluate((el) => el.toDataURL());
+      const brush = dialog.getByLabel('笔刷半径');
+      assert.ok(await brush.evaluate((input) => input.parentElement.clientHeight <= input.clientHeight + 8));
+      await dialog.getByRole('button', { name: '补回', exact: true }).click();
+      await canvas.click({ position: { x: 4, y: 4 } });
+      assert.notEqual(await canvas.evaluate((el) => el.toDataURL()), original);
+      await dialog.getByRole('button', { name: '撤销笔画' }).click();
+      assert.equal(await canvas.evaluate((el) => el.toDataURL()), original);
+      await button('返回检查器').click();
+      await act('取消修改').click();
+      assert.ok(await act('开始抠图').isVisible());
+    },
+    false,
+    false,
+    { sourceMonitor: true, subjectFrames: 12 }
+  ));
 
 test('主体抠图 · 取消分析丢弃迟到结果，逐帧复查后保存、重开和撤销', (t) =>
   exercise(
