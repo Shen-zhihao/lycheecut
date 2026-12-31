@@ -339,6 +339,38 @@ function MultitrackWorkspace({
     setMotionOpen(false);
   }, [app.timelineBook.activeId]);
   useEffect(() => {
+    const events = window.__TAURI__?.event;
+    if (!events) return;
+    let live = true;
+    let stop: (() => void) | undefined;
+    void events
+      .listen<string>('lycheecut-menu', ({ payload }) => {
+        if (payload === 'workspace-new-project') {
+          void app.run(async () => projectActions.current?.create());
+        } else if (payload === 'workspace-open-project') {
+          void app.run(async () => projectActions.current?.open());
+        } else if (payload === 'workspace-save-project') {
+          void app.run(async () => projectActions.current?.save());
+        } else if (payload === 'workspace-export-project') {
+          showInspector('export');
+        } else if (payload === 'workspace-show-script') {
+          chooseMode('script');
+        } else if (payload === 'workspace-show-canvas') {
+          chooseMode('canvas');
+        } else if (payload === 'workspace-show-ai') {
+          setAssistantOpen(true);
+        }
+      })
+      .then((unsubscribe) => {
+        if (live) stop = unsubscribe;
+        else unsubscribe();
+      });
+    return () => {
+      live = false;
+      stop?.();
+    };
+  }, [app]);
+  useEffect(() => {
     setSourcePreview(undefined);
   }, [left, libraryCollapsed, app.timelineBook.activeId]);
   const { tabs: timelineTabs, activeId: activeTimelineId } = app.timelineBook;

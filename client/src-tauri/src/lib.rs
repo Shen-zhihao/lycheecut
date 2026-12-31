@@ -1658,6 +1658,8 @@ pub fn run() {
     let builder = builder.menu(macos_menu::build).on_menu_event(|app, event| {
         if event.id() == macos_menu::QUIT {
             workspace_windows::request_quit(app);
+        } else {
+            let _ = app.emit("lycheecut-menu", event.id().as_ref());
         }
     });
 

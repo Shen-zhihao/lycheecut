@@ -4,6 +4,13 @@ use tauri::{
 };
 
 pub(crate) const QUIT: &str = "workspace-quit";
+pub(crate) const NEW_PROJECT: &str = "workspace-new-project";
+pub(crate) const OPEN_PROJECT: &str = "workspace-open-project";
+pub(crate) const SAVE_PROJECT: &str = "workspace-save-project";
+pub(crate) const EXPORT_PROJECT: &str = "workspace-export-project";
+pub(crate) const SHOW_SCRIPT: &str = "workspace-show-script";
+pub(crate) const SHOW_CANVAS: &str = "workspace-show-canvas";
+pub(crate) const SHOW_AI: &str = "workspace-show-ai";
 
 pub(crate) fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
     hide_system_autofill();
@@ -15,6 +22,14 @@ pub(crate) fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
     };
 
     let quit = MenuItem::with_id(app, QUIT, format!("退出 {name}"), true, Some("CmdOrCtrl+Q"))?;
+    let new_project = MenuItem::with_id(app, NEW_PROJECT, "新建工程", true, Some("CmdOrCtrl+N"))?;
+    let open_project =
+        MenuItem::with_id(app, OPEN_PROJECT, "打开工程…", true, Some("CmdOrCtrl+O"))?;
+    let save_project = MenuItem::with_id(app, SAVE_PROJECT, "保存工程", true, Some("CmdOrCtrl+S"))?;
+    let export_project = MenuItem::with_id(app, EXPORT_PROJECT, "导出…", true, None::<&str>)?;
+    let show_script = MenuItem::with_id(app, SHOW_SCRIPT, "文稿精剪", true, None::<&str>)?;
+    let show_canvas = MenuItem::with_id(app, SHOW_CANVAS, "沉浸画布", true, None::<&str>)?;
+    let show_ai = MenuItem::with_id(app, SHOW_AI, "AI 剪辑", true, Some("CmdOrCtrl+Shift+A"))?;
     let application = SubmenuBuilder::new(app, name)
         .about_with_text(format!("关于 {name}"), Some(about))
         .separator()
@@ -26,6 +41,11 @@ pub(crate) fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
         .item(&quit)
         .build()?;
     let file = SubmenuBuilder::new(app, "文件")
+        .item(&new_project)
+        .item(&open_project)
+        .item(&save_project)
+        .item(&export_project)
+        .separator()
         .close_window_with_text("关闭窗口")
         .build()?;
     let edit = SubmenuBuilder::new(app, "编辑")
@@ -38,6 +58,10 @@ pub(crate) fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
         .select_all_with_text("全选")
         .build()?;
     let view = SubmenuBuilder::new(app, "显示")
+        .item(&show_script)
+        .item(&show_canvas)
+        .item(&show_ai)
+        .separator()
         .fullscreen_with_text("切换全屏")
         .build()?;
     let window = SubmenuBuilder::with_id(app, WINDOW_SUBMENU_ID, "窗口")

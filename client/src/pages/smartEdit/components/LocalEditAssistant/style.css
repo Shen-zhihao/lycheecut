@@ -15,6 +15,18 @@
 .local-edit-assistant-toolbar {
   justify-content: space-between;
 }
+.local-edit-assistant-toolbar.is-compact {
+  min-height: 24px;
+  gap: 8px;
+}
+.local-edit-model-summary {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .local-edit-toolbar-actions {
   display: flex;
   align-items: center;

@@ -238,6 +238,7 @@ export default function LocalEditAssistant({
     () => turns.map((turn) => conversationSummary(turn, activeTurn)),
     [turns, activeTurn]
   );
+  const compactConfigured = Boolean(providerId) && !settingsOpen && !toolsOpen && !candidate && !quickView;
 
   useEffect(() => {
     if (!isDesktop) return;
@@ -668,32 +669,38 @@ export default function LocalEditAssistant({
       data-shortcuts={toolsOpen}
       aria-label="大模型剪辑助手"
     >
-      <div className="local-edit-assistant-toolbar">
-        <label>
-          <span>模型</span>
-          <select
-            value={providerId}
-            onChange={(event) => selectProvider(event.target.value)}
-            disabled={pending || saving || discoveringModels}
-          >
-            <option value="">未配置</option>
-            {providers.map((provider) => (
-              <option key={provider.id} value={provider.id}>
-                {provider.name.includes(provider.model)
-                  ? provider.name
-                  : provider.name + ' · ' + provider.model}
-                {!provider.enabled ? '（已停用）' : ''}
-              </option>
-            ))}
-          </select>
-        </label>
+      <div className={`local-edit-assistant-toolbar${compactConfigured ? ' is-compact' : ''}`}>
+        {compactConfigured ? (
+          <span className="local-edit-model-summary" title={providerDraft.name}>
+            {providerDraft.name}
+          </span>
+        ) : (
+          <label>
+            <span>模型</span>
+            <select
+              value={providerId}
+              onChange={(event) => selectProvider(event.target.value)}
+              disabled={pending || saving || discoveringModels}
+            >
+              <option value="">未配置</option>
+              {providers.map((provider) => (
+                <option key={provider.id} value={provider.id}>
+                  {provider.name.includes(provider.model)
+                    ? provider.name
+                    : provider.name + ' · ' + provider.model}
+                  {!provider.enabled ? '（已停用）' : ''}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         <div className="local-edit-toolbar-actions">
-          {referencedAssets.length > 0 && (
+          {!compactConfigured && referencedAssets.length > 0 && (
             <button type="button" className="local-edit-reference-count" onClick={onClearReferences}>
               已引用 {referencedAssets.length} 项 · 清除
             </button>
           )}
-          {turns.length > 0 && (
+          {!compactConfigured && turns.length > 0 && (
             <Button
               size="sm"
               variant="ghost"
@@ -705,7 +712,7 @@ export default function LocalEditAssistant({
           <Button
             size="sm"
             variant="ghost"
-            label="模型配置"
+            label={compactConfigured ? '设置' : '模型配置'}
             disabled={pending || saving}
             onClick={() => {
               if (settingsOpen) {
@@ -720,24 +727,26 @@ export default function LocalEditAssistant({
         </div>
       </div>
       {quickView && <EditorSettings initial={quickView} onClose={() => setQuickView(undefined)} />}
-      <div className="assistant-usage-bar">
-        {providerId && (
+      {!compactConfigured && (
+        <div className="assistant-usage-bar">
+          {providerId && (
+            <Button
+              size="sm"
+              variant="ghost"
+              label="切换模型"
+              disabled={pending || saving}
+              onClick={() => setQuickView('models')}
+            />
+          )}
           <Button
             size="sm"
             variant="ghost"
-            label="切换模型"
-            disabled={pending || saving}
-            onClick={() => setQuickView('models')}
+            label={lastUsage || '调用统计'}
+            title="查看调用统计"
+            onClick={() => setQuickView('usage')}
           />
-        )}
-        <Button
-          size="sm"
-          variant="ghost"
-          label={lastUsage || '调用统计'}
-          title="查看调用统计"
-          onClick={() => setQuickView('usage')}
-        />
-      </div>
+        </div>
+      )}
       {!providerId && !settingsOpen && (
         <Button
           label="用 API Key 连接模型"
