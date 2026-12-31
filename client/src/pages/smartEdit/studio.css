@@ -1791,6 +1791,64 @@
   }
 }
 
+/* AI 对话浮在编辑区上方，避免占用预览和时间线的工作空间。 */
+.studio-editor .smart-edit-assistant-dock {
+  grid-area: auto;
+  position: absolute;
+  inset: auto 18px clamp(292px, 33vh, 376px) auto;
+  width: min(430px, calc(100% - 36px));
+  height: auto;
+  max-height: min(64vh, 620px);
+  min-height: 0;
+  z-index: 12;
+  pointer-events: none;
+}
+.studio-editor .smart-edit-assistant-dock-panel {
+  height: auto;
+  max-height: min(64vh, 620px);
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-card);
+  box-shadow: 0 18px 48px rgb(20 16 12 / .2);
+}
+.studio-editor .smart-edit-assistant-dock:has(.local-edit-assistant:is([data-settings='true'], [data-candidate='true'])) {
+  grid-row: auto;
+  inset: 18px 18px 18px auto;
+  width: min(680px, calc(100% - 36px));
+  max-height: none;
+}
+.studio-editor .smart-edit-assistant-dock:has(.local-edit-assistant:is([data-settings='true'], [data-candidate='true']))
+  .smart-edit-assistant-dock-panel {
+  max-height: none;
+}
+.studio-editor[data-ai-large='true'] .smart-edit-assistant-dock {
+  grid-row: auto;
+  inset: 18px 18px 18px auto;
+  width: min(680px, calc(100% - 36px));
+  max-height: none;
+}
+.studio-editor[data-ai-large='true'] .smart-edit-assistant-dock-panel {
+  max-height: none;
+}
+.studio-editor[data-ai-large='true'] .workbench-library,
+.studio-editor
+  .workbench-panels:has(.smart-edit-assistant-dock .local-edit-assistant:is([data-settings='true'], [data-candidate='true']))
+  .workbench-library {
+  visibility: visible;
+}
+@media (max-width: 980px) {
+  .studio-editor .smart-edit-assistant-dock {
+    right: 12px;
+    bottom: 12px;
+    width: min(460px, calc(100% - 24px));
+    max-height: min(76vh, 620px);
+  }
+  .studio-editor .smart-edit-assistant-dock:has(.local-edit-assistant:is([data-settings='true'], [data-candidate='true'])),
+  .studio-editor[data-ai-large='true'] .smart-edit-assistant-dock {
+    inset: 12px;
+    width: calc(100% - 24px);
+  }
+}
+
 /* 混音时让出侧栏空间，保留原播放器和文稿草稿，关闭后沿用原布局。 */
 .standalone-content
   .studio-editor[data-mixer='true'][data-mode]
