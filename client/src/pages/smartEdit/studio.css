@@ -2074,11 +2074,16 @@ body:has(.studio-editor[data-timeline='true'][data-full='false']) > .ui-toast-la
   color: var(--primary-strong);
   font-weight: 600;
 }
-.studio-editor .local-edit-composer {
+.studio-editor .local-edit-assistant .local-edit-composer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: stretch;
+  position: static;
+  flex-direction: initial;
   gap: 8px;
-  padding: 6px;
+  padding: 10px 10px 8px;
   border-color: color-mix(in srgb, var(--primary) 24%, var(--line2));
-  border-radius: 16px;
+  border-radius: 18px;
   background: color-mix(in srgb, var(--raise) 94%, var(--paper));
   box-shadow: 0 5px 16px rgb(0 0 0 / 0.08), inset 0 1px 0 rgb(255 255 255 / 0.04);
 }
@@ -2086,7 +2091,8 @@ body:has(.studio-editor[data-timeline='true'][data-full='false']) > .ui-toast-la
   border-color: var(--primary);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 14%, transparent), 0 8px 20px rgb(0 0 0 / 0.1);
 }
-.studio-editor .local-edit-composer textarea.ui-input {
+.studio-editor .local-edit-assistant .local-edit-composer textarea.ui-input {
+  grid-column: 1 / -1;
   min-height: 42px;
   height: 72px;
   padding: 8px 10px;
@@ -2097,11 +2103,61 @@ body:has(.studio-editor[data-timeline='true'][data-full='false']) > .ui-toast-la
 .studio-editor .local-edit-composer textarea.ui-input::placeholder {
   color: var(--muted);
 }
-.studio-editor .local-edit-composer .ui-button {
+.studio-editor .local-edit-assistant .local-edit-composer .ui-button {
   min-height: 38px;
   padding-inline: 14px;
   border-radius: 11px;
   font-weight: 650;
+}
+.studio-editor .local-edit-assistant .local-edit-composer > .ui-button {
+  grid-column: 2;
+  grid-row: 2;
+  align-self: center;
+  min-width: 116px;
+}
+.studio-editor .local-edit-composer-footer {
+  grid-column: 1;
+  grid-row: 2;
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+}
+.studio-editor .local-edit-composer-footer .local-edit-context-chips {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  flex-wrap: nowrap;
+}
+.studio-editor .local-edit-composer-footer .local-edit-intent {
+  width: auto;
+  min-width: 0;
+}
+.studio-editor .local-edit-composer-footer .local-edit-context-chip,
+.studio-editor .local-edit-composer-footer .local-edit-intent {
+  white-space: nowrap;
+}
+.studio-editor .local-edit-composer-footer .assistant-prompt-toggle {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+}
+.studio-editor .local-edit-assistant[data-settings='true'] .assistant-prompt-toggle {
+  display: none;
+}
+@media (max-width: 600px) {
+  .studio-editor .local-edit-assistant .local-edit-composer {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .studio-editor .local-edit-assistant .local-edit-composer-footer,
+  .studio-editor .local-edit-assistant .local-edit-composer > .ui-button {
+    grid-column: 1;
+    grid-row: auto;
+  }
+  .studio-editor .local-edit-assistant .local-edit-composer > .ui-button {
+    width: 100%;
+  }
 }
 .studio-editor .local-edit-empty,
 .studio-editor .local-edit-candidate,

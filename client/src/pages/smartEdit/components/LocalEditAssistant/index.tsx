@@ -756,40 +756,6 @@ export default function LocalEditAssistant({
           disabled={pending}
         />
       )}
-      <div className="local-edit-context-chips" aria-label="AI 当前上下文">
-        {bound ? (
-          <div className="local-edit-intent" aria-live="polite">
-            <strong>
-              {intentOptions[bound.kind].title} · 已选 {bound.clipIds.length} 段
-            </strong>
-            {target && typeof target !== 'string' && (
-              <>
-                <span title={target.asset.name}>
-                  {target.track.name} · {target.asset.name}
-                </span>
-                <small>
-                  {scopeTime(transcribe ? target.window.start : target.clip.start)} –{' '}
-                  {scopeTime(transcribe ? target.window.end : target.clip.start + target.clip.duration)}
-                </small>
-              </>
-            )}
-          </div>
-        ) : (
-          <span className="local-edit-context-chip">
-            @{' '}
-            {selection.kind === 'all'
-              ? '当前工程'
-              : selection.kind === 'clip'
-                ? '当前片段'
-                : `选中 ${selection.ids.length} 句`}
-          </span>
-        )}
-        {referencedAssets.map((asset) => (
-          <span className="local-edit-context-chip" key={asset}>
-            @ 素材 {asset}
-          </span>
-        ))}
-      </div>
       {settingsOpen && (
         <form className="local-edit-provider-form" onSubmit={(event) => void saveProvider(event)}>
           <div className="local-edit-provider-heading">
@@ -969,38 +935,6 @@ export default function LocalEditAssistant({
           </div>
         </form>
       )}
-      <div className="assistant-prompt-toggle">
-        {!bound && !candidate && (
-          <Button
-            size="sm"
-            variant="secondary"
-            label="智能成片"
-            disabled={!canSend}
-            onClick={() => {
-              setToolsOpen(false);
-              setStoryOpen('form');
-            }}
-          />
-        )}
-        {bound || composer.previous ? (
-          <Button
-            size="sm"
-            variant="ghost"
-            label={composer.previous ? '返回草稿' : '退出选段'}
-            disabled={pending || applying || !!candidate}
-            onClick={leaveIntent}
-          />
-        ) : (
-          <Button
-            size="sm"
-            variant="ghost"
-            label={toolsOpen ? '收起快捷要求' : '快捷要求'}
-            aria-expanded={toolsOpen}
-            disabled={!canSend}
-            onClick={() => setToolsOpen(!toolsOpen)}
-          />
-        )}
-      </div>
       <div className="assistant-shortcuts" hidden={!toolsOpen || !!candidate || settingsOpen}>
         {!turns.length && !candidate && (
           <div className="local-edit-empty">
@@ -1191,6 +1125,74 @@ export default function LocalEditAssistant({
             }
           }}
         />
+        <div className="local-edit-composer-footer">
+          <div className="local-edit-context-chips" aria-label="AI 当前上下文">
+            {bound ? (
+              <div className="local-edit-intent" aria-live="polite">
+                <strong>
+                  {intentOptions[bound.kind].title} · 已选 {bound.clipIds.length} 段
+                </strong>
+                {target && typeof target !== 'string' && (
+                  <>
+                    <span title={target.asset.name}>
+                      {target.track.name} · {target.asset.name}
+                    </span>
+                    <small>
+                      {scopeTime(transcribe ? target.window.start : target.clip.start)} –{' '}
+                      {scopeTime(transcribe ? target.window.end : target.clip.start + target.clip.duration)}
+                    </small>
+                  </>
+                )}
+              </div>
+            ) : (
+              <span className="local-edit-context-chip">
+                @{' '}
+                {selection.kind === 'all'
+                  ? '当前工程'
+                  : selection.kind === 'clip'
+                    ? '当前片段'
+                    : `选中 ${selection.ids.length} 句`}
+              </span>
+            )}
+            {referencedAssets.map((asset) => (
+              <span className="local-edit-context-chip" key={asset}>
+                @ 素材 {asset}
+              </span>
+            ))}
+          </div>
+          <div className="assistant-prompt-toggle">
+            {!bound && !candidate && (
+              <Button
+                size="sm"
+                variant="secondary"
+                label="智能成片"
+                disabled={!canSend}
+                onClick={() => {
+                  setToolsOpen(false);
+                  setStoryOpen('form');
+                }}
+              />
+            )}
+            {bound || composer.previous ? (
+              <Button
+                size="sm"
+                variant="ghost"
+                label={composer.previous ? '返回草稿' : '退出选段'}
+                disabled={pending || applying || !!candidate}
+                onClick={leaveIntent}
+              />
+            ) : (
+              <Button
+                size="sm"
+                variant="ghost"
+                label={toolsOpen ? '收起快捷要求' : '快捷要求'}
+                aria-expanded={toolsOpen}
+                disabled={!canSend}
+                onClick={() => setToolsOpen(!toolsOpen)}
+              />
+            )}
+          </div>
+        </div>
         <Button
           variant="primary"
           icon={<Icon name="send" size={15} />}
