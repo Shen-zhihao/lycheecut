@@ -1803,7 +1803,7 @@
   flex-direction: column;
   align-items: flex-end;
   justify-content: flex-start;
-  width: min(430px, calc(100% - 32px));
+  width: min(520px, calc(100% - 32px));
   height: auto;
   max-height: calc(100% - 32px);
   min-height: 0;
@@ -1813,11 +1813,13 @@
 .studio-editor .smart-edit-assistant-dock-panel {
   width: 100%;
   height: auto;
-  max-height: min(560px, calc(100vh - 32px));
+  max-height: min(680px, calc(100vh - 32px));
   min-height: 0;
   border: 1px solid var(--line2);
-  border-radius: var(--radius-card);
-  box-shadow: 0 18px 48px rgb(20 16 12 / .2);
+  border-radius: 20px;
+  background: color-mix(in srgb, var(--paper) 96%, transparent);
+  box-shadow: 0 22px 60px rgb(0 0 0 / 0.3), 0 2px 0 rgb(255 255 255 / 0.04) inset;
+  backdrop-filter: blur(18px);
 }
 .studio-editor .smart-edit-assistant-dock:has(.local-edit-assistant:is([data-settings='true'], [data-candidate='true'])) {
   grid-row: auto;
@@ -1826,12 +1828,12 @@
   right: 16px;
   bottom: 16px;
   left: auto;
-  width: min(560px, calc(100% - 32px));
+  width: min(620px, calc(100% - 32px));
   max-height: calc(100% - 32px);
 }
 .studio-editor .smart-edit-assistant-dock:has(.local-edit-assistant:is([data-settings='true'], [data-candidate='true']))
   .smart-edit-assistant-dock-panel {
-  max-height: calc(100vh - 32px);
+  max-height: min(720px, calc(100vh - 32px));
 }
 .studio-editor[data-ai-large='true'] .smart-edit-assistant-dock {
   grid-row: auto;
@@ -1840,11 +1842,11 @@
   right: 16px;
   bottom: 16px;
   left: auto;
-  width: min(560px, calc(100% - 32px));
+  width: min(620px, calc(100% - 32px));
   max-height: calc(100% - 32px);
 }
 .studio-editor[data-ai-large='true'] .smart-edit-assistant-dock-panel {
-  max-height: calc(100vh - 32px);
+  max-height: min(720px, calc(100vh - 32px));
 }
 .studio-editor[data-ai-large='true'] .workbench-library,
 .studio-editor
@@ -1857,7 +1859,7 @@
     top: auto;
     right: 12px;
     bottom: 12px;
-    width: min(460px, calc(100% - 24px));
+    width: min(500px, calc(100% - 24px));
     max-height: calc(100% - 16px);
   }
   .studio-editor .smart-edit-assistant-dock:has(.local-edit-assistant:is([data-settings='true'], [data-candidate='true'])),
@@ -1866,7 +1868,7 @@
     right: 12px;
     bottom: 12px;
     left: auto;
-    width: calc(100% - 24px);
+    width: min(560px, calc(100% - 24px));
     max-height: calc(100% - 16px);
   }
 }
@@ -1989,4 +1991,130 @@ body:has(.studio-editor[data-timeline='true'][data-full='false']) > .ui-toast-la
   .studio-editor .workbench-source-monitor {
     border-right: 0;
   }
+}
+
+/* 悬浮助手的桌面视觉细节。放在响应式规则之后，确保紧凑窗口也保留输入区高度。 */
+.studio-editor .smart-edit-assistant-dock-panel {
+  overflow: hidden;
+}
+.studio-editor .smart-edit-assistant-dock:has(.local-edit-model-summary) .smart-edit-assistant-dock-panel {
+  min-height: 250px;
+}
+.studio-editor .smart-edit-assistant-dock-header {
+  min-height: 56px;
+  padding: 10px 12px 8px 14px;
+  border-bottom: 1px solid color-mix(in srgb, var(--line) 78%, transparent);
+  background: linear-gradient(135deg, color-mix(in srgb, var(--accent-soft) 24%, transparent), transparent 58%);
+}
+.studio-editor .smart-edit-assistant-dock-title {
+  gap: 9px;
+}
+.studio-editor .smart-edit-assistant-dock-title strong {
+  color: var(--ink);
+  font-size: 15px;
+  letter-spacing: 0.01em;
+}
+.studio-editor .smart-edit-assistant-dock-icon {
+  display: grid;
+  width: 30px;
+  height: 30px;
+  place-items: center;
+  border: 1px solid color-mix(in srgb, var(--primary) 28%, var(--line2));
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--accent-soft) 82%, var(--paper));
+  color: var(--primary-strong);
+  box-shadow: 0 4px 12px color-mix(in srgb, var(--primary) 14%, transparent);
+}
+.studio-editor .smart-edit-assistant-dock-header .ui-icon-button {
+  width: 30px;
+  height: 30px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--paper) 72%, transparent);
+}
+.studio-editor .smart-edit-assistant-dock-header .ui-icon-button:hover:not(:disabled) {
+  border-color: var(--line2);
+  background: var(--soft);
+}
+.studio-editor .local-edit-assistant {
+  gap: 12px;
+  padding: 4px 16px 16px;
+}
+.studio-editor .local-edit-assistant-toolbar {
+  align-items: center;
+  min-height: 28px;
+  padding-top: 2px;
+}
+.studio-editor .local-edit-model-summary {
+  max-width: 68%;
+  padding: 4px 9px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--raise) 78%, transparent);
+  color: var(--muted);
+  font-size: 11px;
+}
+.studio-editor .local-edit-toolbar-actions {
+  margin-left: auto;
+}
+.studio-editor .local-edit-toolbar-actions .ui-button,
+.studio-editor .assistant-prompt-toggle .ui-button {
+  min-height: 30px;
+  padding-inline: 11px;
+  border-radius: 9px;
+}
+.studio-editor .local-edit-context-chips {
+  min-height: 28px;
+  padding: 0;
+}
+.studio-editor .local-edit-context-chip {
+  padding: 5px 9px;
+  border-color: color-mix(in srgb, var(--primary) 28%, var(--line2));
+  background: color-mix(in srgb, var(--accent-soft) 62%, var(--paper));
+  color: var(--primary-strong);
+  font-weight: 600;
+}
+.studio-editor .local-edit-composer {
+  gap: 8px;
+  padding: 6px;
+  border-color: color-mix(in srgb, var(--primary) 24%, var(--line2));
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--raise) 94%, var(--paper));
+  box-shadow: 0 5px 16px rgb(0 0 0 / 0.08), inset 0 1px 0 rgb(255 255 255 / 0.04);
+}
+.studio-editor .local-edit-composer:focus-within {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 14%, transparent), 0 8px 20px rgb(0 0 0 / 0.1);
+}
+.studio-editor .local-edit-composer textarea.ui-input {
+  min-height: 42px;
+  height: 72px;
+  padding: 8px 10px;
+  color: var(--ink);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.studio-editor .local-edit-composer textarea.ui-input::placeholder {
+  color: var(--muted);
+}
+.studio-editor .local-edit-composer .ui-button {
+  min-height: 38px;
+  padding-inline: 14px;
+  border-radius: 11px;
+  font-weight: 650;
+}
+.studio-editor .local-edit-empty,
+.studio-editor .local-edit-candidate,
+.studio-editor .local-edit-assistant-turns article {
+  border-color: var(--line);
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--raise) 86%, var(--paper));
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.03);
+}
+.studio-editor .local-edit-provider-form {
+  gap: 14px;
+  padding: 16px;
+  border-color: var(--line2);
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--raise) 88%, var(--paper));
 }
