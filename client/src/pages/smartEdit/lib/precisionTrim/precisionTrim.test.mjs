@@ -592,3 +592,72 @@ test('片尾有更长的保留轨时，Q/W 不得悄悄截短其覆盖的调整�
   assert.throws(() => ripple(app, 'trimHead', 90), /调整层/);
   assert.deepEqual(app, before);
 });
+
+function animatedBlur() {
+  const points = (x) => [
+    { x, y: 10 },
+    { x: x + 10, y: 10 },
+    { x: x + 10, y: 30 },
+    { x, y: 30 },
+  ];
+  return {
+    mode: 'blur',
+    feather: 0,
+    inverted: false,
+    blur: 15,
+    points: points(10),
+    keyframes: [
+      { frame: 0, points: points(10) },
+      { frame: 59, points: points(69) },
+    ],
+  };
+}
+
+test('精确修剪动态模糊框时保留原画面上的位置，不能把旧关键帧留在片尾之外', async () => {
+  const { sampleMask } = await import('@/domain/timeline');
+  const { validateTimeline } = await import('../../../../../../packages/renderer/timeline.cjs');
+  const app = project();
+  app.timeline.clips[1].effects = { regionMask: animatedBlur() };
+  const snapshot = structuredClone(app);
+  for (const [mode, delta, first, last] of [
+    ['rollIn', 10, 20, 69],
+    ['rollOut', -10, 10, 59],
+  ]) {
+    const next = trimPair(app, 'middle', mode, delta);
+    const mask = next.clips[1].effects.regionMask;
+    assert.equal(sampleMask(mask, 0)[0].x, first);
+    assert.equal(sampleMask(mask, 49)[0].x, last);
+    assert.ok(mask.keyframes.every((p) => p.frame < 50));
+    assert.equal(validateTimeline(next, app.assets), 180);
+  }
+  assert.deepEqual(app, snapshot);
+});
+
+test('滑移或扩展到动态模糊框未跟踪的画面不会悄悄沿用错位轨迹，整段滑动仍可用', () => {
+  const app = project();
+  app.timeline.clips[1].effects = { regionMask: animatedBlur() };
+  for (const [mode, delta] of [
+    ['slip', 1],
+    ['rollIn', -1],
+    ['rollOut', 1],
+  ])
+    assert.throws(() => trimPair(app, 'middle', mode, delta), /蒙版|跟踪/);
+  const slide = trimPair(app, 'middle', 'slide', 5);
+  assert.deepEqual(slide.clips[1].effects.regionMask, app.timeline.clips[1].effects.regionMask);
+});
+
+test('只存在外语字幕时精确修剪也不能改变台词对应的源画面，未触及的切点仍可调整', () => {
+  const app = project();
+  app.editing.caption_tracks = [
+    {
+      id: 'en',
+      language: 'en',
+      label: 'EN',
+      enabled: true,
+      captions: [{ id: 'other', start: 2.5, end: 3, text: 'Hello' }],
+    },
+  ];
+  assert.equal(trimPair(app, 'middle', 'rollIn', 15).clips[1].start, 75);
+  assert.throws(() => trimPair(app, 'middle', 'rollIn', 16), /字幕/);
+  assert.throws(() => trimPair(app, 'middle', 'slip', 1), /字幕/);
+});

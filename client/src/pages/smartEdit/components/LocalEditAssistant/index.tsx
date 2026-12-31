@@ -472,6 +472,7 @@ export default function LocalEditAssistant({
         },
       });
       if (!result || request.current !== id) return;
+      showCandidate({ ...result, selectionKey, excluded: [] });
       const { proposal } = result;
       const createdAt = Date.now();
       setTurns(
@@ -492,7 +493,6 @@ export default function LocalEditAssistant({
       );
       if (!bound)
         setComposer((current) => (current.text.trim() === question ? { ...current, text: '' } : current));
-      showCandidate({ ...result, selectionKey, excluded: [] });
     } catch (reason) {
       if (request.current !== id) return;
       const message = safeMessage(reason);
@@ -642,11 +642,16 @@ export default function LocalEditAssistant({
           locked={locked}
           seek={seek}
           close={() => setStoryOpen(false)}
-          commit={(plan) => {
+          commit={(plan, usedRequest) => {
             app.setTimeline(plan.timeline);
             app.setEditing(plan.editing);
             app.setSubtitles(plan.subtitles);
             applied(plan);
+            // 仅消费本次生成候选时真正使用的普通草稿，放弃预览和快捷入口保留原文。
+            if (storyOpen === 'form' && usedRequest?.trim())
+              setComposer((current) =>
+                !current.intent && !current.previous && current.text === usedRequest ? { text: '' } : current
+              );
             setStoryOpen(false);
             app.setNotice('已应用成片方案，可一步撤销。');
           }}

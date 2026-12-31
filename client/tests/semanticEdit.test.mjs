@@ -536,3 +536,26 @@ test('不选择任何词段时保持原工程', () => {
   assert.equal(result.frames, 300);
   assert.equal(result.cuts.length, 0);
 });
+
+test('语义剪辑多个切口的标记和选区共用原时间线帧号，不会留在旧片尾', () => {
+  const { timeline, editing, speech, captions } = fixture();
+  timeline.inFrame = 12;
+  timeline.outFrame = 300;
+  timeline.markers = [3, 9, 40, 299].map((frame) => ({
+    id: 'm' + frame,
+    frame,
+    label: 'test',
+    color: '#abcdef',
+  }));
+  const original = structuredClone(timeline);
+  const result = planSemanticEdits(timeline, editing, semanticWords(speech, captions), [
+    { reason: 'filler', wordIds: ['w3'] },
+    { reason: 'filler', wordIds: ['w1'] },
+  ]);
+  assert.deepEqual(
+    result.timeline.markers.map((row) => row.frame),
+    [3, 6, 27, 284]
+  );
+  assert.deepEqual([result.timeline.inFrame, result.timeline.outFrame], [6, 285]);
+  assert.deepEqual(original, timeline);
+});

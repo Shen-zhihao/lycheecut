@@ -402,17 +402,20 @@ function MultitrackWorkspace({
     }
   }, [empty, app.page, app.renderMode, app.activeTask]);
   const candidateId = plan ? trial?.id : undefined;
-  const previewKey = useMemo(
-    () =>
-      plan
-        ? previewProcessKey(
-            { ...app.compose('', plan), previewSettings: app.previewSettings },
-            app.editorProject.generation,
-            candidateId
-          )
-        : app.previewKey,
-    [plan, candidateId, app.previewKey, app.previewSettings, app.editorProject.generation]
-  );
+  const { previewKey, candidateProblem } = useMemo(() => {
+    if (!plan) return { previewKey: app.previewKey, candidateProblem: '' };
+    try {
+      const key = previewProcessKey(
+        { ...app.compose('', plan), previewSettings: app.previewSettings },
+        app.editorProject.generation,
+        candidateId
+      );
+      return { previewKey: key, candidateProblem: '' };
+    } catch (reason) {
+      // 其他候选或预览期间发生的素材变化也须停在可撤销的界面，不能沿用原来的预览。
+      return { previewKey: '', candidateProblem: safeMessage(reason) };
+    }
+  }, [plan, candidateId, app.previewKey, app.previewSettings, app.editorProject.generation, app.assets]);
   // 尝试启动预览不代表画面已切换。旧进程退出前仍可能发来旧地址。
   const previewUrl =
     previewKey && app.previewLoadedKey === previewKey && app.renderMode === 'preview' && app.activeTask
@@ -1459,7 +1462,9 @@ function MultitrackWorkspace({
                   />
                 ) : (
                   <div className="preview-empty">
-                    {previewKey && app.previewFailureKey === previewKey ? (
+                    {candidateProblem ? (
+                      <p role="alert">{candidateProblem}</p>
+                    ) : previewKey && app.previewFailureKey === previewKey ? (
                       <>
                         <p role="alert">
                           {app.previewSettings?.proxy

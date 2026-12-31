@@ -1,7 +1,7 @@
 // 所有切点使用原工程帧号。从后往前应用，避免前一刀改变后一刀的来源。
 import { pauseBounds, pauseCut, projectPause } from './pauseCut.js';
 import { hasAutomation } from './automation.js';
-import { cutGraphics, shiftLanguageCaptions } from './overlayTiming.js';
+import { cutGraphics, shiftLanguageCaptions, shiftProgramPoints } from './overlayTiming.js';
 import { graphicEnd } from './graphics.js';
 import { isMulticamMasterId } from './timelineBounds.js';
 import { shiftMix } from './mixTiming.js';
@@ -262,15 +262,20 @@ export function mergeCuts(timeline, editing, cuts) {
   }
   if (clips.length > 1000) throw Error('剪后会超过 1000 个片段，请减少勾选。');
   const graphics = cutGraphics(timeline.graphics, cuts);
+  const total = Math.max(frames, graphicEnd(graphics));
   return {
-    timeline: {
-      ...timeline,
-      ...shiftMix(timeline, cuts, new Set([primary, ...masterVoice.map((clip) => clip.track)])),
-      clips,
-      ...(graphics && { graphics }),
-    },
+    timeline: shiftProgramPoints(
+      {
+        ...timeline,
+        ...shiftMix(timeline, cuts, new Set([primary, ...masterVoice.map((clip) => clip.track)])),
+        clips,
+        ...(graphics && { graphics }),
+      },
+      cuts,
+      total
+    ),
     editing: { ...editing, ...shiftLanguageCaptions(editing, cuts, fps), captions },
-    frames: Math.max(frames, graphicEnd(graphics)),
+    frames: total,
   };
 }
 

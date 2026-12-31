@@ -768,3 +768,53 @@ test('插入和覆盖连同图文和外语字幕核对时间，禁止截断译�
   assert.equal(replaced.overwrite.removedCaptions, 1);
   assert.deepEqual(replaced.timeline.graphics, [logo]);
 });
+
+test('素材台词搜索使用原声连续区间，倍速和曲线下能跨词命中，删掉的内容不能跨剪点拼接', async () => {
+  const { projectSpeech } = await import('@/domain/timelineSpeech');
+  const items = libraryItems(assets);
+  const words = ['海', '边', '有', '山'].map((text, i) => ({
+    text,
+    start: 2 + i * 0.5,
+    end: 2.4 + i * 0.5,
+    level: 'token',
+  }));
+  const sources = new Map([
+    ['sample.mov', { words, captions: [{ id: 'c', text: '海边有山', start: 2, end: 3.9 }], silence: [] }],
+  ]);
+  const base = {
+    id: 'a',
+    start: 0,
+    in: 60,
+    asset: 'asset_old',
+    track: 'v1',
+    duration: 30,
+    sourceDuration: 60,
+    volume_db: 0,
+    fade_in: 0,
+    fade_out: 0,
+  };
+  function lookup(clips, query) {
+    const speech = projectSpeech({ ...emptyTimeline(), clips }, assets, sources);
+    assert.ok(speech.words.length >= 2);
+    return searchLibrary(items, { ...filter, query }, assets, speech.words).flatMap((row) =>
+      row.matches.map((match) => match.frame)
+    );
+  }
+  assert.deepEqual(lookup([base], '“海边”'), [60]);
+  assert.deepEqual(lookup([{ ...base, effects: { ramp: 'slowMiddle' } }], '边有'), [75]);
+  const split = [
+    { ...base, sourceDuration: 30, duration: 15 },
+    { ...base, id: 'b', in: 90, sourceDuration: 30, duration: 15, start: 15 },
+  ];
+  assert.deepEqual(lookup(split, '边有'), [75]);
+  assert.deepEqual(
+    lookup(
+      [
+        { ...base, sourceDuration: 15, duration: 15 },
+        { ...base, id: 'b', in: 90, sourceDuration: 30, duration: 30, start: 30 },
+      ],
+      '海有'
+    ),
+    []
+  );
+});

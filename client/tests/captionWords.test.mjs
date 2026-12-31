@@ -353,3 +353,10 @@ test('变速逐边界映射，逐帧对照 iframe 数据路径与 ASS，并跳�
   assert.ok(events(brief).every((row) => row.split(',')[1] !== row.split(',')[2]));
   assert.ok(!events(brief).some((row) => row.includes('10B0F0&}你好')));
 });
+
+test('容器尾差可收紧最后一句，不能生成零时长或结束早于开始的字幕', () => {
+  const tail = { id: 'last', start: 9.9, end: 10.04, text: '尾句' };
+  assert.deepEqual(normalizeCaptions([tail], 10), [{ ...tail, end: 10 }]);
+  for (const start of [10, 10.02])
+    assert.throws(() => normalizeCaptions([{ ...tail, start }], 10), /起止时间/);
+});

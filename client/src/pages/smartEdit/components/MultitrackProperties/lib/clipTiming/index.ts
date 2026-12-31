@@ -6,6 +6,19 @@ import type { LocalAsset } from '@/native';
 type TimeMap = EditorController['timeMap'];
 type TimeKey = 'start' | 'in' | 'duration' | 'fade_in' | 'fade_out';
 
+// 裁掉或借入片头后，同一原片帧应保持原有的关键帧、推拉进度和定格位置。
+export function trimEffectTiming(clip: TimelineClip, headShift: number): ClipEffects {
+  const current = clip.effects;
+  const changes: ClipEffects = {};
+  if (headShift && current?.keyframes) changes.keyframeOffset = (current.keyframeOffset ?? 0) + headShift;
+  if (headShift && current?.freeze !== undefined) changes.freeze = current.freeze - headShift;
+  if (current?.motion && current.motion !== 'still') {
+    changes.motionLength = current.motionLength ?? clip.duration;
+    if (headShift) changes.motionOffset = (current.motionOffset ?? 0) + headShift;
+  }
+  return changes;
+}
+
 export function clipTiming(clip: TimelineClip, map: TimeMap, asset?: LocalAsset, fps = 30) {
   // 编辑可能超出原有曲线末尾，超出部分保持最后一个速度。
   const speed = map.at(map.sourceDuration).speed;
@@ -65,6 +78,9 @@ export function clipTiming(clip: TimelineClip, map: TimeMap, asset?: LocalAsset,
     if (effects?.freeze !== undefined && effects.freeze >= next.duration) {
       throw Error('请先调整定格帧。');
     }
+    if (key === 'duration' && frames !== clip.duration && effects?.motion && effects.motion !== 'still') {
+      return { duration: frames, effects: { ...effects, ...trimEffectTiming(clip, 0) } };
+    }
     return { [key]: frames };
   }
   return { values, change };
@@ -102,7 +118,7 @@ export function transitionRange(
   const left = cut - Math.max(previous.start + 1, earlier ? earlier.start + earlier.duration : 0);
   const image = asset?.kind === 'image';
   const effects = clip.effects;
-  const reverse = !!effects?.reverse && effects.freeze === undefined;
+  const reverse = !!effects?.reverse && !effects.disabled && effects.freeze === undefined;
   const sourceFrames = Math.floor((asset?.duration ?? 0) * timeline.fps + 0.01);
   const audioTail =
     effects?.audioOut ?? Math.max(clip.fade_out, next ? clip.start + clip.duration - next.start : 0);
@@ -113,9 +129,14 @@ export function transitionRange(
     // 保持片尾和原来的素材对齐。倒放从素材尾部取额外帧，图片不受素材时长限制。
     const available = reverse ? Math.max(0, sourceFrames - clip.in - clip.duration) : clip.in;
     right = image ? left : overlap + available;
+    if (effects?.motion && effects.motion !== 'still') {
+      const offset = effects.motionOffset ?? 0;
+      right = Math.min(right, overlap + offset);
+      minimum = Math.max(minimum, overlap + offset - 7200 * timeline.fps);
+    }
     const body = clip.duration - overlap;
     // 两个转场恰好相接时，收回全部片头会让本段与下一段同帧起始。
-    if (next) minimum = Math.max(0, cut - next.start + 1);
+    if (next) minimum = Math.max(minimum, cut - next.start + 1);
     if (effects?.audioIn !== undefined) minimum = Math.max(minimum, effects.audioIn + audioTail - body);
     if (effects?.freeze !== undefined) minimum = Math.max(minimum, overlap - effects.freeze);
   } else {
@@ -173,7 +194,7 @@ export function transitionPatch(
   if (mode === 'extend' && added !== 0) {
     timing.duration = clip.duration + added;
     if (!image && !reverse) timing.in = clip.in - added;
-    if (clip.effects?.freeze !== undefined) effects.freeze = clip.effects.freeze + added;
+    Object.assign(effects, trimEffectTiming(clip, -added));
   }
   return { timing, effects };
 }

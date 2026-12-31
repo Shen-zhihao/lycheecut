@@ -52,7 +52,7 @@ type Props = {
   previewReady: boolean;
   locked: boolean;
   preview: (plan?: TimelinePlan) => void;
-  commit: (plan: TimelinePlan) => void;
+  commit: (plan: TimelinePlan, usedRequest?: string) => void;
   close: () => void;
   seek: (frame: number) => void;
 };
@@ -104,6 +104,7 @@ export default function StoryAssistant({
     storyForm(vertical ? { mode: 'finish', ratio: '9:16' } : { mode: 'highlights' })
   );
   const [unread, setUnread] = useState(!vertical && !!initialText.trim());
+  const usedRequest = useRef<string | undefined>(undefined);
   const [notice, setNotice] = useState('');
   const [reading, setReading] = useState(false);
   const reader = useRef<AbortController | null>(null);
@@ -194,6 +195,7 @@ export default function StoryAssistant({
     manual();
   }
   function setMode(mode: StoryForm['mode']) {
+    if (mode !== form.mode) usedRequest.current = undefined;
     setForm((old) => ({ ...old, mode }));
     manual();
   }
@@ -202,8 +204,10 @@ export default function StoryAssistant({
     setNotice('');
     clearError();
     setUnread(true);
+    usedRequest.current = undefined;
     try {
       setForm(storyForm(localInstruction(text)));
+      usedRequest.current = text;
       setUnread(false);
       setNotice('已在本机填写，请核对下面的选项。');
     } catch (reason) {
@@ -229,6 +233,7 @@ export default function StoryAssistant({
       )
         return;
       setUnread(true);
+      usedRequest.current = undefined;
       const id = crypto.randomUUID();
       const reply = await invoke<unknown>('complete_llm_edit', {
         input: {
@@ -239,6 +244,7 @@ export default function StoryAssistant({
       }).finally(() => window.dispatchEvent(new Event('lycheecut-usage-updated')));
       if (request.signal.aborted) return;
       setForm(storyForm(readInstructionReply(reply, id)));
+      usedRequest.current = question;
       setUnread(false);
       setNotice('已按模型建议填写，请核对下面的选项。');
     } catch (reason) {
@@ -303,11 +309,11 @@ export default function StoryAssistant({
       },
       (result) => {
         const ids = result.shots.map((_, index) => index);
+        showCandidate({ ...result, selectionKey, positions: positions ?? ids, omitAutoTitle });
         setOrder(ids);
         setSkipped([]);
         setWithout([]);
         setForm(nextForm);
-        showCandidate({ ...result, selectionKey, positions: positions ?? ids, omitAutoTitle });
       }
     );
   }
@@ -525,7 +531,11 @@ export default function StoryAssistant({
                 size="sm"
                 variant="primary"
                 disabled={!ready || !!progress || applying}
-                onClick={() => void apply('应用已预览的' + modeNames[mode] + '方案？' + caution, commit)}
+                onClick={() =>
+                  void apply('应用已预览的' + modeNames[mode] + '方案？' + caution, (plan) =>
+                    commit(plan, usedRequest.current)
+                  )
+                }
               >
                 应用成片方案
               </Button>
@@ -542,6 +552,7 @@ export default function StoryAssistant({
               placeholder={examples[modes.indexOf(mode)]}
               value={question}
               onChange={(event) => {
+                usedRequest.current = undefined;
                 setQuestion(event.target.value);
                 setUnread(!!event.target.value.trim());
                 setResults(undefined);

@@ -1,6 +1,6 @@
 // 在源帧坐标上滚动切点、滑移素材或滑动整段，校验全部受影响片段后返回一份候选。
 import type { MultitrackTimeline } from '@/domain/multitrack';
-import { timelineLimits, type TimelineClip } from '@/domain/timeline';
+import { timelineLimits, trimRegionMask, type TimelineClip } from '@/domain/timeline';
 import {
   checkClip,
   currentTimeline,
@@ -44,6 +44,13 @@ function moveEdge(
       ...next.effects,
       motionOffset: offset,
       motionLength: effects.motionLength ?? clip.duration,
+    };
+  }
+  if (effects?.regionMask?.keyframes?.length) {
+    if (duration > clip.duration) throw Error('扩展的素材不在动态蒙版跟踪范围内，请先调整蒙版。');
+    next.effects = {
+      ...next.effects,
+      regionMask: trimRegionMask(effects.regionMask, head ? delta : 0, duration),
     };
   }
   return next;
@@ -106,12 +113,13 @@ export function trimPair(app: ClipProject, id: string, mode: TrimMode, delta: nu
     const shift = mode === 'slip' ? 0 : delta;
     const from = (mode === 'rollOut' ? end : clip.start) + Math.min(shift, 0);
     const until = (mode === 'rollIn' ? clip.start : end) + Math.max(shift, 0);
+    const overlaps = (caption: ClipProject['editing']['captions'][number]) =>
+      caption.start < until / timeline.fps - 1e-7 && caption.end > from / timeline.fps + 1e-7;
     if (
-      app.editing.captions.some(
-        (caption) => caption.start < until / timeline.fps - 1e-7 && caption.end > from / timeline.fps + 1e-7
-      )
+      app.editing.captions.some(overlaps) ||
+      app.editing.caption_tracks?.some((track) => track.captions.some(overlaps))
     )
-      throw Error('修剪范围内有主轨字幕，请先核对并调整字幕。');
+      throw Error('修剪范围内有字幕，请先核对并调整字幕。');
   }
 
   const clips = timeline.clips.map((item) => {
@@ -119,6 +127,8 @@ export function trimPair(app: ClipProject, id: string, mode: TrimMode, delta: nu
     const image = app.assets[item.asset].kind === 'image';
     if (mode === 'slip') {
       if (image) throw Error('图片没有可滑移的素材区间。');
+      if (item.effects?.regionMask?.keyframes?.length)
+        throw Error('滑移会改变动态蒙版对应的源画面，请先调整蒙版。');
       const moved = (delta * (item.sourceDuration ?? item.duration)) / item.duration;
       if (!Number.isSafeInteger(moved)) throw Error('滑移量未落在完整素材帧，请调整帧数。');
       return { ...item, in: item.in + moved };

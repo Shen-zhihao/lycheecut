@@ -10,7 +10,6 @@ import { transcriptSource } from '@/domain/multitrack';
 import type { EditorController } from '@/pages/smartEdit/lib/editorController';
 import type { EditorPlayback } from '@/hooks/useEditorPlayback';
 import { isDesktop } from '@/native';
-import { createTimeMap } from '@/pages/smartEdit/lib/timelineInteraction/runtime';
 import PauseTrialPanel from '@/pages/smartEdit/components/PauseTrialPanel';
 import { useCandidatePreview } from '@/pages/smartEdit/hooks/useCandidatePreview';
 import type { TimelinePlan } from '@/pages/smartEdit/lib/editProposal';
@@ -130,13 +129,12 @@ export default function TranscriptPanel({
         expectedRevision: cutCandidate?.revision ?? app.editorRevision,
         actualRevision: app.editorRevision,
       });
-      const previewDuration = edited.summary.afterSeconds;
       const previewPlan: TimelinePlan = {
         timeline: { ...edited.timeline, transcriptSource: transcriptSource(edited.timeline, app.assets) },
         editing: edited.editing,
         subtitles: app.subtitles,
-        sourceDuration: previewDuration,
-        timeMap: createTimeMap(edited.editing.automation, previewDuration),
+        sourceDuration: edited.sourceDuration,
+        timeMap: edited.timeMap,
       };
       playback.command('pause');
       showCandidate({

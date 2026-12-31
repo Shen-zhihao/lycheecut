@@ -183,10 +183,22 @@ export function BootScreen() {
   return (
     <div className="loading-boot" role="status" aria-label="正在启动 LycheeCut（荔剪）">
       {visible && (
-        <>
-          <img src="/lycheecut.png" alt="" />
-          <strong>LycheeCut（荔剪）</strong>
-        </>
+        <div className="loading-boot-sequence">
+          <div className="loading-boot-film" aria-hidden="true">
+            <span className="loading-boot-sprockets loading-boot-sprockets-top" />
+            <span className="loading-boot-sprockets loading-boot-sprockets-bottom" />
+            <div className="loading-boot-film-frames">
+              {Array.from({ length: 5 }, (_, frameIndex) => (
+                <span className="loading-boot-film-frame" key={frameIndex} />
+              ))}
+            </div>
+          </div>
+          <img className="loading-boot-mark" src="/lycheecut.png" alt="" />
+          <div className="loading-boot-copy">
+            <strong>LycheeCut（荔剪）</strong>
+            <span>LOCAL EDITING STUDIO</span>
+          </div>
+        </div>
       )}
     </div>
   );

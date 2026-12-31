@@ -1,0 +1,315 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>荔剪启动动画方案</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        --bg: #10120f;
+        --panel: #171a15;
+        --panel-2: #20241d;
+        --line: #30372c;
+        --ink: #f5f6ec;
+        --muted: #aab1a2;
+        --red: #f32f3f;
+        --red-soft: #ff7b7e;
+        --lime: #d5f477;
+        --cream: #fff7e9;
+        --blue: #79b7ff;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        min-width: 1080px;
+        background: radial-gradient(circle at 72% -10%, #293322 0, transparent 38%), var(--bg);
+        color: var(--ink);
+        font-family: "PingFang SC", "Microsoft YaHei UI", system-ui, sans-serif;
+      }
+      .wrap { max-width: 1380px; margin: 0 auto; padding: 56px 48px 72px; }
+      header { display: flex; justify-content: space-between; align-items: end; gap: 32px; margin-bottom: 34px; }
+      .eyebrow { color: var(--lime); font: 600 12px/1.4 ui-monospace, monospace; letter-spacing: .16em; text-transform: uppercase; }
+      h1 { margin: 10px 0 8px; font-size: 36px; letter-spacing: -.04em; }
+      .intro { margin: 0; max-width: 680px; color: var(--muted); line-height: 1.7; font-size: 15px; }
+      .meta { color: var(--muted); font: 12px/1.5 ui-monospace, monospace; text-align: right; white-space: nowrap; }
+      .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 22px; }
+      .concept { overflow: hidden; border: 1px solid var(--line); border-radius: 22px; background: color-mix(in srgb, var(--panel) 92%, transparent); box-shadow: 0 24px 70px rgb(0 0 0 / .22); }
+      .stage { position: relative; min-height: 290px; overflow: hidden; isolation: isolate; background: #121510; }
+      .stage::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(135deg, rgb(255 255 255 / .04), transparent 40%); z-index: 9; }
+      .stage-label { position: absolute; left: 20px; top: 18px; z-index: 10; color: rgb(245 246 236 / .5); font: 11px ui-monospace, monospace; letter-spacing: .12em; }
+      .info { padding: 20px 22px 22px; border-top: 1px solid var(--line); }
+      .info-top { display: flex; align-items: start; justify-content: space-between; gap: 12px; }
+      h2 { margin: 0; font-size: 19px; letter-spacing: -.02em; }
+      .tag { color: var(--lime); border: 1px solid rgb(213 244 119 / .32); border-radius: 999px; padding: 5px 9px; font: 11px ui-monospace, monospace; white-space: nowrap; }
+      .info p { margin: 10px 0 14px; color: var(--muted); font-size: 13px; line-height: 1.65; }
+      .specs { display: flex; flex-wrap: wrap; gap: 8px 16px; color: #d0d6c7; font: 11px ui-monospace, monospace; }
+      .specs b { color: var(--ink); font-weight: 500; }
+      button { cursor: pointer; margin-top: 15px; border: 1px solid #445039; border-radius: 999px; padding: 7px 12px; color: var(--lime); background: transparent; font: 12px inherit; }
+      button:hover { background: rgb(213 244 119 / .1); }
+
+      /* Shared logo mark */
+      .mark { position: absolute; width: 70px; height: 70px; border-radius: 19px; box-shadow: 0 14px 32px rgb(0 0 0 / .28); }
+      .wordmark { position: absolute; color: var(--cream); font-weight: 700; letter-spacing: -.04em; }
+      .wordmark small { display: block; margin-top: 4px; color: rgb(255 247 233 / .55); font: 10px ui-monospace, monospace; letter-spacing: .12em; }
+      .scanline { position: absolute; height: 1px; background: var(--lime); box-shadow: 0 0 16px var(--lime); opacity: .8; }
+
+      /* A. Timeline reveal */
+      .timeline-stage { background: linear-gradient(180deg, #151914, #10120f); }
+      .timeline-stage .mark { left: 50%; top: 87px; transform: translateX(-50%) scale(.78); opacity: 0; animation: mark-in 2.4s cubic-bezier(.22,.8,.28,1) infinite; }
+      .timeline-stage .wordmark { left: 50%; top: 168px; transform: translateX(-50%); opacity: 0; animation: word-in 2.4s ease infinite; }
+      .timeline-track { position: absolute; left: 8%; right: 8%; bottom: 52px; height: 34px; display: flex; gap: 4px; opacity: 0; animation: track-in 2.4s ease infinite; }
+      .timeline-track i { flex: 1; border-radius: 4px; background: linear-gradient(90deg, #df4a52, #f49968); }
+      .timeline-track i:nth-child(2) { flex: 1.8; background: linear-gradient(90deg, #d5f477, #6ac5a7); }
+      .timeline-track i:nth-child(3) { flex: .7; background: linear-gradient(90deg, #6ba0ff, #a283ef); }
+      .timeline-track::before { content: ""; position: absolute; inset: -7px 0; border-top: 1px solid rgb(213 244 119 / .3); border-bottom: 1px solid rgb(213 244 119 / .18); }
+      .timeline-stage .scanline { left: 8%; right: 8%; bottom: 75px; transform: scaleX(0); transform-origin: left; animation: scan-in 2.4s ease infinite; }
+
+      /* B. Lychee kernel */
+      .kernel-stage { background: radial-gradient(circle at 50% 45%, #3a1c24 0, #1c1317 28%, #121510 68%); }
+      .kernel-stage .halo { position: absolute; width: 140px; height: 140px; left: 50%; top: 52%; border: 1px solid rgb(255 123 126 / .45); border-radius: 50%; transform: translate(-50%,-50%) scale(.3); opacity: 0; animation: halo-in 2.5s ease infinite; }
+      .kernel-stage .mark { left: 50%; top: 50%; transform: translate(-50%, -50%) scale(.08); opacity: 0; animation: kernel-in 2.5s cubic-bezier(.16,.9,.3,1) infinite; }
+      .kernel-stage .wordmark { left: 50%; top: 208px; transform: translateX(-50%); opacity: 0; animation: word-in 2.5s ease infinite; }
+      .spark { position: absolute; width: 5px; height: 5px; border-radius: 50%; background: var(--red-soft); box-shadow: 0 0 14px var(--red-soft); opacity: 0; animation: spark-in 2.5s ease infinite; }
+      .spark.s1 { left: 35%; top: 34%; } .spark.s2 { left: 67%; top: 36%; animation-delay: .08s; } .spark.s3 { left: 31%; top: 62%; animation-delay: .13s; } .spark.s4 { left: 70%; top: 65%; animation-delay: .18s; }
+
+      /* C. Cut into frame */
+      .frame-stage { background: #0d1016; }
+      .frame { position: absolute; left: 50%; top: 42px; width: 260px; height: 170px; border: 1px solid rgb(121 183 255 / .45); transform: translateX(-50%) scale(.84); opacity: 0; animation: frame-in 2.3s ease infinite; }
+      .frame::before, .frame::after { content: ""; position: absolute; background: var(--blue); opacity: .8; }
+      .frame::before { width: 1px; top: 0; bottom: 0; left: 50%; } .frame::after { height: 1px; left: 0; right: 0; top: 50%; }
+      .frame-glow { position: absolute; inset: 12px; background: linear-gradient(135deg, #142c4a, #284c4c 43%, #ae684f 44%, #24202f); opacity: .9; }
+      .frame-mark { position: absolute; left: 50%; top: 50%; width: 54px; height: 54px; border: 2px solid var(--cream); border-radius: 50%; transform: translate(-50%, -50%); animation: pulse 2.3s ease infinite; }
+      .frame-mark::after { content: ""; position: absolute; left: 21px; top: 15px; border-left: 17px solid var(--cream); border-top: 11px solid transparent; border-bottom: 11px solid transparent; }
+      .caption-line { position: absolute; left: 50%; bottom: 50px; width: 140px; height: 4px; border-radius: 99px; background: var(--cream); transform: translateX(-50%) scaleX(0); animation: caption-in 2.3s ease infinite; }
+      .frame-stage .wordmark { left: 50%; top: 230px; transform: translateX(-50%); opacity: 0; animation: word-in 2.3s ease infinite; }
+
+      /* D. Workspace ignition */
+      .workspace-stage { background: #0d0f0c; }
+      .shell { position: absolute; inset: 42px 34px 42px; border: 1px solid #36402f; border-radius: 9px; opacity: 0; transform: translateY(12px); animation: shell-in 2.6s ease infinite; }
+      .shell::before { content: ""; position: absolute; left: 0; top: 28px; bottom: 0; width: 30%; border-right: 1px solid #30372c; background: #131711; }
+      .shell::after { content: ""; position: absolute; left: 30%; right: 0; bottom: 0; height: 36%; border-top: 1px solid #30372c; background: repeating-linear-gradient(90deg, transparent 0 42px, rgb(213 244 119 / .15) 43px 45px, transparent 46px 82px); }
+      .shell-dots { position: absolute; left: 12px; top: 11px; display: flex; gap: 5px; }
+      .shell-dots i { width: 6px; height: 6px; border-radius: 50%; background: #59614d; }
+      .shell-active { position: absolute; left: 34%; top: 60px; width: 90px; height: 54px; border-radius: 6px; background: linear-gradient(135deg, #253b39, #9b6548); opacity: 0; animation: active-in 2.6s ease infinite; }
+      .workspace-stage .mark { left: 50%; top: 118px; transform: translateX(-50%) scale(.36); opacity: 0; animation: workspace-mark 2.6s ease infinite; }
+      .workspace-stage .wordmark { left: 50%; top: 185px; transform: translateX(-50%); opacity: 0; animation: word-in 2.6s ease infinite; }
+
+      /* E. Film strip roll */
+      .film-stage { background: radial-gradient(circle at 50% 46%, #2f2220 0, #171311 35%, #11120f 72%); }
+      .film-strip { position: absolute; left: -10%; right: -10%; top: 92px; height: 74px; display: flex; gap: 9px; padding: 11px 24px; background: #27231c; border-top: 2px solid #5a5141; border-bottom: 2px solid #5a5141; transform: rotate(-6deg) translateX(-42%); opacity: 0; animation: film-in 2.5s cubic-bezier(.16,.8,.3,1) infinite; }
+      .film-strip::before, .film-strip::after { content: ""; position: absolute; left: 0; right: 0; height: 7px; background: repeating-linear-gradient(90deg, #9a8e70 0 10px, transparent 10px 22px); }
+      .film-strip::before { top: -10px; } .film-strip::after { bottom: -10px; }
+      .film-strip i { flex: 1; border-radius: 2px; background: linear-gradient(135deg, #ba5a4d, #efad69 55%, #5d8290); }
+      .film-strip i:nth-child(2) { background: linear-gradient(135deg, #31494f, #c87b55); }
+      .film-strip i:nth-child(3) { background: linear-gradient(135deg, #a0b67f, #efc078); }
+      .film-stage .mark { left: 50%; top: 103px; transform: translateX(-50%) scale(.64); opacity: 0; animation: film-mark 2.5s ease infinite; }
+      .film-stage .wordmark { left: 50%; top: 200px; transform: translateX(-50%); opacity: 0; animation: word-in 2.5s ease infinite; }
+
+      /* F. Audio waveform */
+      .wave-stage { background: linear-gradient(180deg, #0e1721, #11120f); }
+      .waveform { position: absolute; left: 12%; right: 12%; top: 108px; height: 48px; display: flex; align-items: center; justify-content: center; gap: 4px; opacity: 0; animation: wave-in 2.4s ease infinite; }
+      .waveform i { width: 4px; border-radius: 99px; background: linear-gradient(180deg, var(--blue), var(--lime)); transform: scaleY(.25); animation: bars 1.2s ease-in-out infinite alternate; }
+      .waveform i:nth-child(2n) { animation-delay: -.24s; } .waveform i:nth-child(3n) { animation-delay: -.48s; } .waveform i:nth-child(4n) { animation-delay: -.72s; }
+      .wave-stage .mark { left: 50%; top: 93px; transform: translateX(-50%) scale(.55); opacity: 0; animation: wave-mark 2.4s ease infinite; }
+      .wave-stage .wordmark { left: 50%; top: 200px; transform: translateX(-50%); opacity: 0; animation: word-in 2.4s ease infinite; }
+      .wave-stage .scanline { left: 15%; right: 15%; top: 132px; animation: scan-in 2.4s ease infinite; }
+
+      /* G. Blade wipe */
+      .blade-stage { background: #171317; }
+      .blade-stage::before { content: ""; position: absolute; inset: 0; background: linear-gradient(135deg, transparent 0 48%, var(--red) 48.2% 50%, var(--cream) 50.2% 50.5%, transparent 50.7%); transform: translateX(-108%); animation: blade-in 2.2s cubic-bezier(.2,.75,.28,1) infinite; z-index: 3; }
+      .blade-panel { position: absolute; inset: 0; background: linear-gradient(135deg, #2b1d27, #121510 62%); clip-path: polygon(0 0, 50% 0, 50% 100%, 0 100%); animation: blade-panel 2.2s ease infinite; }
+      .blade-panel.right { background: linear-gradient(135deg, #273327, #121510 62%); clip-path: polygon(50% 0, 100% 0, 100% 100%, 50% 100%); }
+      .blade-stage .mark { left: 50%; top: 92px; transform: translateX(-50%) scale(.5); opacity: 0; animation: blade-mark 2.2s ease infinite; z-index: 4; }
+      .blade-stage .wordmark { left: 50%; top: 195px; transform: translateX(-50%); opacity: 0; animation: word-in 2.2s ease infinite; z-index: 4; }
+      .blade-label { position: absolute; left: 50%; top: 65px; transform: translateX(-50%); color: var(--red-soft); font: 10px ui-monospace, monospace; letter-spacing: .16em; opacity: 0; animation: word-in 2.2s ease infinite; z-index: 4; }
+
+      /* H. Mosaic assembly */
+      .mosaic-stage { background: #121510; }
+      .mosaic { position: absolute; left: 50%; top: 106px; width: 130px; height: 86px; transform: translateX(-50%); }
+      .tile { position: absolute; width: 38px; height: 38px; border-radius: 5px; opacity: 0; background: linear-gradient(135deg, #c34d50, #f2a06a); animation: tile-in 2.7s cubic-bezier(.16,.85,.3,1) infinite; }
+      .tile:nth-child(1) { left: 0; top: 0; } .tile:nth-child(2) { left: 46px; top: 0; background: linear-gradient(135deg, #d5f477, #6eb89d); animation-delay: .05s; } .tile:nth-child(3) { right: 0; top: 0; background: linear-gradient(135deg, #6a97ed, #a889e2); animation-delay: .1s; }
+      .tile:nth-child(4) { left: 0; bottom: 0; background: linear-gradient(135deg, #f1bf78, #d9625b); animation-delay: .15s; } .tile:nth-child(5) { left: 46px; bottom: 0; background: linear-gradient(135deg, #f4eee2, #a8c2a0); animation-delay: .2s; } .tile:nth-child(6) { right: 0; bottom: 0; background: linear-gradient(135deg, #e78072, #e9c078); animation-delay: .25s; }
+      .mosaic-stage .mark { left: 50%; top: 114px; transform: translateX(-50%) scale(.52); opacity: 0; animation: mosaic-mark 2.7s ease infinite; z-index: 2; }
+      .mosaic-stage .wordmark { left: 50%; top: 205px; transform: translateX(-50%); opacity: 0; animation: word-in 2.7s ease infinite; }
+
+      @keyframes mark-in { 0%, 18% { opacity: 0; transform: translateX(-50%) scale(.78); } 38%, 78% { opacity: 1; transform: translateX(-50%) scale(1); } 100% { opacity: 0; transform: translateX(-50%) scale(1.04); } }
+      @keyframes word-in { 0%, 46% { opacity: 0; transform: translateX(-50%) translateY(5px); } 62%, 82% { opacity: 1; transform: translateX(-50%) translateY(0); } 100% { opacity: 0; transform: translateX(-50%) translateY(-2px); } }
+      @keyframes track-in { 0%, 8% { opacity: 0; transform: translateX(-18px); } 27%, 82% { opacity: 1; transform: translateX(0); } 100% { opacity: 0; transform: translateX(18px); } }
+      @keyframes scan-in { 0%, 10% { opacity: 0; transform: scaleX(0); } 30%, 76% { opacity: .8; transform: scaleX(1); } 100% { opacity: 0; transform: scaleX(1); } }
+      @keyframes halo-in { 0%, 16% { opacity: 0; transform: translate(-50%,-50%) scale(.3); } 45%, 78% { opacity: .8; transform: translate(-50%,-50%) scale(1.2); } 100% { opacity: 0; transform: translate(-50%,-50%) scale(1.5); } }
+      @keyframes kernel-in { 0%, 14% { opacity: 0; transform: translate(-50%, -50%) scale(.08) rotate(-20deg); } 42%, 78% { opacity: 1; transform: translate(-50%, -50%) scale(1) rotate(0); } 100% { opacity: 0; transform: translate(-50%, -50%) scale(1.08); } }
+      @keyframes spark-in { 0%, 10% { opacity: 0; transform: scale(.2); } 30%, 65% { opacity: 1; transform: scale(1.2); } 82%, 100% { opacity: 0; transform: scale(2); } }
+      @keyframes frame-in { 0%, 18% { opacity: 0; transform: translateX(-50%) scale(.84); } 42%, 78% { opacity: 1; transform: translateX(-50%) scale(1); } 100% { opacity: 0; transform: translateX(-50%) scale(1.06); } }
+      @keyframes caption-in { 0%, 42% { opacity: 0; transform: translateX(-50%) scaleX(0); } 58%, 78% { opacity: 1; transform: translateX(-50%) scaleX(1); } 100% { opacity: 0; transform: translateX(-50%) scaleX(1); } }
+      @keyframes pulse { 0%, 35% { box-shadow: 0 0 0 0 rgb(255 247 233 / .2); } 60% { box-shadow: 0 0 0 20px rgb(255 247 233 / 0); } 100% { box-shadow: 0 0 0 20px rgb(255 247 233 / 0); } }
+      @keyframes shell-in { 0%, 10% { opacity: 0; transform: translateY(12px); } 28%, 85% { opacity: 1; transform: translateY(0); } 100% { opacity: 0; transform: translateY(-5px); } }
+      @keyframes active-in { 0%, 35% { opacity: 0; transform: translateX(-12px); } 50%, 82% { opacity: 1; transform: translateX(0); } 100% { opacity: 0; transform: translateX(9px); } }
+      @keyframes workspace-mark { 0%, 35% { opacity: 0; transform: translateX(-50%) scale(.36); } 52%, 82% { opacity: 1; transform: translateX(-50%) scale(.44); } 100% { opacity: 0; transform: translateX(-50%) scale(.48); } }
+      @keyframes film-in { 0%, 8% { opacity: 0; transform: rotate(-6deg) translateX(-42%); } 30%, 78% { opacity: 1; transform: rotate(-6deg) translateX(0); } 100% { opacity: 0; transform: rotate(-6deg) translateX(28%); } }
+      @keyframes film-mark { 0%, 35% { opacity: 0; transform: translateX(-50%) scale(.64); } 52%, 80% { opacity: .98; transform: translateX(-50%) scale(.82); } 100% { opacity: 0; transform: translateX(-50%) scale(.9); } }
+      @keyframes wave-in { 0%, 10% { opacity: 0; transform: translateX(-18px); } 28%, 80% { opacity: 1; transform: translateX(0); } 100% { opacity: 0; transform: translateX(18px); } }
+      @keyframes bars { from { transform: scaleY(.25); } to { transform: scaleY(1); } }
+      @keyframes wave-mark { 0%, 35% { opacity: 0; transform: translateX(-50%) scale(.55); } 52%, 80% { opacity: .98; transform: translateX(-50%) scale(.68); } 100% { opacity: 0; transform: translateX(-50%) scale(.74); } }
+      @keyframes blade-in { 0%, 12% { opacity: 0; transform: translateX(-108%); } 32%, 76% { opacity: 1; transform: translateX(0); } 100% { opacity: 0; transform: translateX(108%); } }
+      @keyframes blade-panel { 0%, 18% { opacity: 1; transform: translateX(-3%); } 42%, 80% { opacity: .72; transform: translateX(0); } 100% { opacity: 0; transform: translateX(3%); } }
+      @keyframes blade-mark { 0%, 38% { opacity: 0; transform: translateX(-50%) scale(.5); } 55%, 80% { opacity: 1; transform: translateX(-50%) scale(.64); } 100% { opacity: 0; transform: translateX(-50%) scale(.7); } }
+      @keyframes tile-in { 0%, 8% { opacity: 0; transform: translate(var(--tx, 0), var(--ty, 0)) scale(.4) rotate(12deg); } 34%, 80% { opacity: 1; transform: translate(0, 0) scale(1) rotate(0); } 100% { opacity: 0; transform: translate(0, 0) scale(1.05); } }
+      .tile:nth-child(1) { --tx: -80px; --ty: -36px; } .tile:nth-child(2) { --tx: 0; --ty: -42px; } .tile:nth-child(3) { --tx: 80px; --ty: -36px; } .tile:nth-child(4) { --tx: -80px; --ty: 36px; } .tile:nth-child(5) { --tx: 0; --ty: 42px; } .tile:nth-child(6) { --tx: 80px; --ty: 36px; }
+      @keyframes mosaic-mark { 0%, 40% { opacity: 0; transform: translateX(-50%) scale(.52); } 56%, 80% { opacity: .98; transform: translateX(-50%) scale(.64); } 100% { opacity: 0; transform: translateX(-50%) scale(.7); } }
+      @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: 0.001ms !important; animation-iteration-count: 1 !important; } }
+    </style>
+  </head>
+  <body>
+    <main class="wrap">
+      <header>
+        <div>
+          <div class="eyebrow">LycheeCut / Motion Direction</div>
+          <h1>荔剪启动动画方案</h1>
+          <p class="intro">4 个方向都沿用现有 logo、深色工作台和品牌红。每套控制在 0.9–1.4 秒，启动完成后自然过渡到本机工作区，不增加登录或网络等待。</p>
+        </div>
+        <div class="meta">CONCEPT BOARD 01<br />2026.12 · DESKTOP APP</div>
+      </header>
+      <section class="grid">
+        <article class="concept">
+          <div class="stage timeline-stage">
+            <span class="stage-label">01 / TIMELINE REVEAL</span>
+            <img class="mark" src="../../client/public/lycheecut.png" alt="" />
+            <div class="wordmark">LycheeCut<small>荔剪 · EDIT WITH CLARITY</small></div>
+            <div class="timeline-track"><i></i><i></i><i></i></div>
+            <span class="scanline"></span>
+          </div>
+          <div class="info">
+            <div class="info-top"><h2>时间线展开</h2><span class="tag">推荐</span></div>
+            <p>三段彩色素材轨从底部展开，扫线点亮 logo，再进入工作区。剪辑产品识别最直接，节奏稳，适合每次启动。</p>
+            <div class="specs"><span><b>气质</b> 专业 / 清晰</span><span><b>时长</b> 1.2s</span><span><b>动效</b> 扫线 + 展开</span></div>
+            <button type="button" onclick="replay(this)">重新播放</button>
+          </div>
+        </article>
+
+        <article class="concept">
+          <div class="stage kernel-stage">
+            <span class="stage-label">02 / KERNEL ASSEMBLY</span>
+            <span class="halo"></span><span class="spark s1"></span><span class="spark s2"></span><span class="spark s3"></span><span class="spark s4"></span>
+            <img class="mark" src="../../client/public/lycheecut.png" alt="" />
+            <div class="wordmark">LycheeCut<small>荔剪 · MAKE THE CUT</small></div>
+          </div>
+          <div class="info">
+            <div class="info-top"><h2>荔枝核聚合</h2><span class="tag">品牌感</span></div>
+            <p>四周的光点向中心聚合，形成品牌标志。记忆点强，画面更有仪式感，也适合做首次安装或版本升级动画。</p>
+            <div class="specs"><span><b>气质</b> 轻盈 / 有记忆点</span><span><b>时长</b> 1.4s</span><span><b>动效</b> 粒子 + 呼吸</span></div>
+            <button type="button" onclick="replay(this)">重新播放</button>
+          </div>
+        </article>
+
+        <article class="concept">
+          <div class="stage frame-stage">
+            <span class="stage-label">03 / CUT INTO FRAME</span>
+            <div class="frame"><div class="frame-glow"></div><span class="frame-mark"></span></div>
+            <span class="caption-line"></span>
+            <div class="wordmark">LycheeCut<small>荔剪 · FIND THE RIGHT FRAME</small></div>
+          </div>
+          <div class="info">
+            <div class="info-top"><h2>切入镜头</h2><span class="tag">动感</span></div>
+            <p>先出现取景框和播放按钮，再快速切入一帧画面。更像视频工具的开场，适合强调“找到画面、开始剪辑”。</p>
+            <div class="specs"><span><b>气质</b> 直接 / 有速度</span><span><b>时长</b> 1.0s</span><span><b>动效</b> 取景框 + 推进</span></div>
+            <button type="button" onclick="replay(this)">重新播放</button>
+          </div>
+        </article>
+
+        <article class="concept">
+          <div class="stage workspace-stage">
+            <span class="stage-label">04 / WORKSPACE IGNITION</span>
+            <div class="shell"><span class="shell-dots"><i></i><i></i><i></i></span><span class="shell-active"></span></div>
+            <img class="mark" src="../../client/public/lycheecut.png" alt="" />
+            <div class="wordmark">LycheeCut<small>荔剪 · LOCAL EDITING STUDIO</small></div>
+          </div>
+          <div class="info">
+            <div class="info-top"><h2>工作台点亮</h2><span class="tag">专业感</span></div>
+            <p>暗色工作台的轮廓先出现，素材区、预览区和时间线依次点亮。和真实启动过程最接近，能传达本地应用的稳定感。</p>
+            <div class="specs"><span><b>气质</b> 稳定 / 专业</span><span><b>时长</b> 1.3s</span><span><b>动效</b> 面板入场 + 点亮</span></div>
+            <button type="button" onclick="replay(this)">重新播放</button>
+          </div>
+        </article>
+
+        <article class="concept">
+          <div class="stage film-stage">
+            <span class="stage-label">05 / FILM STRIP ROLL</span>
+            <div class="film-strip"><i></i><i></i><i></i><i></i><i></i></div>
+            <img class="mark" src="../../client/public/lycheecut.png" alt="" />
+            <div class="wordmark">LycheeCut<small>荔剪 · EDIT FRAME BY FRAME</small></div>
+          </div>
+          <div class="info">
+            <div class="info-top"><h2>胶片穿入</h2><span class="tag">电影感</span></div>
+            <p>一条胶片从画面侧边滚入，经过中央时显出 logo。画面有电影制作气质，适合强调逐帧精修和成片质感。</p>
+            <div class="specs"><span><b>气质</b> 电影 / 质感</span><span><b>时长</b> 1.2s</span><span><b>动效</b> 横向滚动</span></div>
+            <button type="button" onclick="replay(this)">重新播放</button>
+          </div>
+        </article>
+
+        <article class="concept">
+          <div class="stage wave-stage">
+            <span class="stage-label">06 / AUDIO WAVE</span>
+            <div class="waveform"></div>
+            <span class="scanline"></span>
+            <img class="mark" src="../../client/public/lycheecut.png" alt="" />
+            <div class="wordmark">LycheeCut<small>荔剪 · CUT TO THE BEAT</small></div>
+          </div>
+          <div class="info">
+            <div class="info-top"><h2>波形呼吸</h2><span class="tag">音画感</span></div>
+            <p>音频波形先出现并同步起伏，随后收束成 logo。很适合带声音剪辑、口播和节奏卡点的工作流。</p>
+            <div class="specs"><span><b>气质</b> 节奏 / 轻快</span><span><b>时长</b> 1.1s</span><span><b>动效</b> 波形 + 扫线</span></div>
+            <button type="button" onclick="replay(this)">重新播放</button>
+          </div>
+        </article>
+
+        <article class="concept">
+          <div class="stage blade-stage">
+            <span class="stage-label">07 / BLADE WIPE</span>
+            <div class="blade-panel"></div><div class="blade-panel right"></div>
+            <span class="blade-label">MAKE THE CUT</span>
+            <img class="mark" src="../../client/public/lycheecut.png" alt="" />
+            <div class="wordmark">LycheeCut<small>荔剪 · START CUTTING</small></div>
+          </div>
+          <div class="info">
+            <div class="info-top"><h2>切线擦过</h2><span class="tag">剪辑感</span></div>
+            <p>一条斜向切线把画面分成两半，擦过后直接露出工作区。识别度高，适合做成很短、很利落的日常启动动画。</p>
+            <div class="specs"><span><b>气质</b> 利落 / 有力量</span><span><b>时长</b> 0.9s</span><span><b>动效</b> 斜切 + 擦除</span></div>
+            <button type="button" onclick="replay(this)">重新播放</button>
+          </div>
+        </article>
+
+        <article class="concept">
+          <div class="stage mosaic-stage">
+            <span class="stage-label">08 / MOSAIC ASSEMBLY</span>
+            <div class="mosaic"><span class="tile"></span><span class="tile"></span><span class="tile"></span><span class="tile"></span><span class="tile"></span><span class="tile"></span></div>
+            <img class="mark" src="../../client/public/lycheecut.png" alt="" />
+            <div class="wordmark">LycheeCut<small>荔剪 · SHAPE THE STORY</small></div>
+          </div>
+          <div class="info">
+            <div class="info-top"><h2>镜头拼合</h2><span class="tag">活泼</span></div>
+            <p>六个视频画面色块从四周飞入，拼成一个短暂的画面阵列，再叠上 logo。适合偏创作者、模板和智能成片的产品气质。</p>
+            <div class="specs"><span><b>气质</b> 活泼 / 创作者</span><span><b>时长</b> 1.3s</span><span><b>动效</b> 拼贴 + 聚合</span></div>
+            <button type="button" onclick="replay(this)">重新播放</button>
+          </div>
+        </article>
+      </section>
+    </main>
+    <script>
+      document.querySelectorAll('.waveform').forEach((waveform) => {
+        waveform.innerHTML = Array.from({ length: 28 }, (_, i) => `<i style="height:${14 + (i % 7) * 5}px"></i>`).join('');
+      });
+      function replay(button) {
+        const card = button.closest('.concept');
+        card.classList.remove('replay');
+        void card.offsetWidth;
+        card.classList.add('replay');
+        card.querySelectorAll('*').forEach((element) => {
+          element.style.animation = 'none';
+          void element.offsetWidth;
+          element.style.animation = '';
+        });
+      }
+    </script>
+  </body>
+</html>

@@ -43,42 +43,59 @@ export function readInstruction(value: unknown): StoryInstruction {
     return { mode: 'subject', effect };
   throw Error(unavailable);
 }
-const textPattern = /[「“"]([^」”"\n]+)[」”"]/gu;
+const textPattern = /「([^」\n]+)」|“([^”\n]+)”|"([^"\n]+)"|＂([^＂\n]+)＂/gu;
 export function localInstruction(request: string): StoryInstruction {
-  const instruction = request.trim().normalize('NFKC');
-  const text = instruction.replace(textPattern, ' ').replace(/(\d)\s*:\s*(?=\d)/gu, '$1:');
-  if (/不要|不需要|别加|不想|无需|不做|取消|删除|清空|覆盖原|去掉|禁止|不要再/u.test(text))
-    throw Error(unavailable);
-  const labels = Array.from(instruction.matchAll(textPattern));
-  const title = instruction.match(
-    /(?:片名|标题|题目)\s*(?:改为|为|用|叫|是|设为|写成)?\s*[:：]?\s*[「“"]([^」”"\n]+)[」”"]/u
-  )?.[1];
-  const query = labels.map((match) => match[1]).find((word) => word !== title);
+  // 只规范化指令本身。标题与标签需保留全角字、带圈编号和原有标点。
+  const instruction = request.trim();
+  const text = instruction
+    .replace(textPattern, ' ')
+    .normalize('NFKC')
+    .replace(/(\d)\s*:\s*(?=\d)/gu, '$1:');
   if (
-    /(?:查找|搜索|检索|找一下|帮我找|找出|找一段|^找)/u.test(text) &&
-    !/(?:搭配|配空镜|插入|加入|添加|高光|剪成|剪出|粗剪|配上|穿插)/u.test(text)
-  ) {
+    /[「」“”"]|不要|不需要|不想|无需|不做|取消|删除|清空|覆盖原|去掉|禁止|(?:别|勿|不)(?:再|用|要)?(?:加|做|剪|调|转|改|混|变|配|模糊|生成|抠|重构|降噪)/u.test(
+      text
+    )
+  )
+    throw Error(unavailable);
+  let title: string | undefined;
+  let query: string | undefined;
+  for (const match of instruction.matchAll(textPattern)) {
+    const literal = match[0].slice(1, -1);
+    const prefix = instruction.slice(0, match.index).normalize('NFKC');
+    if (/(?:片名|标题|题目)\s*(?:改为|为|用|叫|是|设为|写成)?\s*:?\s*$/u.test(prefix)) {
+      if (title !== undefined) throw Error(unavailable);
+      title = literal;
+    } else {
+      if (query !== undefined) throw Error(unavailable);
+      query = literal;
+    }
+  }
+  const search = /(?:查找|搜索|检索|找一下|帮我找|找出|找一段|^找)(?:一下|一段|一些)?\s*/u.exec(text);
+  if (search && !/(?:搭配|配空镜|插入|加入|添加|剪成|剪出|做成|生成|粗剪|配上|穿插)/u.test(text)) {
     const terms =
       query ??
       text
-        .replace(/^.*?(?:查找|搜索|检索|找一下|帮我找|找出|找一段|^找)(?:一下|一段|一些)?\s*/u, '')
-        .replace(/(?:的)?(?:镜头|片段|画面|空镜|素材)?[。！？!？]*$/u, '')
+        .slice(search.index + search[0].length)
+        .replace(/(?:的)?(?:镜头|片段|画面|空镜|素材)?[。！？!?]*$/u, '')
         .trim();
     return readInstruction({ mode: 'search', query: terms });
   }
   const target = text.replace(
-    /(?:横屏|竖屏|横版|竖版|\d+\s*:\s*\d+)\s*(?:转|改|变|切换)(?:成|到|为)?\s*(?=横|竖|\d+\s*:)/gu,
+    /(?:(?:\d+:\d+\s*)?(?:横[屏版]|竖[屏版]|正?方形)(?:\s*\d+:\d+)?|\d+:\d+)\s*(?:转|改|变|切换)(?:成|到|为)?\s*(?=横|竖|正?方形|\d+:)/gu,
     ''
   );
   const ratios = new Set(target.match(/\d+:\d+/gu));
-  if ([...ratios].some((ratio) => !Object.hasOwn(framingRatios, ratio)))
-    throw Error('不支持这个画幅，请从成片画幅中选择。');
-  if (!ratios.size) {
-    if (/横[版屏]/u.test(target)) ratios.add('16:9');
-    if (/竖[版屏]/u.test(target)) ratios.add('9:16');
-    if (/方形|正方/u.test(target)) ratios.add('1:1');
+  const landscape = /横[版屏]/u.test(target),
+    portrait = /竖[版屏]/u.test(target),
+    square = /方形|正方/u.test(target);
+  if (ratios.size > 1 || [landscape, portrait, square].filter(Boolean).length > 1) throw Error(unavailable);
+  const ratio = [...ratios][0] ?? (landscape ? '16:9' : portrait ? '9:16' : square ? '1:1' : undefined);
+  if (ratio) {
+    if (!Object.hasOwn(framingRatios, ratio)) throw Error('不支持这个画幅，请从成片画幅中选择。');
+    const [width, height] = ratio.split(':').map(Number);
+    if ((landscape && width <= height) || (portrait && width >= height) || (square && width !== height))
+      throw Error(unavailable);
   }
-  if (ratios.size > 1 || (/横[版屏]/u.test(target) && /竖[版屏]/u.test(target))) throw Error(unavailable);
   const effect = /标签|跟随文字/u.test(text)
     ? 'track_label'
     : /跟踪模糊|模糊框|跟随打码/u.test(text)
@@ -94,9 +111,12 @@ export function localInstruction(request: string): StoryInstruction {
   const high = /高光|集锦|精彩|粗剪|混剪|精华|短片|剪(?:成|到|出|辑成)?[^，。]{0,12}\d+\s*(秒|分)/u.test(
     text
   );
-  const look = /暖色|暖调|温暖/u.test(text)
+  const warm = /暖色|暖调|温暖/u.test(text);
+  const cool = /冷色|冷调/u.test(text);
+  if (warm && cool) throw Error(unavailable);
+  const look = warm
     ? 'warm'
-    : /冷色|冷调/u.test(text)
+    : cool
       ? 'cool'
       : /黑白/u.test(text)
         ? 'mono'
@@ -121,7 +141,7 @@ export function localInstruction(request: string): StoryInstruction {
         ? 'balanced'
         : undefined;
   if (effect) {
-    if (ratios.size || broll || high || look || style || audio || title)
+    if (ratio || broll || high || look || style || audio || title)
       throw Error('抠图或跟踪只处理单个片段，请与其他剪辑要求分开执行。');
     return readInstruction({ mode: 'subject', effect, ...(effect === 'track_label' ? { text: query } : {}) });
   }
@@ -138,8 +158,11 @@ export function localInstruction(request: string): StoryInstruction {
   )
     throw Error(unavailable);
   const duration = durations.reduce((sum, match) => sum + Number(match[1]) * (match[2] === '分' ? 60 : 1), 0);
-  const shot = text.match(/每(?:个)?(?:镜头|镜|段)\s*(\d+)\s*秒/u)?.[1];
-  const ratio = Array.from(ratios)[0];
+  const shots = new Set(
+    Array.from(text.matchAll(/每(?:个)?(?:镜头|镜|段)\s*(\d+)\s*秒/gu), (match) => Number(match[1]))
+  );
+  if (shots.size > 1) throw Error(unavailable);
+  const shot = [...shots][0];
   const order = /原顺序|素材顺序|原始顺序/u.test(text)
     ? 'source'
     : /相关性/u.test(text)
@@ -157,7 +180,7 @@ export function localInstruction(request: string): StoryInstruction {
     ...(ratio
       ? { ratio, ...(/前景|物体/u.test(text) ? { detector: 'object' } : {}), ...(pace ? { pace } : {}) }
       : {}),
-    ...(shot ? { shotSeconds: Number(shot) } : {}),
+    ...(shot !== undefined ? { shotSeconds: shot } : {}),
     ...(durations.length ? { targetSeconds: duration } : {}),
   };
   if (Object.keys(options).length === 1 && !high && !broll) throw Error(unavailable);

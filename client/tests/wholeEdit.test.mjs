@@ -1006,3 +1006,24 @@ test('多处停顿剪辑同步收拢图文和译文，不改变原项目', () =>
   assert.equal(source.graphics[0].start, 60);
   assert.equal(translations.caption_tracks[0].captions[0].start, 2);
 });
+
+test('压缩停顿后节目入出点和标记随原画面移动，二次试听不会重复扣减', () => {
+  const input = {
+    ...timeline,
+    inFrame: 42,
+    outFrame: 140,
+    markers: [35, 65, 122].map((frame) => ({ id: 'm' + frame, frame, label: 'test', color: '#abcdef' })),
+  };
+  const before = structuredClone(input);
+  const result = mergeCuts(input, editing, [
+    { index: 0, start: 37, end: 59 },
+    { index: 1, start: 104, end: 124 },
+  ]);
+  assert.deepEqual(
+    result.timeline.markers.map((marker) => marker.frame),
+    [35, 43, 82]
+  );
+  assert.deepEqual([result.timeline.inFrame, result.timeline.outFrame], [37, 98]);
+  assert.deepEqual(mergeCuts(result.timeline, result.editing, []).timeline.markers, result.timeline.markers);
+  assert.deepEqual(input, before);
+});

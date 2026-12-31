@@ -64,6 +64,7 @@ export function normalizeCaptions(value = [], duration = 7200) {
       if (
         !/^[a-zA-Z0-9_-]{1,100}$/.test(id) ||
         ids.has(id) ||
+        start >= duration ||
         end <= start ||
         end > duration + 0.05 ||
         typeof item.text !== 'string' ||

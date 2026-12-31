@@ -4,8 +4,13 @@ export { multicamMasterId } from '../../renderer/runtime/timelineBounds.js';
 import { createSpeedRamp } from '../../renderer/runtime/speedRamp.js';
 import { shiftMix } from '../../renderer/runtime/mixTiming.js';
 export { shiftMix };
-import { cutGraphics, frameAfterCuts, shiftLanguageCaptions } from '../../renderer/runtime/overlayTiming.js';
-export { shiftLanguageCaptions } from '../../renderer/runtime/overlayTiming.js';
+import {
+  cutGraphics,
+  frameAfterCuts,
+  shiftLanguageCaptions,
+  shiftProgramPoints,
+} from '../../renderer/runtime/overlayTiming.js';
+export { shiftLanguageCaptions, shiftProgramPoints };
 import type { OriginalSegment } from './editReview.ts';
 import type { EditorAsset, TranscriptPart } from './types.ts';
 import {
@@ -530,7 +535,7 @@ export function cutSentences(timeline: Timeline, editing: Editing, ids: string[]
     });
   }
   return {
-    timeline: { ...timeline, ...changes },
+    timeline: shiftProgramPoints({ ...timeline, ...changes }, ranges, timelineFrames(changes)),
     editing: {
       ...editing,
       ...shiftLanguageCaptions(editing, ranges, fps),

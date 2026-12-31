@@ -53,6 +53,8 @@ export function useCandidatePreview<Candidate extends PreviewCandidate>({
   const ready = ownsPreview && previewReady && !busy && !staleProject && !staleSelection;
 
   function showCandidate(next: Candidate) {
+    // 在调用方仍能报告错误时检查整份候选，避免离线的非主轨素材在渲染期间抛错。
+    if (next.plan) app.compose('', next.plan);
     setCurrent({ project, candidate: next });
     if (next.plan || ownsPreview) preview(next.plan);
   }

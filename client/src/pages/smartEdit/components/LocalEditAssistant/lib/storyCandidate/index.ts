@@ -132,6 +132,5 @@ export async function createStoryCandidate(
     sourceDuration,
     timeMap,
   };
-  app.compose('', plan);
   return { plan, index: rows, shots: result.shots, changes: result.changes };
 }

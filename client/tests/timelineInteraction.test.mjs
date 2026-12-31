@@ -508,3 +508,95 @@ test('跟踪结果映射到画布并保留图文源帧，局部模糊只作用�
   input.tracks[1].locked = true;
   assert.throws(() => bindMotion(input, result, { kind: 'blur', strength: 10 }));
 });
+
+test('从片头或片尾拖短后，保留帧沿用同一段推拉进度和原关键帧', () => {
+  const timeline = project();
+  for (const media of [{}, { sourceDuration: 120 }]) {
+    const current = {
+      ...timeline.clips[1],
+      ...media,
+      effects: { motion: 'in', scale: 150, keyframes: { x: [{ frame: 21, value: 18 }] }, keyframeOffset: 4 },
+    };
+    const head = adjustClip(timeline, current, 'left', 5, fast, assets.main);
+    assert.deepEqual(
+      [
+        head.start,
+        head.duration,
+        head.effects.motionOffset,
+        head.effects.motionLength,
+        head.effects.keyframeOffset,
+      ],
+      [70, 50, 10, 60, 14]
+    );
+    const tail = adjustClip(timeline, head, 'right', -3, fast, assets.main);
+    assert.deepEqual(
+      [tail.start, tail.duration, tail.effects.motionOffset, tail.effects.motionLength],
+      [70, 44, 10, 60]
+    );
+    const tailOnly = adjustClip(timeline, current, 'right', -3, fast, assets.main);
+    assert.equal(tailOnly.effects.motionLength, 60);
+    assert.equal(current.effects.motionLength, undefined);
+  }
+});
+
+test('直接拖动转场与右键一致，关键帧、定格和运镜不因重叠改变，收拢到零清除转场样式', () => {
+  const timeline = project();
+  const incoming = {
+    ...timeline.clips[1],
+    start: 50,
+    in: 10,
+    duration: 70,
+    fade_in: 10,
+    effects: {
+      transition: 'wipe',
+      freeze: 18,
+      motion: 'out',
+      motionOffset: 9,
+      motionLength: 90,
+      keyframes: { x: [{ frame: 10, value: 10 }] },
+      keyframeOffset: 2,
+    },
+  };
+  timeline.clips[1] = incoming;
+  const next = adjustClip(timeline, incoming, 'transition', -3, fast, assets.main);
+  assert.deepEqual([next.start, next.duration, next.in, next.fade_in], [44, 76, 4, 16]);
+  assert.equal(next.in + next.effects.freeze, 28);
+  assert.equal(next.effects.keyframeOffset, -4);
+  assert.equal(next.effects.motionOffset, 3);
+  assert.equal(next.effects.motionLength, 90);
+  assert.equal(clipProblem(timeline, incoming, next, assets.main), '');
+  const closed = adjustClip(timeline, incoming, 'transition', 5, fast, assets.main);
+  assert.equal(closed.effects?.transition, undefined);
+  assert.equal(closed.in + closed.effects.freeze, 28);
+});
+
+test('拖动片头保留定格对应的真实源帧，禁止切掉定格源帧和越过运镜余量', () => {
+  const timeline = project();
+  const current = { ...timeline.clips[1], effects: { freeze: 14 } };
+  const next = adjustClip(timeline, current, 'left', 5, fast, assets.main);
+  assert.equal(next.in + next.effects.freeze, 44);
+  const past = adjustClip(timeline, current, 'left', 10, fast, assets.main);
+  assert.match(clipProblem(timeline, current, past, assets.main), /定格/);
+  const pan = {
+    ...current,
+    start: 70,
+    duration: 50,
+    effects: { motion: 'pulse', motionOffset: 3, motionLength: 60 },
+  };
+  timeline.clips[1] = pan;
+  const allowed = adjustClip(timeline, pan, 'left', -1.5, fast, assets.main);
+  assert.equal(clipProblem(timeline, pan, allowed, assets.main), '');
+  assert.deepEqual([allowed.start, allowed.effects.motionOffset], [67, 0]);
+  const extended = adjustClip(timeline, pan, 'left', -4, fast, assets.main);
+  assert.match(clipProblem(timeline, pan, extended, assets.main), /运镜/);
+});
+
+test('变速片段裁边后定格仍引用同一源帧，若新的采样位置不可达须提示', () => {
+  const timeline = project();
+  const current = { ...timeline.clips[1], sourceDuration: 90, effects: { freeze: 9 } };
+  const head = adjustClip(timeline, current, 'left', 0.5, fast, assets.main);
+  assert.equal(head.in + Math.floor((head.effects.freeze * head.sourceDuration) / head.duration), 43);
+  const other = { ...current, effects: { freeze: 2 } };
+  const unreachable = adjustClip(timeline, other, 'left', 0.5, fast, assets.main);
+  assert.match(clipProblem(timeline, other, unreachable, assets.main), /定格/);
+});

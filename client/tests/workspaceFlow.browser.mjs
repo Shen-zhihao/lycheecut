@@ -16,6 +16,7 @@ const origin = 'https://lycheecut.invalid';
 function installBridge({
   simulateMcp,
   music,
+  offlineMusic,
   macMode,
   limited,
   newAgents,
@@ -177,6 +178,7 @@ function installBridge({
       duration: 10,
       has_audio: true,
       path: '/fixture/music.wav',
+      ...(offlineMusic && { missing: true, path: '' }),
     };
     assets.asset_spare = {
       ...assets.asset_test,
@@ -452,7 +454,7 @@ function installBridge({
                     draft: { ...structuredClone(draft), name: window.importedArchive.name },
                   }
                 : {}),
-              missing_slots: [],
+              missing_slots: offlineMusic ? ['asset_music'] : [],
             };
           case 'save_editor_project':
             draft = structuredClone(args.draft);
@@ -5332,3 +5334,121 @@ test('智能成片 · 平台竖屏快捷入口只预填写选项，返回对话�
     await button('返回对话').click();
     assert.equal(await draft.inputValue(), '待定的台词');
   }));
+
+test('智能成片 · 使用对话草稿并确认后释放保存和时间线切换，放弃预览仍保留草稿', (t) =>
+  exercise(t, async ({ page, button }) => {
+    await button('AI 剪辑').click();
+    const draft = page.getByLabel('剪辑要求', { exact: true });
+    await draft.fill('标题「看海」');
+    for (const confirmed of [false, true]) {
+      await button('智能成片').click();
+      assert.equal(await page.getByLabel('成片要求').inputValue(), '标题「看海」');
+      await button('本机理解').click();
+      await button('生成预览').click();
+      await page.getByText('预览已就绪', { exact: true }).waitFor();
+      if (!confirmed) {
+        await button('放弃方案').click();
+        await button('返回对话').click();
+        assert.equal(await draft.inputValue(), '标题「看海」');
+        continue;
+      }
+      await button('应用成片方案').click();
+      await button('确认').click();
+      await draft.waitFor();
+    }
+    assert.equal(await draft.inputValue(), '');
+    await page.waitForFunction(() => window.savedDraft().timeline.graphics?.[0].text === '看海');
+    await button('缩小 AI 剪辑').click();
+    await button('新建空白时间线').click();
+    await page.getByRole('tab', { selected: true, name: '时间线 2' }).waitFor();
+  }));
+
+test('智能成片 · 另填要求只消费当前用过的输入，不覆盖普通对话草稿', (t) =>
+  exercise(t, async ({ page, button }) => {
+    await button('AI 剪辑').click();
+    const draft = page.getByLabel('剪辑要求', { exact: true });
+    await draft.fill('保留此段原始要求');
+    await button('智能成片').click();
+    await page.getByLabel('成片要求').fill('标题「看海」');
+    await button('本机理解').click();
+    await button('生成预览').click();
+    await page.getByText('预览已就绪', { exact: true }).waitFor();
+    await button('应用成片方案').click();
+    await button('确认').click();
+    await draft.waitFor();
+    assert.equal(await draft.inputValue(), '保留此段原始要求');
+  }));
+
+test('文稿删句 · 离线配乐导致候选无法合成时保留编辑器和原稿，可取消选中', (t) =>
+  exercise(
+    t,
+    async ({ page, button }) => {
+      await button('文稿精剪').click();
+      const mark = page.getByLabel('选择第 1 句', { exact: true });
+      await mark.check();
+      await button('剪掉选中').click();
+      await page
+        .getByText(/请重新关联缺失素材/)
+        .first()
+        .waitFor();
+      assert.ok(await button('文稿精剪').isVisible());
+      assert.ok(await mark.isChecked());
+      assert.equal(await page.locator('.transcript-candidate').count(), 0);
+      assert.equal(await page.evaluate(() => window.savedDraft().timeline.clips[0].duration), 300);
+      await mark.uncheck();
+      assert.equal(await mark.isChecked(), false);
+      assert.equal(await page.evaluate(() => window.handled.includes('save_editor_project')), false);
+    },
+    false,
+    true,
+    { offlineMusic: true }
+  ));
+
+test('文稿删句 · 全局两倍速显示成片时长，播放和保存仍使用准确的工程帧', (t) =>
+  exercise(
+    t,
+    async ({ page, button }) => {
+      await button('文稿精剪').click();
+      await page.getByLabel('选择第 1 句', { exact: true }).check();
+      await button('剪掉选中').click();
+      const status = page.locator('.transcript-candidate');
+      await status.waitFor();
+      assert.match(await status.innerText(), /5\.00 秒 → 4\.00 秒/);
+      assert.equal(await page.evaluate(() => window.savedDraft().timeline.clips[0].duration), 300);
+      await button('应用删句').click();
+      await page.getByText(/预计时长从 5\.00 秒变为 4\.00 秒/).waitFor();
+      await button('确认').click();
+      await page.waitForFunction(() => window.savedDraft().editing.captions.length === 1);
+      const result = await page.evaluate(() => window.savedDraft());
+      assert.deepEqual(
+        result.timeline.clips.map((row) => [row.start, row.in, row.duration]),
+        [
+          [0, 0, 30],
+          [30, 90, 210],
+        ]
+      );
+      assert.deepEqual(
+        [result.timeline.inFrame, result.timeline.outFrame, result.timeline.markers[0].frame],
+        [30, 240, 60]
+      );
+      assert.equal(result.editing.captions[0].start, 1);
+      assert.equal(result.editing.automation.points[0].speed, 2);
+      await button('撤销').click();
+      await page.waitForFunction(() => window.savedDraft().editing.captions.length === 2);
+      const original = await page.evaluate(() => window.savedDraft().timeline);
+      assert.deepEqual(
+        [original.clips[0].duration, original.inFrame, original.outFrame, original.markers[0].frame],
+        [300, 90, 300, 120]
+      );
+    },
+    false,
+    false,
+    {
+      range: {
+        inFrame: 90,
+        outFrame: 300,
+        markers: [{ id: 'm1', frame: 120, label: '镜头', color: '#2F5FD0' }],
+      },
+      automation: { version: 1, points: [{ at: 0, speed: 2, gain: 1 }] },
+    }
+  ));

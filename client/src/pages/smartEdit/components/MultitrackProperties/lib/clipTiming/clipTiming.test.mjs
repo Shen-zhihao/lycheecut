@@ -408,3 +408,25 @@ test('恒速时首尾半帧统一舍入，变速时输出不足一帧的伪转�
   assert.throws(() => planTransitions(project, points, 'wipe', 1), /输出/);
   assert.equal(planTransitions(project, points, 'wipe', 12).changed, 1);
 });
+
+test('单个接点借片头时，关键帧与运镜沿用素材位置，关闭倒放效果的片段按正放借帧', () => {
+  const current = {
+    ...clip,
+    effects: { keyframes: { x: [{ frame: 8, value: 50 }] }, motion: 'in', motionOffset: 8, scale: 150 },
+  };
+  const patch = transitionPatch(range(current), 5, 'wipe');
+  assert.deepEqual(
+    [patch.effects.keyframeOffset, patch.effects.motionOffset, patch.effects.motionLength],
+    [-5, 3, 90]
+  );
+  const bypassed = { ...clip, effects: { disabled: true, reverse: true } };
+  assert.equal(transitionPatch(range(bypassed), 5, 'black').timing.in, 15);
+  assert.ok(range(current).maximum <= 8);
+});
+
+test('在片段属性里改时长不会把推拉进度重新拉伸到新片尾', () => {
+  const moving = { ...clip, effects: { motion: 'in', scale: 130, motionOffset: 12 } };
+  const patch = clipTiming(moving, clock(), asset, 30).change('duration', 2);
+  assert.equal(patch.duration, 60);
+  assert.deepEqual(patch.effects, { motion: 'in', scale: 130, motionOffset: 12, motionLength: 90 });
+});

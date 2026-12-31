@@ -1,6 +1,6 @@
 // 从完整轨道定位接点。预选只生成候选，所有勾选项通过后才能作为一次编辑写回。
 import type { MultitrackTimeline } from '@/domain/multitrack';
-import { timelineLimits, type TimelineClip } from '@/domain/timeline';
+import type { TimelineClip } from '@/domain/timeline';
 import { transitionOptions } from '@/pages/smartEdit/components/EditPointMenu/lib/transitionPresets';
 import {
   transitionPatch,
@@ -86,12 +86,7 @@ export function transitionJunctions({ timeline, assets, timeMap }: Project, scop
   return points;
 }
 
-function transitionClip(
-  range: TransitionRange,
-  frames: number,
-  preset: TransitionPreset | 'restore',
-  fps: number
-) {
+function transitionClip(range: TransitionRange, frames: number, preset: TransitionPreset | 'restore') {
   const { clip } = range;
   const current = clip.effects;
   const transition = preset === 'restore' ? undefined : preset === 'smoothDissolve' ? 'dissolve' : preset;
@@ -101,14 +96,6 @@ function transitionClip(
   const shift = range.overlap - frames;
   if (range.mode === 'extend' && shift) {
     if (current?.regionMask?.keyframes?.length) throw Error('转场会改变蒙版跟踪起点，请先调整跟踪范围。');
-    if (current?.keyframes) effects.keyframeOffset = (current.keyframeOffset ?? 0) + shift;
-    if (current?.motion && current.motion !== 'still') {
-      const offset = (current.motionOffset ?? 0) + shift;
-      if (offset < 0 || offset > timelineLimits.projectSeconds * fps)
-        throw Error('片头运镜余量不足，请先调整运镜。');
-      effects.motionOffset = offset;
-      effects.motionLength = current.motionLength ?? clip.duration;
-    }
   }
   return { ...clip, ...timing, effects: mergeEffects(current, effects) };
 }
@@ -150,7 +137,7 @@ export function planTransitions(
         throw Error('请先调整独立声音淡变或恢复跟随片段。');
     }
     if (range.overlap === frames && (audio || currentPreset(right) === preset) && frames) continue;
-    const next = transitionClip(range, frames, preset, timeline.fps);
+    const next = transitionClip(range, frames, preset);
     if (!audio && frames) {
       const { fps } = timeline;
       const firstFrame = Math.round(project.timeMap.toOutput(next.start / fps) * fps);

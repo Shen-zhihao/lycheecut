@@ -168,7 +168,12 @@ export function projectSpeech(
 ) {
   const { fps } = timeline;
   const clips = mainAudioClips(timeline);
-  const words: (SpeechWord & { asset: string; sourceStart: number; sourceEnd: number })[] = [];
+  const words: (SpeechWord & {
+    asset: string;
+    sourceStart: number;
+    sourceEnd: number;
+    sourceRange?: number;
+  })[] = [];
   const silence: Interval[] = [];
   let quietEdges: Interval[] | undefined;
   const captions: Caption[] = [];
@@ -244,6 +249,8 @@ export function projectSpeech(
       words.push({
         ...word,
         asset: clip.asset,
+        // 同一连续取材区间里的词即使经过变速，仍可按原声进行跨词搜索。
+        sourceRange: index,
         sourceStart: word.start,
         sourceEnd: word.end,
         level: word.start < start || word.end > end ? 'segment' : word.level,

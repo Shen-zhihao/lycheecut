@@ -9,6 +9,29 @@ export function frameAfterCuts(frame, ordered) {
   return remaining;
 }
 
+// 标记指向可见帧，节目出点可以位于片尾的后一帧。各入口在所有轨道完成剪切后再映射一次。
+export function shiftProgramPoints(timeline, ordered, total) {
+  if (
+    !ordered.length ||
+    (!timeline.markers?.length && timeline.inFrame === undefined && timeline.outFrame === undefined)
+  )
+    return timeline;
+  const next = { ...timeline };
+  if (timeline.markers)
+    next.markers = timeline.markers.map((marker) => ({
+      ...marker,
+      frame: Math.min(total - 1, frameAfterCuts(marker.frame, ordered)),
+    }));
+  if (timeline.inFrame !== undefined) next.inFrame = frameAfterCuts(timeline.inFrame, ordered);
+  if (timeline.outFrame !== undefined)
+    next.outFrame = Math.min(total, frameAfterCuts(timeline.outFrame, ordered));
+  if ((next.inFrame ?? 0) >= (next.outFrame ?? total)) {
+    delete next.inFrame;
+    delete next.outFrame;
+  }
+  return next;
+}
+
 export function cutGraphics(graphics, ordered) {
   const removed = new Set(
     graphics

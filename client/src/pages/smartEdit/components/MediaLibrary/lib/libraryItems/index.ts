@@ -45,7 +45,9 @@ function speechMatches(words: TimelineSpeech['words'], phrase: string, fps: numb
     if (
       previous &&
       (word.sourceStart < previous.sourceStart ||
-        Math.abs(word.sourceStart - previous.sourceStart - (word.start - previous.start)) > 1e-6)
+        (word.sourceRange !== undefined && previous.sourceRange !== undefined
+          ? word.sourceRange !== previous.sourceRange
+          : Math.abs(word.sourceStart - previous.sourceStart - (word.start - previous.start)) > 1e-6))
     ) {
       first = index;
       text = '';

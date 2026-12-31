@@ -795,3 +795,63 @@ test('批量波纹遇到跨切点字幕、转场或联动移动的离线素材�
   app.timeline.clips[1] = clip('middle', 25, { fade_in: 5 });
   assert.throws(() => rippleDeleteClips(app, ['first', 'last']), /转场/);
 });
+
+test('保存重开后可以移除同一片段的分割点，保留相同的取景、静态蒙版与二级调色', () => {
+  const effects = {
+    reframe: {
+      points: [
+        { frame: 0, x: 0.6, y: 0.35 },
+        { frame: 26, x: 0.51, y: 0.27 },
+      ],
+    },
+    regionMask: {
+      mode: 'blur',
+      inverted: false,
+      blur: 12,
+      feather: 8,
+      points: [
+        { x: 5, y: 10 },
+        { x: 45, y: 10 },
+        { x: 45, y: 65 },
+      ],
+    },
+    colorGrade: { hsl: { red: { hue: 12 } } },
+  };
+  for (const [field, value] of Object.entries(effects)) {
+    const original = clip('shot', 0, { effects: { [field]: value } });
+    const app = project(original);
+    app.timeline = JSON.parse(JSON.stringify(splitClip(app.timeline, original.id, 11)));
+    const ids = app.timeline.clips.map((c) => c.id);
+    const before = structuredClone(app);
+    assert.deepEqual(joinClips(app, ids).clips, [original], field);
+    assert.deepEqual(app, before);
+    const right = app.timeline.clips[1].effects[field];
+    if (field === 'reframe') right.points[1].x = 0.9;
+    if (field === 'regionMask') right.points[1].y = 12;
+    if (field === 'colorGrade') right.hsl.red.hue = 13;
+    assert.throws(() => joinClips(app, ids), /效果|合并/);
+  }
+});
+
+test('两个片段重复同一段局部蒙版运动，合并不能吞掉第二次运动', () => {
+  const points = (x) => [
+    { x, y: 10 },
+    { x: x + 5, y: 10 },
+    { x: x + 5, y: 55 },
+  ];
+  const effects = {
+    regionMask: {
+      mode: 'blur',
+      inverted: false,
+      blur: 12,
+      feather: 2,
+      points: points(10),
+      keyframes: [
+        { frame: 0, points: points(10) },
+        { frame: 28, points: points(60) },
+      ],
+    },
+  };
+  const app = project(clip('first', 0, { effects }), clip('last', 30, { in: 30, effects }));
+  assert.throws(() => joinClips(app, ['first', 'last']), /蒙版|合并/);
+});

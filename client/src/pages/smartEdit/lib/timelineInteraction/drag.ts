@@ -1,5 +1,11 @@
 // 拖动以按下时的片段和时间映射为基准，落点复用预览与导出的叠化校验。
 import { clipFitsSource } from '@/domain/multitrack';
+import {
+  transitionPatch,
+  transitionRange,
+  trimEffectTiming,
+} from '@/pages/smartEdit/components/MultitrackProperties/lib/clipTiming';
+import { mergeEffects } from '@/pages/smartEdit/components/MultitrackProperties/lib/effectGroups';
 import { timelineLimits, type Timeline, type TimelineClip } from '@/domain/timeline';
 import type { LocalAsset } from '@/native';
 import { extendedOutput, extendedSource, validClipOverlaps, type TimeMap } from './runtime.ts';
@@ -48,7 +54,20 @@ export function clipProblem(timeline: Timeline, clip: TimelineClip, next: Timeli
   if (next.fade_in + next.fade_out > next.duration) return '淡入和淡出不能超过片段时长。';
   if ((next.effects?.audioIn ?? next.fade_in) + (next.effects?.audioOut ?? next.fade_out) > next.duration)
     return '请先缩短声音淡变。';
-  if (next.effects?.freeze !== undefined && next.effects.freeze >= next.duration) return '请先调整定格帧。';
+  if (
+    next.effects?.freeze !== undefined &&
+    (!Number.isSafeInteger(next.effects.freeze) ||
+      next.effects.freeze < 0 ||
+      next.effects.freeze >= next.duration)
+  )
+    return '请先调整定格帧。';
+  if (
+    next.effects?.motionOffset !== undefined &&
+    (!Number.isSafeInteger(next.effects.motionOffset) ||
+      next.effects.motionOffset < 0 ||
+      next.effects.motionOffset > maxFrames)
+  )
+    return '运镜范围不足，请先调整运镜。';
   if (!validClipOverlaps(timeline.clips.map((item) => (item.id === clip.id ? next : item))))
     return '同轨片段不能直接重叠，请调整转场或先移动片段。';
   return '';
@@ -159,7 +178,9 @@ export function adjustClip(
     return { ...clip, fade_in: Math.max(0, Math.min(clip.duration - clip.fade_out, clip.fade_in + change)) };
   if (mode === 'fade_out')
     return { ...clip, fade_out: Math.max(0, Math.min(clip.duration - clip.fade_in, clip.fade_out - change)) };
-  const reverse = clip.effects?.reverse && !clip.effects.disabled;
+  const reverse = clip.effects?.reverse && !clip.effects.disabled && clip.effects.freeze === undefined;
+  const trimmedEffects = (shift: number) =>
+    clip.effects ? { effects: { ...clip.effects, ...trimEffectTiming(clip, shift) } } : {};
   const available =
     asset?.kind === 'image'
       ? maxFrames
@@ -179,42 +200,38 @@ export function adjustClip(
     const used = Math.max(1, Math.round(duration * rate));
     const trim = clip.duration - duration;
     if (!trim) return clip;
+    const startIn = clip.in + (head !== !!reverse ? clip.sourceDuration - used : 0);
+    const patch = trimmedEffects(head ? trim : 0);
+    if (clip.effects?.freeze !== undefined && patch.effects) {
+      // 变速裁边会舍入源帧，按渲染器实际取样反推新的片段内位置。
+      const source =
+        clip.in + Math.floor((clip.effects.freeze * clip.sourceDuration) / clip.duration) - startIn;
+      const local = Math.ceil((source * duration) / used);
+      patch.effects.freeze = Math.floor((local * used) / duration) === source ? local : -1;
+    }
     return {
       ...clip,
       duration,
       sourceDuration: used,
       start: clip.start + (head ? trim : 0),
-      in: clip.in + (head !== !!reverse ? clip.sourceDuration - used : 0),
+      in: startIn,
       fade_in: head ? 0 : Math.min(clip.fade_in, duration),
       fade_out: head ? Math.min(clip.fade_out, duration) : 0,
-      ...(head &&
-        clip.effects?.keyframes && {
-          effects: { ...clip.effects, keyframeOffset: (clip.effects.keyframeOffset ?? 0) + trim },
-        }),
+      ...patch,
     };
   }
   const headroom = reverse || asset?.kind === 'image' ? Math.max(0, available - clip.duration) : clip.in;
   if (mode === 'transition') {
-    if (clip.sourceDuration !== undefined) return clip;
-    // 延长叠化只借用当前片段前方真实存在的素材，保留片尾、后续镜头和字幕的位置。
-    const before = timeline.clips
-      .filter((item) => item.track === clip.track && item.start < clip.start)
-      .sort((a, b) => b.start - a.start);
-    const previous = before[0];
-    if (!previous || previous.start + previous.duration !== clip.start + clip.fade_in) return clip;
-    const first = Math.max(
-      previous.start + 1,
-      before[1] ? before[1].start + before[1].duration : 0,
-      clip.start - headroom
+    const range = transitionRange(timeline, clip, map, asset, 'extend');
+    if (range.cut === undefined || !range.overlap || range.minimum > range.maximum) return clip;
+    const frames = Math.max(range.minimum, Math.min(range.maximum, range.overlap - change));
+    if (frames === range.overlap) return clip;
+    const { timing, effects } = transitionPatch(
+      range,
+      frames,
+      frames ? (clip.effects?.transition ?? 'dissolve') : undefined
     );
-    const shift = Math.max(first - clip.start, Math.min(clip.fade_in, change));
-    return {
-      ...clip,
-      start: clip.start + shift,
-      in: asset?.kind === 'image' || reverse ? clip.in : clip.in + shift,
-      duration: clip.duration - shift,
-      fade_in: clip.fade_in - shift,
-    };
+    return { ...clip, ...timing, effects: mergeEffects(clip.effects, effects) };
   }
   if (mode === 'left') {
     const shift = Math.max(-Math.min(headroom, clip.start), Math.min(clip.duration - 1, change));
@@ -224,9 +241,7 @@ export function adjustClip(
       start: clip.start + shift,
       in: asset?.kind === 'image' || reverse ? clip.in : clip.in + shift,
       duration: clip.duration - shift,
-      ...(clip.effects?.keyframes && {
-        effects: { ...clip.effects, keyframeOffset: (clip.effects.keyframeOffset ?? 0) + shift },
-      }),
+      ...trimmedEffects(shift),
       fade_in: 0,
       fade_out: Math.min(clip.fade_out, clip.duration - shift),
     };
@@ -239,6 +254,7 @@ export function adjustClip(
   return {
     ...clip,
     in: reverse ? clip.in + clip.duration - duration : clip.in,
+    ...trimmedEffects(0),
     duration,
     fade_out: 0,
     fade_in: Math.min(clip.fade_in, duration),

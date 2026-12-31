@@ -127,3 +127,47 @@ test('降噪同义表达和常用画幅写法会保留用户指定的处理方�
     shotSeconds: 3,
   });
 });
+
+test('查找高光、精彩片段仅返回搜索参数，明确要求剪成高光才会组接主轨', () => {
+  assert.deepEqual(localInstruction('帮我找一下高光镜头'), { mode: 'search', query: '高光' });
+  assert.deepEqual(localInstruction('搜索「舞台」的高光片段'), { mode: 'search', query: '舞台' });
+  assert.deepEqual(localInstruction('找出「舞台」剪成 15 秒高光'), {
+    mode: 'highlights',
+    query: '舞台',
+    targetSeconds: 15,
+  });
+});
+test('保留原样的标题和跟踪标签，不吞掉与标题同名的镜头描述', () => {
+  assert.deepEqual(localInstruction('从「海岸」剪成 15 秒高光，标题「海岸」'), {
+    mode: 'highlights',
+    query: '海岸',
+    title: '海岸',
+    targetSeconds: 15,
+  });
+  assert.deepEqual(localInstruction('标题「Ａ班 ①：初见」'), { mode: 'finish', title: 'Ａ班 ①：初见' });
+  assert.deepEqual(localInstruction('给人物加跟踪标签「选手①」'), {
+    mode: 'subject',
+    effect: 'track_label',
+    text: '选手①',
+  });
+  assert.throws(() => localInstruction('标题「旅行日记，生成高光'));
+});
+test('画幅转换可以同时写方向和比例，矛盾方向、多个要求或否定不能变成编辑', () => {
+  assert.deepEqual(localInstruction('把 16:9 横屏转成 9:16 竖屏，平稳跟随'), {
+    mode: 'finish',
+    ratio: '9:16',
+    pace: 'steady',
+  });
+  assert.deepEqual(localInstruction('横版 16：9 改成竖版 4：5'), { mode: 'finish', ratio: '4:5' });
+  for (const phrase of [
+    '9:16 横屏',
+    '做 16:9 竖屏版',
+    '别转竖屏',
+    '不加字幕',
+    '别剪成高光',
+    '不要加标题，暖色调',
+    '剪成15秒高光，每镜2秒，每段4秒',
+    '做成暖色和冷色两种版本',
+  ])
+    assert.throws(() => localInstruction(phrase), phrase);
+});

@@ -1,7 +1,12 @@
 // 词级语义候选：只使用本机可信词时码，验证保护词并生成可试听的多轨副本。
 import { timelineFrames, type Timeline } from './timeline.ts';
 import type { TimelineSpeech } from './timelineSpeech.ts';
-import { cutTimelineRanges, shiftLanguageCaptions, type FrameRange } from './multitrack.ts';
+import {
+  cutTimelineRanges,
+  shiftLanguageCaptions,
+  shiftProgramPoints,
+  type FrameRange,
+} from './multitrack.ts';
 import { normalizeCaptions, type Caption, type Editing } from '../../renderer/runtime/editing.js';
 
 export const SEMANTIC_REASONS = ['filler', 'retake', 'repetition', 'tangent'] as const;
@@ -504,15 +509,19 @@ export function planSemanticEdits(
     outputFrame: mapFrame(cut.start, ranges),
   }));
   return {
-    timeline: {
-      ...timeline,
-      clips: shifted.clips,
-      ...(shifted.tracks && { tracks: shifted.tracks }),
-      ...(shifted.master && { master: shifted.master }),
-      ...(shifted.nested && { nested: shifted.nested }),
-      ...(shifted.graphics && { graphics: shifted.graphics }),
-      ...(shifted.adjustments && { adjustments: shifted.adjustments }),
-    },
+    timeline: shiftProgramPoints(
+      {
+        ...timeline,
+        clips: shifted.clips,
+        ...(shifted.tracks && { tracks: shifted.tracks }),
+        ...(shifted.master && { master: shifted.master }),
+        ...(shifted.nested && { nested: shifted.nested }),
+        ...(shifted.graphics && { graphics: shifted.graphics }),
+        ...(shifted.adjustments && { adjustments: shifted.adjustments }),
+      },
+      ranges,
+      frames
+    ),
     editing: {
       ...editing,
       ...shiftLanguageCaptions(editing, ranges, timeline.fps),

@@ -2,6 +2,7 @@
 import {
   cutTimelineRanges,
   shiftLanguageCaptions,
+  shiftProgramPoints,
   shiftMix,
   mainAudioClips,
   mapCaptionTime,
@@ -128,7 +129,7 @@ export function planRipple(
     }
   }
   const primary = main === track || (!!main && moving.has(main.id) && later.has(main.id));
-  const next = { ...timeline };
+  let next = { ...timeline };
   let result = editing;
   let shifted = 0;
   let removed = 0;
@@ -194,21 +195,9 @@ export function planRipple(
       // 待核对的旧来源可能恰与连续波纹的中间结果一致，不得据此恢复核对状态。
       else if (retainedVoice || timeline.transcriptSource === nextSource) delete next.transcriptSource;
     }
-    const shift = (frame: number) => (frame <= start ? frame : Math.max(start, frame - frames));
     if (next.clips.length + (next.nested?.length ?? 0) > timelineLimits.clips)
       throw Error('剪辑后会超过 1000 个片段，请减少选区。');
-    const total = timelineFrames(next);
-    if (timeline.markers)
-      next.markers = timeline.markers.map((marker) => ({
-        ...marker,
-        frame: Math.min(total - 1, shift(marker.frame)),
-      }));
-    if (timeline.inFrame !== undefined) next.inFrame = shift(timeline.inFrame);
-    if (timeline.outFrame !== undefined) next.outFrame = Math.min(total, shift(timeline.outFrame));
-    if ((next.inFrame ?? 0) >= (next.outFrame ?? total)) {
-      delete next.inFrame;
-      delete next.outFrame;
-    }
+    next = shiftProgramPoints(next, [{ start, end }], timelineFrames(next));
   } else {
     Object.assign(next, shiftMix(timeline, [{ start, end }], moving, false));
     next.clips = clips

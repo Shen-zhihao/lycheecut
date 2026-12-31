@@ -5,6 +5,27 @@ import { cleanMembership } from '@/pages/smartEdit/lib/clipCollections';
 import { mergeEffects } from '@/pages/smartEdit/components/MultitrackProperties/lib/effectGroups';
 import { checkClip, selectedClips, type ClipProject } from './selection.ts';
 
+// 保存重开会重新构造取景轨迹、调色和蒙版对象。参数按内容比较，保留关键帧和顶点顺序。
+function sameEffect(left: unknown, right: unknown): boolean {
+  if (left === right) return true;
+  if (!left || !right || typeof left !== 'object' || typeof right !== 'object') return false;
+  if (Array.isArray(left) || Array.isArray(right))
+    return (
+      Array.isArray(left) &&
+      Array.isArray(right) &&
+      left.length === right.length &&
+      left.every((entry, index) => sameEffect(entry, right[index]))
+    );
+  const entries = Object.entries(left);
+  return (
+    entries.length === Object.keys(right).length &&
+    entries.every(
+      ([key, value]) =>
+        Object.hasOwn(right, key) && sameEffect(value, (right as Record<string, unknown>)[key])
+    )
+  );
+}
+
 function compatibleEffects(left: TimelineClip, right: TimelineClip) {
   const before = left.effects ?? {};
   const after = right.effects ?? {};
@@ -12,12 +33,14 @@ function compatibleEffects(left: TimelineClip, right: TimelineClip) {
   // 局部曲线和定格按片段重算。分割则为连续运动记下了原长度与各自的偏移。
   if (before.freeze !== undefined || before.speedRamp || (before.ramp && before.ramp !== 'normal'))
     return false;
+  // 区域蒙版按片段局部帧播放，不能像按源帧存储的取景轨迹一样直接取第一段。
+  if (before.regionMask?.keyframes?.length || after.regionMask?.keyframes?.length) return false;
   const moving = before.motion && before.motion !== 'still';
   if (moving && (!before.motionLength || (before.motionOffset ?? 0) + left.duration !== after.motionOffset))
     return false;
   if (before.keyframes || after.keyframes) {
     if ((before.keyframeOffset ?? 0) + left.duration !== (after.keyframeOffset ?? 0)) return false;
-    if (JSON.stringify(before.keyframes) !== JSON.stringify(after.keyframes)) return false;
+    if (!sameEffect(before.keyframes, after.keyframes)) return false;
   }
   const keys = Object.keys({ ...before, ...after }) as (keyof ClipEffects)[];
   return keys.every((key) => {
@@ -37,15 +60,7 @@ function compatibleEffects(left: TimelineClip, right: TimelineClip) {
     if (key === 'keyframes' || key === 'keyframeOffset') return true;
     if (key === 'audioIn' || key === 'audioOut' || key === 'transition' || (key === 'motionOffset' && moving))
       return true;
-    if (before[key] === after[key]) return true;
-    if (key !== 'lut' || !before.lut || !after.lut) return false;
-    const lut = after.lut;
-    return (
-      before.lut.name === lut.name &&
-      before.lut.size === lut.size &&
-      before.lut.values.length === lut.values.length &&
-      before.lut.values.every((value, index) => value === lut.values[index])
-    );
+    return sameEffect(before[key], after[key]);
   });
 }
 
