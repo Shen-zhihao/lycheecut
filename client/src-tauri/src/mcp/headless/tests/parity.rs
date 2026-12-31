@@ -28,6 +28,165 @@ fn wait_idle(
 }
 
 #[test]
+fn story_finish_uses_real_worker_and_keeps_shots_out_of_receipts_and_review() {
+    let (root, source, mut grant, _) = import_case();
+    let config = root.config();
+    let path = source.0.join("private-video.mp4");
+    assert!(std::process::Command::new("ffmpeg")
+        .args([
+            "-nostdin",
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=size=320x180:rate=30:duration=1",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=440:duration=1",
+            "-c:v",
+            "libx264",
+            "-c:a",
+            "aac",
+        ])
+        .arg(&path)
+        .status()
+        .unwrap()
+        .success());
+    let mut projects = projects::Projects::default();
+    let created = invoke(
+        &mut projects,
+        &config,
+        &grant,
+        "create_project",
+        json!({"name":"finish","operationId":Uuid::new_v4()}),
+    )
+    .unwrap();
+    let imported = import_and_wait(
+        &mut projects,
+        &grant,
+        &config,
+        &created["snapshotId"],
+        &[path],
+    );
+    let saved = invoke(
+        &mut projects,
+        &config,
+        &grant,
+        "request_save_project",
+        json!({"snapshotId":imported["snapshotId"],"operationId":Uuid::new_v4()}),
+    )
+    .unwrap();
+    let snapshot = &saved["snapshotId"];
+    let name = "preview_story_edit";
+    let request = json!({"snapshotId":snapshot,"operationId":Uuid::new_v4(),"mode":"finish","title":"本地片头","audio":"speech"});
+    grant.processing = true;
+    grant.script = true;
+    grant.preview = true;
+    for missing in ["edit", "processing", "script", "preview"] {
+        let mut limited = grant.clone();
+        let expected = match missing {
+            "edit" => {
+                limited.edit = false;
+                "edit_not_granted"
+            }
+            "processing" => {
+                limited.processing = false;
+                "processing_not_granted"
+            }
+            "script" => {
+                limited.script = false;
+                "script_not_granted"
+            }
+            _ => {
+                limited.preview = false;
+                "preview_not_granted"
+            }
+        };
+        assert!(!projects.actions(&limited, &config).contains(&name));
+        assert_eq!(
+            invoke(&mut projects, &config, &limited, name, request.clone()),
+            Err(expected)
+        );
+    }
+    assert!(projects.actions(&grant, &config).contains(&name));
+    let workflows = invoke(
+        &mut projects,
+        &config,
+        &grant,
+        "list_edit_workflows",
+        json!({"snapshotId":snapshot}),
+    )
+    .unwrap();
+    assert!(workflows["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|card| card["actions"] == json!([name])));
+    let mut invalid = request.clone();
+    invalid["indexJobId"] = json!(Uuid::new_v4());
+    assert_eq!(
+        invoke(&mut projects, &config, &grant, name, invalid),
+        Err("invalid_input")
+    );
+    let task = media_result(&mut projects, &grant, &config, name, request.clone());
+    assert_eq!(task["name"], name);
+    assert_eq!(task["frames"], 30);
+    assert_eq!(task["sourceFrames"], 30);
+    assert_eq!(task["cuts"], json!([]));
+    let details = json!({"snapshotId":snapshot,"candidateId":task["candidateId"]});
+    let summary = invoke(
+        &mut projects,
+        &config,
+        &grant,
+        "get_candidate_summary",
+        details.clone(),
+    )
+    .unwrap();
+    assert_eq!(summary["changeCount"], task["changes"]);
+    assert_eq!(summary["affectedTracks"], json!(["V1", "主输出", "图文"]));
+    assert!(summary.get("shots").is_none());
+    assert_eq!(summary["status"], "previewing");
+    let review = invoke(
+        &mut projects,
+        &config,
+        &grant,
+        "review_edit",
+        details.clone(),
+    )
+    .unwrap();
+    assert_eq!(review["canRequestApply"], false);
+    assert!(review.get("shots").is_none() && task.get("shots").is_none());
+    for response in [task, summary, review] {
+        for private in ["本地片头", "private-video", "asset_", "sha256", "/private/"] {
+            assert!(!response.to_string().contains(private));
+        }
+    }
+    grant.script = false;
+    assert_eq!(
+        invoke(&mut projects, &config, &grant, name, request),
+        Err("script_not_granted")
+    );
+    assert_eq!(
+        invoke(
+            &mut projects,
+            &config,
+            &grant,
+            "get_candidate_summary",
+            details.clone()
+        ),
+        Err("script_not_granted")
+    );
+    grant.script = true;
+    grant.preview = false;
+    assert_eq!(
+        invoke(&mut projects, &config, &grant, "review_edit", details),
+        Err("preview_not_granted")
+    );
+}
+
+#[test]
 fn project_action_replay_is_scoped_and_copy_does_not_switch_projects() {
     let root = Workspace::new();
     let config = root.config();

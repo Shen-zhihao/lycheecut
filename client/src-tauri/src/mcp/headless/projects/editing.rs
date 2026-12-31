@@ -19,10 +19,13 @@ mod montage;
 mod parity;
 mod queries;
 mod semantic;
+mod story;
 mod vision;
 
 struct Candidate {
     montage: Option<montage::Mapping>,
+    // 仅摘要可以读取选镜依据。任务回执和审阅结果共用 summary。
+    story_shots: Option<Vec<story::Shot>>,
     read_until: u64,
     read_all: bool,
     id: Uuid,
@@ -34,6 +37,32 @@ struct Candidate {
     preview: Option<Preview>,
     reviewed: bool,
 }
+
+pub(super) fn require_story_access(grant: &Grant) -> Result<(), &'static str> {
+    if !grant.edit {
+        return Err("edit_not_granted");
+    }
+    if !grant.processing {
+        return Err("processing_not_granted");
+    }
+    if !grant.script {
+        return Err("script_not_granted");
+    }
+    if !grant.preview {
+        return Err("preview_not_granted");
+    }
+    Ok(())
+}
+
+impl Candidate {
+    fn require_access(&self, grant: &Grant) -> Result<(), &'static str> {
+        if self.story_shots.is_some() {
+            require_story_access(grant)?;
+        }
+        Ok(())
+    }
+}
+
 struct Output {
     reused: bool,
     id: Uuid,
@@ -110,7 +139,7 @@ impl Editing {
             ..Self::default()
         }
     }
-    fn current(&mut self, args: &Value) -> Result<&mut Candidate, &'static str> {
+    fn current(&mut self, args: &Value, grant: &Grant) -> Result<&mut Candidate, &'static str> {
         let id = uuid(&args["candidateId"])?;
         if self
             .candidate
@@ -119,10 +148,13 @@ impl Editing {
         {
             self.candidate = None;
         }
-        self.candidate
+        let candidate = self
+            .candidate
             .as_mut()
             .filter(|candidate| candidate.id == id)
-            .ok_or(STALE)
+            .ok_or(STALE)?;
+        candidate.require_access(grant)?;
+        Ok(candidate)
     }
 }
 
@@ -179,6 +211,26 @@ impl Active {
             &["read_timeline", "preview_splits"],
         );
         offer(
+            "story-edit",
+            "高光与空镜",
+            "先分析授权画面，再用当前快照的索引任务号预演高光粗剪。已有主画面时也可按文稿或描述配空镜。",
+            "hasVideo",
+            &["analyze_scenes", "preview_story_edit"],
+        );
+        if self.document.timeline().is_ok_and(|timeline| {
+            timeline["clips"]
+                .as_array()
+                .is_some_and(|clips| !clips.is_empty())
+        }) {
+            offer(
+                "story-finish",
+                "成片收尾",
+                "用 finish 预演包装、调色、混音或画幅重构，按需指定一项或多项。",
+                "hasVideo",
+                &["preview_story_edit"],
+            );
+        }
+        offer(
             "review-video",
             "审片",
             "核对工程中的镜头、字幕、实录疑点和未检查项。",
@@ -223,7 +275,7 @@ impl Active {
                 Ok(json!({"transcriptId":id,"captionCount":count}))
             }
             "render_preview" => {
-                let candidate = self.editing.current(args)?;
+                let candidate = self.editing.current(args, grant)?;
                 let evidence = product.evidence()?;
                 if candidate.summary["frames"] != evidence.frames
                     || !evidence.matches(&product.movie())
@@ -342,7 +394,15 @@ impl Active {
                 Ok(info)
             }
             _ => {
-                let document = self.document.candidate(&product.data)?;
+                let (document, story_shots) = if action == "preview_story_edit" {
+                    require_story_access(grant)?;
+                    let (document, shots) = story::candidate(self, args, &product.data, config)?;
+                    check()?;
+                    self.document.require_current(config, &grant.owner)?;
+                    (document, Some(shots))
+                } else {
+                    (self.document.candidate(&product.data)?, None)
+                };
                 let id = Uuid::new_v4();
                 let summary = json!({"candidateId":id,"frames":product.data["frames"].as_u64().ok_or(VERIFY)?,
                     "sourceFrames":product.data["sourceFrames"].as_u64().ok_or(VERIFY)?,
@@ -355,6 +415,7 @@ impl Active {
                 }
                 self.editing.candidate = Some(Candidate {
                     montage: None,
+                    story_shots,
                     read_until: 0,
                     read_all: false,
                     id,
@@ -442,7 +503,7 @@ impl Projects {
             .editing
             .candidate
             .as_ref()
-            .filter(|c| Instant::now() < c.expires)
+            .filter(|c| Instant::now() < c.expires && c.require_access(grant).is_ok())
         {
             actions.extend(["get_candidate_summary", "review_edit"]);
             if candidate.montage.is_some() {
@@ -482,6 +543,9 @@ impl Projects {
             }
             if has_clips {
                 actions.extend(["preview_subject", "preview_reframe"]);
+            }
+            if grant.script && (has_clips || active.editing.vision.index.is_some()) {
+                actions.push("preview_story_edit");
             }
         }
         if active.sources.is_some() && grant.source.is_some() {
@@ -537,7 +601,7 @@ impl Projects {
             .editing
             .candidate
             .as_ref()
-            .filter(|candidate| Instant::now() < candidate.expires)
+            .filter(|c| Instant::now() < c.expires && c.require_access(grant).is_ok())
         {
             if candidate.preview.is_some() && active.editing.output.is_none() {
                 actions.push("review_montage");
@@ -691,6 +755,11 @@ impl Projects {
         }
         let mut vision_source = None;
         let edit_options = match name {
+            "preview_story_edit" => {
+                let (options, source) = story::prepare(active, args, config)?;
+                vision_source = Some(source);
+                Some(options)
+            }
             "preview_subject" | "preview_reframe" | "analyze_scenes" | "search_assets" => {
                 let (options, source) = vision::prepare(active, name, args, grant, config)?;
                 vision_source = source;
@@ -719,13 +788,13 @@ impl Projects {
                 if grant.source.is_none() {
                     return Err("source_not_granted");
                 }
-                let candidate = editing.current(args)?;
+                let candidate = editing.current(args, grant)?;
                 let mapping = candidate.montage.as_ref().ok_or(STALE)?;
                 return mapping.read(args);
             }
             "review_edit" => {
                 fields(args, &["snapshotId", "candidateId"])?;
-                let candidate = editing.current(args)?;
+                let candidate = editing.current(args, grant)?;
                 let ready = candidate
                     .preview
                     .as_ref()
@@ -740,7 +809,7 @@ impl Projects {
             }
             "read_preview" => {
                 fields(args, &["snapshotId", "candidateId", "previewId", "offset"])?;
-                let candidate = editing.current(args)?;
+                let candidate = editing.current(args, grant)?;
                 if !grant.preview {
                     return Err("preview_not_granted");
                 }
@@ -980,7 +1049,7 @@ impl Projects {
                 options = json!({"indices":indices,"keepMs":keep_ms});
             }
             "preview_timeline" | "preview_splits" | "analyze_scenes" | "search_assets"
-            | "preview_subject" | "preview_reframe" => {
+            | "preview_subject" | "preview_reframe" | "preview_story_edit" => {
                 supplied = vision_source;
                 options = edit_options.ok_or(INVALID)?;
             }
@@ -1012,7 +1081,7 @@ impl Projects {
             }
             "render_preview" => {
                 fields(args, &["snapshotId", "operationId", "candidateId"])?;
-                let candidate = editing.current(args)?;
+                let candidate = editing.current(args, grant)?;
                 if !grant.preview {
                     return Err("preview_not_granted");
                 }
@@ -1049,7 +1118,7 @@ impl Projects {
                 if self.receipts.len() >= 99 {
                     return Err("capacity_exceeded");
                 }
-                let candidate = editing.current(args)?;
+                let candidate = editing.current(args, grant)?;
                 let preview_id = uuid(&args["previewId"])?;
                 let preview = candidate
                     .preview
@@ -1176,7 +1245,11 @@ impl Projects {
         if let Some((_, speech)) = &editing.speech {
             if !matches!(
                 name,
-                "analyze_scenes" | "search_assets" | "preview_subject" | "preview_reframe"
+                "analyze_scenes"
+                    | "search_assets"
+                    | "preview_subject"
+                    | "preview_reframe"
+                    | "preview_story_edit"
             ) {
                 source["speech"] = speech.clone();
             }
@@ -1239,7 +1312,7 @@ impl Projects {
                 Ok(product)
             })?
         } else {
-            Worker::start(name, operation, args, config.clone(), input, check)?
+            Worker::start(name, operation, args, grant, config.clone(), input, check)?
         };
         let payload =
             json!({"operationId":operation,"jobId":worker.job,"name":name,"status":"running"});

@@ -6,7 +6,7 @@
 
 状态查询可等待 0 至 30000 毫秒。桥接按 waitMs 加 5 秒设置单调截止时间。等待期间仍可使用 ping 和工具列表，其他工程请求会立即返回 not_ready。取消等待时，宿主须对原 JSON-RPC 请求发送 notifications/cancelled，并保持 requestId 与原请求编号及其 JSON 类型完全一致。桌面和桥接分别确认取消是否命中原等待。命中时取消通知和已取消的工具请求均不返回响应。若桌面已先完成自然状态回执，则原请求正常返回，迟到的取消不影响后续请求。桌面尚未接入且取消命中时，本轮配对会关闭，用户需重新开启共享。桌面已批准时，取消只结束状态查询，现有授权继续有效。宿主标准输入关闭或桥接进程退出时，本次配对立即关闭。
 
-桌面模式提供 42 项工具，Mac 支持固定连接及一次性配对，Windows 使用固定连接。Mac 独立后台操作请参考 [headless/v1](../headless/v1/README.md)。工具的唯一清单为 [tools.json](tools.json)，输入和拒绝用例见 [examples.json](examples.json)。桌面编译时直接嵌入清单。MCP 使用 [2025-11-25 生命周期](https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle)、[stdio 传输](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports)和[工具调用](https://modelcontextprotocol.io/specification/2025-11-25/server/tools)。操作顺序见[桌面使用说明](../../../docs/智能剪辑/当前能力与运行说明.md#mac-本机-mcp-agent)。
+桌面模式提供 43 项工具，Mac 支持固定连接及一次性配对，Windows 使用固定连接。Mac 独立后台操作请参考 [headless/v1](../headless/v1/README.md)。工具的唯一清单为 [tools.json](tools.json)，输入和拒绝用例见 [examples.json](examples.json)。桌面编译时直接嵌入清单。MCP 使用 [2025-11-25 生命周期](https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle)、[stdio 传输](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports)和[工具调用](https://modelcontextprotocol.io/specification/2025-11-25/server/tools)。操作顺序见[桌面使用说明](../../../docs/智能剪辑/当前能力与运行说明.md#mac-本机-mcp-agent)。
 
 ### 两种启动配置
 
@@ -16,7 +16,7 @@
 
 外部宿主按桌面生成的配置启动当前 LycheeCut 可执行文件。每行一条 UTF-8 JSON-RPC 消息。先发送 `initialize`，确认服务返回的版本受支持后发送 `notifications/initialized`。`tools/list` 仅列静态定义，不暴露任何实际工程数据。当响应含有 `nextCursor` 时，用该值作为 `cursor` 继续发现，直到没有下一页。本机 Agent 自动接入当前工程后直接获得本机模式的完整编辑能力，外部共享仍按 `get_capabilities` 返回的授权动作执行。`get_connection_status` 只返回连接是否等待批准、已批准或不可用。以 `get_capabilities.actions` 确定本连接可用的工具。
 
-`get_connection_status` 仅显示当前配对阶段 `awaiting_approval`、`approved` 或 `unavailable`。可传可选 `waitMs`（0 至 30000）进行一次短时等待，状态变化或超时后返回，连接获批后即使传入 `waitMs` 也立即返回。转写、试剪和导出等耗时任务请按原 `jobId` 间隔查询 `get_job`，不要把连接状态查询作为延时工具。`approved` 后仍须读取 `get_capabilities.actions` 确认当前能力。收到 `awaiting_approval` 时继续等待一次状态变化，不要求用户手动批准。收到 `unavailable` 时暂停工程操作，按下列入口恢复。仅历史核对授权跳过 `get_edit_context`。本轮共 35 项工具。有素材的工程默认只读 6 项，完整时间线获准整片操作后共 31 项，额外授权正文后 34 项，全授权含历史核对为 35 项。空时间线只提供可用的工程、导入、保存和任务核对工具，具体以 `actions` 为准。
+`get_connection_status` 仅显示当前配对阶段 `awaiting_approval`、`approved` 或 `unavailable`。可传可选 `waitMs`（0 至 30000）进行一次短时等待，状态变化或超时后返回，连接获批后即使传入 `waitMs` 也立即返回。转写、试剪和导出等耗时任务请按原 `jobId` 间隔查询 `get_job`，不要把连接状态查询作为延时工具。`approved` 后仍须读取 `get_capabilities.actions` 确认当前能力。收到 `awaiting_approval` 时继续等待一次状态变化，不要求用户手动批准。收到 `unavailable` 时暂停工程操作，按下列入口恢复。仅历史核对授权跳过 `get_edit_context`。工具清单包含所有可发现的动作，实际可用范围随整片编辑、正文和历史核对授权变化。空时间线只提供可用的工程、导入、保存和任务核对工具，具体以 `actions` 为准。
 
 | 工具                    | 读取范围                                                                                                                       |
 | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
@@ -78,7 +78,7 @@ Mac 用户在完整时间线勾选整片授权后，可使用[口播精剪](../.
 - 单独授权正文后，`find_transcript` 搜索当前工程字幕，查询最多 120 个 Unicode 码点，`read_script` 每页最多 5 句。`preview_timeline` 按 `captionId` 预演删句和纠字，音量与空镜按共享 `clipId` 限定。整句删减仅支持无配乐的单主轨。候选标为 `requires_human_review`。
 - `preview_timeline` 的 `cut_words` 按词级时码预演删改。每项为 `{"type":"cut_words","transcriptId":"本次转写编号","reason":"filler|retake|repetition|tangent","wordIds":["w3","w4"]}`，`transcriptId` 必须匹配本轮 `transcribe_media` 生成的实录；词编号必须连续、来自该实录的 `token` 级时码且总计不超过 200 个词；`cut_words` 不能与字幕、音量、空镜或整句删减混批。删除区间联动主轨、其它轨道、字幕和控制点，仅在副本上生效。数字、金额和否定词已标记 `protected`，包含时整批拒绝；落在 `alignment_unchecked` 待核对区间的词段返回 `not_ready`。人名、主动留白和有意重复没有自动删除，桌面会逐刀展示原文、原因和原片/候选试听，桌面改选后旧候选失效。本机 Agent 可直接由 `request_apply_edits` 应用，外部共享仍由用户确认。
 - `review_edit` 读取候选 `candidateId` 的复核结果。保留项带 `reason`，`unverified` 表示原声证据不足，`audio_content` 表示区间内仍有背景声或配乐，`short_pause` 表示可剪静音不足，`clipped` 表示仍有截音风险。`detect_scene_cuts` 读取停顿候选画面疑点，包括黑场、静止、镜头切换、切点画面跳变和疑似短残帧，最多 200 条。画面疑点只供核对，不自动改变切点。通过时码检查不代表已检查烧录遮挡。扩展列表用 `offset`、`limit` 和返回的 `nextOffset` 翻页。
-- `request_apply_edits` 在本机 Agent 模式直接应用，在外部共享模式请求桌面确认。应用后旧快照失效，用新快照核对时间线。`request_export` 可传 `outputPath` 直接导出，本机 Agent 模式不等待桌面选址。外部共享的确认和选址期间状态为 `awaiting_confirmation`，提交本机渲染时才转为 `running`。用最新一次成功导出的 `outputId` 请求 `verify_export`，复读文件比对 SHA-256，返回对应的整片解码证据。
+- `request_apply_edits` 在本机 Agent 模式直接应用，在外部共享模式请求桌面确认。应用后旧快照失效，用新快照核对时间线。`request_export` 可传 `outputPath` 直接导出，本机 Agent 模式不等待桌面选址。只有具备整片编辑授权的固定本机连接可使用指定路径。目标必须是现有目录下尚不存在的绝对 MP4 文件路径。已有文件和符号链接不会被覆盖。复用同一操作号时查原回执，不会再次发布。外部共享的确认和选址期间状态为 `awaiting_confirmation`，提交本机渲染时才转为 `running`。用最新一次成功导出的 `outputId` 请求 `verify_export`，复读文件比对 SHA-256，返回对应的整片解码证据。
 - `request_local_media_import` 仅在 Mac 完整范围整片操作连接可用，允许从空工程申请。输入只有本轮标准 UUID 格式的 `snapshotId`、`operationId`，以及非空且不重复的 `kinds`（`video`、`image`、`audio`）。重复操作号只在同一快照和参数等价时返回原任务。UUID 忽略大小写，类型顺序不影响比较。不要传入路径、文件名、选择范围、授权信息或其他字段。
   - 首次只领取任务，桌面用户再选择文件或文件夹并单独确认。许可可限当前操作，或限本工程本次连接且最长 30 分钟。会话许可允许缩小类型和再次扫描，扩大范围须重新选择。停止本批由桌面控制，外部 `cancel_job` 不适用。
   - 任务等待时为 `awaiting_confirmation`，扫描、复制、登记及核对修改期间为 `running`。仅新增项进入工程素材库。时间线及 `list_assets` 保持原有语义。无新增沿用快照，有新增时须完成共享快照更新才会成功。重新取得快照后按原操作号查询，勿重复提交。
@@ -90,6 +90,8 @@ Mac 用户在完整时间线勾选整片授权后，可使用[口播精剪](../.
 异步操作传独立 UUID 作为 `operationId`。按 `jobId` 调用 `get_job`，按 `operationId` 调用 `get_operation`，或用 `list_jobs` 查看当前连接内的记录。同号同参返回原任务。同号异参拒绝。结果不明时核对原操作，不自动重放。`cancel_job` 可取消转写和停顿试剪；`preview_caption_style` 与 `preview_transcript_edits` 只提交同步候选，不成为可取消的媒体任务。每个连接最多 100 次操作，同时仅一个任务，关闭清空连接内任务和候选引用。客户端断开不会撤销用户已经确认启动的文件导出。
 
 ## 本机画面分析与重构
+
+工作区可复用源内容、授权区间、时基、模型和分析版本一致的本机索引。复用缓存仍需为当前快照重新调用 `analyze_scenes`，并使用该次返回的任务号。旧任务号不能跨快照读取内容。可以在桌面「工作区 → 组件管理 → 语义索引缓存」单独清理。
 
 以下五项工具都使用当前工程快照。它们只读取本机已安装的模型，不会自动下载、请求云端模型或接受调用方指定的模型文件。可先在「工作区 → 组件管理」下载所需模型。模型输出仅作复查线索，不据此推断身份。
 
@@ -106,6 +108,46 @@ Mac 用户在完整时间线勾选整片授权后，可使用[口播精剪](../.
 桌面 MCP 需要整片编辑授权。使用 `read_timeline` 与 `list_assets` 取得临时编号。仅可见视频轨实际使用的区间参与分析，隐藏轨、禁用片段、仅有声音的引用和未上轨的素材不自动共享。要查找未上轨的整个素材库，请用桌面「素材」面板。
 
 除分页读取外，任务传独立的 `operationId`，用 `get_job` 查询或 `cancel_job` 取消。两个 `preview_` 工具仅生成候选。取回 `candidateId` 后在桌面播放复查，使用 `review_edit` 检查可应用状态。用户确认后按原流程申请应用、保存。重新获取快照再继续。
+
+## 高光粗剪、配空镜与成片收尾
+
+调用 `preview_story_edit` 前先确认 `get_capabilities.actions` 已列出该工具。需要整片编辑和正文授权，并须能够在桌面预览候选。选镜只使用可见视频轨实际使用的源区间，不能借助索引读取隐藏轨、禁用片段或未上轨素材。只用本机已安装的模型，缺少时由用户在组件管理中按需安装，MCP 不自动下载。处理单个主体或手动构图仍使用 `preview_subject` 或 `preview_reframe`。
+
+请求为对象，必填当前 `snapshotId`、新的 `operationId` 和 `mode`。两个编号均为 UUID。不接受额外字段、路径、模型参数或授权开关。
+
+- `highlights` 按检索相关性选镜，去重后按节奏组接高光粗剪。可传整数 `targetSeconds`（1 至 600 秒）和 `order`（`relevance` 按相关性、`source` 按素材原顺序）。主轨存在复杂冲突时明确拒绝，保留原剪辑。
+- `broll` 按文稿或查询为时间线配空镜，不接受 `targetSeconds` 或 `order`。未传 `query` 时优先使用已核对的工程字幕，其次使用当前快照内已核实的本轮转写。借用转写不会写入字幕，镜头依据仍为 `caption`，摘要不含正文。
+- `finish` 在现有剪辑上收尾，至少传入 `style`、`title`、`look`、`audio`、`ratio` 中的一项。不接受 `indexJobId`、`query`、`shotSeconds`、`targetSeconds` 或 `order`。
+
+高光与空镜必须传 `indexJobId`，使用当前快照下最近一次成功的 `analyze_scenes` 任务号 `jobId`（UUID）。不能使用 `search_assets` 的任务号或旧索引。可传 `query`（1 至 120 个 Unicode 码点）和整数 `shotSeconds`（1 至 12 秒）。
+
+三种模式都可选包装风格 `style`（`clean`、`cinema`、`lively`）、标题 `title`（1 至 60 个 Unicode 码点）、调色 `look`（`neutral`、`cinema`、`warm`、`cool`、`mono`）、音频 `audio`（`speech`、`balanced`）和画幅 `ratio`（9:16、16:9、3:4、4:3、1:1、4:5）。只有传了画幅才能指定 `detector`（`portrait`、`object`）和跟随速度 `pace`（`steady`、`normal`、`fast`）。查询和标题不能全为空白或含控制字符。标题只在本机用于包装，不发送给上游模型。
+
+[examples.json](./examples.json) 中将海边日落剪成竖屏高光。只做收尾时可按下例提交，实际调用请替换两个 UUID。
+
+```json
+{
+  "snapshotId": "11111111-1111-4111-8111-111111111111",
+  "operationId": "f17e4000-aaaa-4000-8888-000000000006",
+  "mode": "finish",
+  "style": "clean",
+  "title": "海边一刻",
+  "look": "warm",
+  "audio": "balanced",
+  "ratio": "9:16",
+  "pace": "steady"
+}
+```
+
+任务回执沿用 `preview_reframe`。传入 `jobId` 可调用 `get_job` 查询或 `cancel_job` 取消。也可用原 `operationId` 调用 `get_operation`，或用 `list_jobs` 分页核对。
+
+成功后用本次 `candidateId` 和快照调用 `get_candidate_summary`。可选的 `shots` 最多 100 项，旧候选可省略。每项只含以下五个必填字段，三个帧号均为 30 fps 非负安全整数。
+
+- `assetId` 取本端 `list_assets` 公开的临时编号。
+- `startFrame` 和 `endFrame` 标出源帧半开区间 `[startFrame, endFrame)`，`timelineFrame` 是该镜头在成片时间线的起点。
+- `reason` 为 `query`（查询匹配）、`caption`（文稿匹配）或 `diversity`（补充不同画面）。
+
+摘要不返回标题、查询、正文或路径。在桌面播放并用 `review_edit` 复核，确认后按原流程申请应用。该任务只在当前连接内核对，不提供跨连接历史回执。
 
 ## 视觉预演
 

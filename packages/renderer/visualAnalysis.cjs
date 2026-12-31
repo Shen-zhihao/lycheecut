@@ -4,6 +4,7 @@ const { spawn } = require('node:child_process');
 const { once } = require('node:events');
 const { probeSource } = require('./analysis-video.cjs');
 const { openVision } = require('./visionInference.cjs');
+const { snapshotSceneSource, reuseSceneIndex } = require('./sceneIndexCache.cjs');
 const { trackSubject } = require('./runtime/subjectTracking.js');
 const { validateSubjectMask, decodeSubjectFrame, encodeSubjectFrame } = require('./runtime/subjectMask.js');
 const { planFraming } = require('./runtime/autoReframe.js');
@@ -26,7 +27,7 @@ function validateRequest(asset, request) {
   const allowed = {
     dimensions: [],
     scenes: ['ranges'],
-    search: ['query'],
+    search: ['query', 'queries'],
     subject: ['start', 'frames', 'anchor', 'detector', 'region'],
     reframe: ['start', 'frames', 'pace', 'detector', 'mask'],
   };
@@ -38,14 +39,15 @@ function validateRequest(asset, request) {
   )
     throw Error('invalid_input');
   if (type === 'search') {
-    if (
-      typeof request.query !== 'string' ||
-      !request.query.trim() ||
-      [...request.query].length > 120 ||
-      /\p{Cc}/u.test(request.query)
-    )
-      throw Error('invalid_input');
-    return;
+    const single = Object.hasOwn(request, 'query');
+    if (single === Object.hasOwn(request, 'queries')) throw Error('invalid_input');
+    const queries = single ? [request.query] : request.queries;
+    if (!Array.isArray(queries) || !queries.length || queries.length > 20) throw Error('invalid_input');
+    for (const query of queries) {
+      if (typeof query !== 'string' || !query.trim() || [...query].length > 120 || /\p{Cc}/u.test(query))
+        throw Error('invalid_input');
+    }
+    return queries;
   }
   if (!asset || !['video', 'image'].includes(asset.kind) || typeof asset.path !== 'string' || !asset.path)
     throw Error('invalid_input');
@@ -151,7 +153,7 @@ async function* readFrames(asset, range, signal) {
   try {
     for await (const chunk of processFrame.stdout) {
       signal.throwIfAborted();
-      for (let pos = 0; pos < chunk.length; ) {
+      for (let pos = 0; pos < chunk.length;) {
         const bytes = Math.min(size - used, chunk.length - pos);
         chunk.copy(buffer, used, pos, pos + bytes);
         used += bytes;
@@ -190,16 +192,33 @@ function pictureChange(previous, rgb) {
   }
   return difference / count > 42 && changed / count > 0.36;
 }
-async function sceneIndex(asset, request, model, signal, progress) {
+async function sceneIndex({ path, kind, sha256 }, request, { root, signal, progress, session, download }) {
+  // 异步读取前固定本次已校验的素材和授权范围，避免调用方切换选区后混用。
+  const asset = { path, kind, sha256 };
   const { fps } = request;
-  const still = asset.kind === 'image';
-  const info = still
-    ? { duration: 5, inputOffset: 0 }
-    : await probeSource(asset.path, signal, { editingSource: true });
-  const seconds = info.duration;
-  const count = Math.floor(seconds * fps + 0.01);
+  const requestedRanges = request.ranges?.map(({ start, end }) => ({ start, end }));
+  const snapshot = await snapshotSceneSource(asset, signal);
+  const info =
+    kind === 'image'
+      ? { duration: 5, inputOffset: 0 }
+      : await probeSource(path, signal, { editingSource: true });
+  snapshot.assertCurrent();
+  const { duration, inputOffset = 0 } = info;
+  const count = Math.floor(duration * fps + 0.01);
   if (!Number.isSafeInteger(count) || count < 1 || count > 3600 * fps) throw Error('invalid_input');
-  const ranges = request.ranges ?? [{ start: 0, end: count }];
+  const ranges = requestedRanges ?? [{ start: 0, end: count }];
+  if (ranges.at(-1).end > count) throw Error('snapshot_stale');
+  const scope = { fps, frames: count, ranges, inputOffset, snapshot };
+  return reuseSceneIndex(asset, scope, signal, progress, async () => {
+    const model = session ?? (await openVision(root, 'vision-scenes', signal, download));
+    try {
+      return await describeScenes(asset, fps, ranges, inputOffset, model, signal, progress);
+    } finally {
+      if (!session) await model.close();
+    }
+  });
+}
+async function describeScenes(asset, fps, ranges, inputOffset, model, signal, progress) {
   const total = ranges.reduce((sum, range) => sum + range.end - range.start, 0);
   const step = Math.max(1, Math.round(fps / 4), Math.ceil(total / 480));
   const scenes = [];
@@ -214,18 +233,18 @@ async function sceneIndex(asset, request, model, signal, progress) {
         ? [middle]
         : [group[Math.floor(group.length * 0.15)], middle, group[Math.floor(group.length * 0.85)]];
     const description = await model.describe(frames.map((sample) => sample.rgb));
+    signal.throwIfAborted();
     scenes.push({ startFrame, endFrame, posterFrame: middle.frame, ...description });
     group = [];
     startFrame = endFrame;
   }
   let completed = 0;
   for (const { start, end } of ranges) {
-    if (end > count) throw Error('snapshot_stale');
     startFrame = start;
     previous = undefined;
     for await (const sample of readFrames(
       asset,
-      { fps, start, count: end - start, step, width: 224, height: 224, inputOffset: info.inputOffset },
+      { fps, start, count: end - start, step, width: 224, height: 224, inputOffset },
       signal
     )) {
       if (pictureChange(previous, sample.rgb) || sample.frame - startFrame >= Math.max(fps * 6, step * 4))
@@ -237,7 +256,6 @@ async function sceneIndex(asset, request, model, signal, progress) {
     await record(end);
     completed += end - start;
   }
-  progress(1);
   return { scenes };
 }
 function dimensions(info, detector, small) {
@@ -367,17 +385,32 @@ async function analyzeVisual(
   { signal, root = process.env.LYCHEECUT_VISION_DIR, progress = () => {}, session, download }
 ) {
   signal.throwIfAborted();
-  validateRequest(asset, request);
+  const queries = validateRequest(asset, request);
   if (request.type === 'dimensions') {
     const info = await probeSource(asset.path, signal, { editingSource: true });
     return { width: Math.round(info.width), height: Math.round(info.height) };
   }
   if (request.mask) return reframe(asset, request, undefined, signal, progress);
+  if (request.type === 'scenes')
+    return sceneIndex(asset, request, { root, signal, progress, session, download });
   const id = request.detector ? 'vision-' + request.detector : 'vision-scenes';
   const model = session ?? (await openVision(root, id, signal, download));
   try {
-    if (request.type === 'search') return { feature: (await model.embedText([request.query]))[0] };
-    if (request.type === 'scenes') return await sceneIndex(asset, request, model, signal, progress);
+    if (request.type === 'search') {
+      const features = [];
+      for (let start = 0; start < queries.length; start += 8) {
+        signal.throwIfAborted();
+        const batch = queries.slice(start, start + 8);
+        const result = await model.embedText(batch);
+        signal.throwIfAborted();
+        if (!Array.isArray(result) || result.length !== batch.length) throw Error('not_ready');
+        for (const feature of result) {
+          if (typeof feature !== 'string' || !feature) throw Error('not_ready');
+          features.push(feature);
+        }
+      }
+      return Object.hasOwn(request, 'query') ? { feature: features[0] } : { features };
+    }
     if (request.type === 'subject') return await subjectTrack(asset, request, model, signal, progress);
     return await reframe(asset, request, model, signal, progress);
   } finally {

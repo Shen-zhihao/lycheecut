@@ -11,6 +11,12 @@ export function observeSubject(
 ): SubjectObservation;
 export const trackSubject: typeof observeSubject;
 export function isolateSubject(alpha: Uint8Array, width: number, height: number, region: Region): Uint8Array;
+export function subjectInRegion(
+  alpha: Uint8Array,
+  width: number,
+  height: number,
+  region: Region
+): Uint8Array | undefined;
 export function stabilizeAlpha(
   current: Uint8Array,
   previous: Uint8Array,

@@ -1710,6 +1710,15 @@ function MultitrackWorkspace({
                 previewed={plan}
                 previewReady={canSplit && !switching && Boolean(previewUrl)}
                 selection={assistantSelection}
+                seek={playback.seek}
+                openSource={(source) => {
+                  setSourceSelection(source);
+                  setSourceMonitorOpen(true);
+                  setMonitorView('source');
+                  playback.command('pause');
+                  chooseMode('canvas');
+                  if (!narrow) showLibrary('media');
+                }}
                 locked={busy}
                 previewing={Boolean(plan)}
                 preview={preview}

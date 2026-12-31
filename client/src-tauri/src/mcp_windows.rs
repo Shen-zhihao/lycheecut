@@ -3,8 +3,10 @@
 mod branding;
 #[path = "mcp/desktop_grant.rs"]
 mod desktop_grant;
+mod export_peer;
+pub(crate) use export_peer::ExportPeer;
 
-use crate::{install_settings, storage::StorageState};
+use crate::{install_settings, mcp_export, storage::StorageState};
 use desktop_grant::{
     is_edit, status_result, tool_result, tools, tools_offset, tools_page, Grant, Selection, DENIED,
     INVALID, MAX_BYTES, MAX_ID_BYTES,
@@ -19,7 +21,7 @@ use std::{
     os::windows::io::{FromRawHandle, RawHandle},
     sync::{mpsc, Arc, Mutex, OnceLock},
     thread,
-    time::{Duration, SystemTime},
+    time::{Duration, Instant, SystemTime},
 };
 use tauri::{
     webview::cookie::time::{format_description::well_known::Rfc3339, OffsetDateTime},
@@ -40,6 +42,7 @@ use windows_sys::Win32::{
 const PIPE_PREFIX: &str = r"\\.\pipe\LycheeCut-MCP-";
 const BUILD: &str = env!("CARGO_PKG_VERSION");
 const LOCAL_AGENT_TTL: Duration = Duration::from_secs(24 * 60 * 60);
+const REPLY_TIMEOUT: Duration = Duration::from_secs(35);
 const EXPIRED: &str = "Windows MCP 编辑授权已失效，请重新核对当前工程。";
 const DISCONNECTED: &str = "Windows MCP 后台任务未连接。";
 
@@ -120,11 +123,60 @@ struct EditorControl {
     connection: Uuid,
     writer: File,
     scope: Scope,
+    exports: mcp_export::Requests,
+}
+
+impl EditorControl {
+    fn observe_export(&mut self, call: Uuid, request: &Value, client: Option<Value>) -> bool {
+        if !self.scope.permissions.edit
+            || request["arguments"]["snapshotId"]
+                .as_str()
+                .and_then(|value| Uuid::parse_str(value).ok())
+                != Some(self.scope.snapshot_id)
+        {
+            return false;
+        }
+        let Some(peer) = client
+            .and_then(|value| serde_json::from_value(value).ok())
+            .and_then(|pid| export_peer::authenticated(&self.writer, pid))
+        else {
+            return false;
+        };
+        if mcp_export::observe(
+            Some(&mut self.exports),
+            call,
+            request,
+            Instant::now() + REPLY_TIMEOUT,
+        )
+        .is_err()
+        {
+            return false;
+        }
+        self.exports.bind_peer(call, peer);
+        true
+    }
 }
 
 fn editor_control() -> &'static Mutex<Option<EditorControl>> {
     static CONTROL: OnceLock<Mutex<Option<EditorControl>>> = OnceLock::new();
     CONTROL.get_or_init(|| Mutex::new(None))
+}
+
+pub(crate) fn with_export<T>(
+    _app: &tauri::AppHandle,
+    export: &mcp_export::Scope,
+    action: impl FnOnce(&mut mcp_export::Requests) -> Result<T, String>,
+) -> Result<T, String> {
+    let mut current = editor_control().lock().map_err(|_| EXPIRED)?;
+    let entry = current.as_mut().ok_or(EXPIRED)?;
+    let scope = &entry.scope;
+    if !scope.permits_edit(&export.workspace_id, export.session_id, export.snapshot_id)
+        || scope.project_id != export.project_id
+        || scope.revision != export.revision
+    {
+        return Err(EXPIRED.into());
+    }
+    action(&mut entry.exports)
 }
 
 fn with_media_scope(
@@ -321,7 +373,7 @@ fn editor_result(name: &str, mut result: Value, grant: &Grant) -> Value {
     tool_result(Ok(result))
 }
 
-fn call_result(name: &str, args: &Value, binding: &SharedBinding) -> Value {
+fn call_result(name: &str, args: &Value, binding: &SharedBinding, client: &File) -> Value {
     let call_id = Uuid::new_v4();
     let (sender, receiver) = mpsc::sync_channel(1);
     let (writer, scope) = {
@@ -346,15 +398,18 @@ fn call_result(name: &str, args: &Value, binding: &SharedBinding) -> Value {
     };
 
     // 不持有绑定锁等待编辑器，否则刷新快照和投递回执会相互阻塞。
-    let frame = json!({"kind":"command","callId":call_id,"token":scope.token,
+    let mut frame = json!({"kind":"command","callId":call_id,"token":scope.token,
         "sessionId":scope.session_id,"snapshotId":scope.snapshot_id,
         "request":{"name":name,"arguments":args}});
+    if name == "request_export" && args.get("outputPath").is_some() {
+        frame["exportClient"] = json!(export_peer::client_id(client));
+    }
     let sent = writer
         .lock()
         .is_ok_and(|mut stream| send(&mut *stream, &frame).is_ok());
     drop(writer);
     let result = if sent {
-        receiver.recv_timeout(Duration::from_secs(35)).ok()
+        receiver.recv_timeout(REPLY_TIMEOUT).ok()
     } else {
         None
     };
@@ -450,8 +505,8 @@ fn serve_agent(mut stream: File, binding: SharedBinding) {
     let Ok(reader) = stream.try_clone() else {
         return;
     };
-    serve_requests(reader, &mut stream, |name, arguments| {
-        call_result(name, arguments, &binding)
+    serve_requests(&reader, &mut stream, |name, arguments| {
+        call_result(name, arguments, &binding, &reader)
     });
 }
 fn serve_requests(
@@ -605,20 +660,31 @@ fn read_commands(app: tauri::AppHandle, reader: File, connection: Uuid) {
             break;
         };
         object.remove("token");
-        if stale || app.emit_to("main", "mcp-windows-command", frame).is_err() {
-            let result = json!({"code":if stale {"snapshot_stale"} else {"not_ready"}});
-            if send(
-                &mut entry.writer,
-                &ControlFrame::Reply {
-                    token: scope.token,
-                    call_id,
-                    result,
-                },
-            )
-            .is_err()
-            {
-                break;
-            }
+        let client = object.remove("exportClient");
+        let error = if stale {
+            "snapshot_stale"
+        } else if frame["request"]["name"] == "request_export"
+            && frame["request"]["arguments"].get("outputPath").is_some()
+            && !entry.observe_export(call_id, &frame["request"], client)
+        {
+            DENIED
+        } else if app.emit_to("main", "mcp-windows-command", frame).is_err() {
+            entry.exports.discard(call_id);
+            "not_ready"
+        } else {
+            continue;
+        };
+        if send(
+            &mut entry.writer,
+            &ControlFrame::Reply {
+                token: entry.scope.token,
+                call_id,
+                result: json!({"code":error}),
+            },
+        )
+        .is_err()
+        {
+            break;
         }
     }
     // 老管道读线程退出不能撤销后来连接的工程。
@@ -703,6 +769,9 @@ pub fn bind_mcp_windows(
             *current = None;
             return Err(DISCONNECTED.into());
         }
+        if !scope.same_grant(&entry.scope) || scope.snapshot_id != entry.scope.snapshot_id {
+            entry.exports = mcp_export::Requests::default();
+        }
         entry.scope = scope;
         return Ok(());
     }
@@ -722,6 +791,7 @@ pub fn bind_mcp_windows(
         connection,
         writer,
         scope,
+        exports: mcp_export::Requests::default(),
     });
     thread::spawn(move || read_commands(app, reader, connection));
     Ok(())
@@ -762,6 +832,7 @@ pub fn reply_mcp_windows(
         .as_mut()
         .filter(|entry| entry.scope.live())
         .ok_or(EXPIRED)?;
+    let accepted = mcp_export::accepted_job(&result);
     let reply = ControlFrame::Reply {
         token: entry.scope.token,
         call_id,
@@ -771,6 +842,7 @@ pub fn reply_mcp_windows(
         *current = None;
         return Err(DISCONNECTED.into());
     }
+    entry.exports.confirm(call_id, accepted, Instant::now());
     Ok(())
 }
 

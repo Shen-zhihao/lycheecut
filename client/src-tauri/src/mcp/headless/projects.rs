@@ -101,17 +101,14 @@ impl Active {
     fn shared_assets(
         &self,
         include_library: bool,
-    ) -> Result<Vec<&crate::project::ProjectAsset>, &'static str> {
+    ) -> Result<Vec<(&str, &crate::project::ProjectAsset)>, &'static str> {
         let mut seen = std::collections::HashSet::new();
         let mut assets = Vec::new();
         for clip in self.document.timeline()?["clips"].as_array().ok_or(BUSY)? {
-            let asset = self
-                .document
-                .assets()
-                .get(clip["asset"].as_str().ok_or(BUSY)?)
-                .ok_or(BUSY)?;
+            let slot = clip["asset"].as_str().ok_or(BUSY)?;
+            let asset = self.document.assets().get(slot).ok_or(BUSY)?;
             if seen.insert(&asset.asset_id) {
-                assets.push(asset);
+                assets.push((slot, asset));
             }
         }
         if include_library {
@@ -120,7 +117,7 @@ impl Active {
                     if assets.len() >= 100 {
                         return Err("capacity_exceeded");
                     }
-                    assets.push(asset);
+                    assets.push((slot, asset));
                 }
             }
         }
@@ -132,11 +129,19 @@ impl Active {
         let clips = timeline["clips"].as_array().ok_or(BUSY)?;
         let mut items = Vec::new();
         let mut references = HashMap::new();
-        let assets:Vec<Value>=self.shared_assets(name!="read_timeline")?.into_iter().enumerate().map(|(index,asset)|{
-            let key=format!("{}-{index}",self.snapshot);
-            references.insert(&asset.asset_id,key.clone());
-            json!({"assetId":key,"kind":asset.kind,"duration":asset.duration,"hasAudio":asset.has_audio,"missing":self.document.missing(&asset.asset_id)})
-        }).collect();
+        let assets: Vec<Value> = self
+            .shared_assets(name != "read_timeline")?
+            .into_iter()
+            .enumerate()
+            .map(|(index, (_, asset))| {
+                let key = format!("{}-{index}", self.snapshot);
+                references.insert(&asset.asset_id, key.clone());
+                json!({
+                    "assetId":key,"kind":asset.kind,"duration":asset.duration,
+                    "hasAudio":asset.has_audio,"missing":self.document.missing(&asset.asset_id)
+                })
+            })
+            .collect();
         let tracks = timeline["tracks"].as_array().ok_or(BUSY)?;
         let solo = tracks.iter().any(|row| row["solo"] == true);
         for (index, clip) in clips.iter().enumerate() {
@@ -261,6 +266,7 @@ impl Projects {
             | "search_assets"
             | "preview_subject"
             | "preview_reframe"
+            | "preview_story_edit"
             | "preview_caption_style"
             | "preview_timeline"
             | "preview_transcript_edits"
@@ -539,6 +545,10 @@ impl Projects {
     ) -> Reply {
         if !grant.edit {
             return Err("edit_not_granted");
+        }
+        if name == "preview_story_edit" {
+            // 运行中和已完成的重放都先核对本次授权。
+            editing::require_story_access(grant)?;
         }
         check()?;
         self.finish_media(config, grant, &check)?;

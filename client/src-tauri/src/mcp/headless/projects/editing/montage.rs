@@ -221,6 +221,7 @@ pub(super) fn assemble(
     let id = Uuid::new_v4();
     Ok(Candidate {
         id,
+        story_shots: None,
         document,
         expires: Instant::now() + super::CANDIDATE_TTL,
         visual: None,
@@ -333,7 +334,7 @@ impl Editing {
                 return Err("preview_not_granted");
             }
             let id = uuid(&args["previewId"])?;
-            let candidate = self.current(args)?;
+            let candidate = self.current(args, grant)?;
             if candidate.document.burned_captions() && !grant.script {
                 return Err("script_not_granted");
             }

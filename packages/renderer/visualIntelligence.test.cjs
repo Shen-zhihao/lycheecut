@@ -727,3 +727,96 @@ test('无界面以已保存蒙版为基础修补，逐镜手动取景绕过推�
   assert.deepEqual(reframe.timeline.clips[0].effects.reframe, { points: [{ frame: 15, x: 0.25, y: 0.5 }] });
   assert.equal(reframe.timeline.width / reframe.timeline.height, 4 / 5);
 });
+
+test('竖屏人像漏掉上半身时，用同一模型镜像复核，只合并与原主体相连的区域', async () => {
+  const { refinePortrait } = require('./portraitRefinement.cjs');
+  const width = 64,
+    height = 128;
+  const rgb = new Uint8Array(width * height * 3);
+  const primary = new Uint8Array(width * height);
+  for (let y = 0; y < height; y++)
+    for (let x = 0; x < width; x++) {
+      rgb[(y * width + x) * 3] = x * 4;
+      if (x >= 36 && x < 52 && y >= 72 && y < 120) primary[y * width + x] = 255;
+    }
+  const before = primary.slice();
+  let calls = 0;
+  const segment = async (bytes, w, h) => {
+    calls++;
+    assert.equal(w, h);
+    assert.ok(bytes[0] > 230);
+    assert.ok(bytes[(w - 1) * 3] < 8);
+    return Uint8Array.from({ length: w * h }, (_, i) => {
+      const x = (1 - ((i % w) + 0.5) / w) * width,
+        y = ((Math.floor(i / w) + 0.5) / h) * height;
+      return (x >= 36 && x < 52 && y >= 38 && y < 120) || (x >= 6 && x < 18 && y >= 40 && y < 100) ? 255 : 0;
+    });
+  };
+  const fixed = await refinePortrait(rgb, width, height, primary, segment);
+  assert.equal(fixed[50 * width + 42], 255);
+  assert.equal(fixed[90 * width + 45], 255);
+  assert.equal(fixed[52 * width + 11], 0);
+  assert.deepEqual(primary, before);
+  assert.equal(calls, 1);
+  assert.equal(await refinePortrait(rgb, width, height, fixed, segment), fixed);
+  assert.equal(calls, 1);
+  assert.equal(await refinePortrait(rgb, height, width, primary, segment), primary);
+  assert.equal(calls, 1);
+  for (const value of [0, 255])
+    assert.equal(
+      await refinePortrait(rgb, width, height, primary, async (_, w, h) => new Uint8Array(w * h).fill(value)),
+      primary
+    );
+  await assert.rejects(
+    refinePortrait(rgb, width, height, primary, async () => {
+      throw Error('cancelled');
+    }),
+    /cancelled/
+  );
+});
+
+test('接触倒影后轮廓突然扩张或断开须复核，稳定平移不误报', () => {
+  const { observeSubject } = require('./runtime/subjectTracking.js');
+  const mask = (left, right, top = 8) =>
+    Uint8Array.from({ length: 64 * 96 }, (_, index) => {
+      const x = index % 64,
+        y = Math.floor(index / 64);
+      return x >= left && x < right && y >= top && y < 80 ? 255 : 0;
+    });
+  const current = observeSubject(mask(26, 50), 64, 96, 0);
+  const merged = observeSubject(mask(12, 50), 64, 96, 1, current);
+  assert.ok(merged.confidence < 0.65);
+  assert.ok(observeSubject(current.alpha, 64, 96, 2, merged).confidence < 0.65);
+  assert.ok(observeSubject(mask(26, 50, 36), 64, 96, 1, current).confidence < 0.65);
+  assert.ok(observeSubject(mask(28, 52), 64, 96, 1, current).confidence > 0.8);
+});
+
+test('中文人物短语保留原词并补充画面语境，合批后向量顺序和数量不变', async () => {
+  const { queryEmbeddings, encodeFeature } = require('./visionInference.cjs');
+  const { decodeFeature } = shared('visualEdits');
+  const words = [
+    '跑步的人',
+    '海边的大桥',
+    '海面',
+    '遛狗的人',
+    '没有人的沙滩',
+    'someone reading',
+    '视频中有走路的人',
+    '在教室里学习的人',
+  ];
+  const batches = [];
+  const feature = (axis) => encodeFeature(Float32Array.from({ length: 512 }, (_, i) => Number(i === axis)));
+  const results = await queryEmbeddings(words, async (requests) => {
+    batches.push(requests);
+    return requests.map((text) => feature(words.includes(text) ? words.indexOf(text) : 10));
+  });
+  assert.equal(results.length, words.length);
+  assert.deepEqual(batches, [words, ['视频中有跑步的人', '视频中有遛狗的人', '视频中有在教室里学习的人']]);
+  for (const [index, result] of results.entries()) {
+    const values = decodeFeature(result);
+    if ([0, 3, 7].includes(index)) {
+      assert.ok(values[index] > values[10]);
+      assert.ok(values[10] > 0.1);
+    } else assert.equal(result, feature(index));
+  }
+});

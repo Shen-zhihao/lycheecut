@@ -154,6 +154,33 @@ test('审片保留项必须带与状态一致的保留原因', () => {
   assert.equal(validate({ ...base, items: [passed], total: 1 }), true);
   assert.equal(validate({ ...base, items: [{ ...passed, reason: 'clipped' }], total: 1 }), false);
 });
+test('整片选镜和自动包装只扩展审片结果类别，不能作为时间线编辑指令', () => {
+  const review = catalog.find((tool) => tool.name === 'review_edit');
+  const input = ajv.compile(review.inputSchema);
+  const output = ajv.compile(review.outputSchema);
+  const timeline = ajv.compile(catalog.find((tool) => tool.name === 'preview_timeline').inputSchema);
+  const sample = examples.outputs.review_edit.find((row) => row.review === 'requires_human_review');
+  const kinds = ['highlights', 'broll', 'motion', 'audio', 'limiter', 'duck'];
+  const items = kinds.map((kind, frame) => ({ kind, frame }));
+  assert.ok(output({ ...sample, items, total: items.length }), ajv.errorsText(output.errors));
+  for (const kind of kinds) {
+    assert.equal(input({ ...examples.inputs.review_edit, kind }), false, kind);
+    assert.equal(
+      timeline({ ...examples.inputs.preview_timeline, changes: [{ type: kind, frame: 0 }] }),
+      false,
+      kind
+    );
+  }
+  for (const invalid of [
+    { kind: 'finish', frame: 0 },
+    { kind: 'motion' },
+    { kind: 'audio', frame: -1 },
+    { kind: 'limiter', frame: 1.5 },
+    { kind: 'duck', frame: 0, label: '内部说明' },
+    { kind: 'broll', frame: 0, path: '/private' },
+  ])
+    assert.equal(output({ ...sample, items: [invalid] }), false);
+});
 test('按词语义预演只接受可靠词编号，词时码正文输出受保护标记约束', () => {
   const preview = catalog.find((tool) => tool.name === 'preview_timeline');
   const timings = catalog.find((tool) => tool.name === 'read_word_timings');
@@ -365,6 +392,9 @@ test('异步操作的直接回执和所有查询入口都按动作与终态校�
     'preview_caption_style',
     'preview_transcript_edits',
     'preview_splits',
+    'preview_subject',
+    'preview_reframe',
+    'preview_story_edit',
     'transcribe_media',
     'request_apply_edits',
     'request_import_media',
@@ -395,12 +425,138 @@ test('异步操作的直接回执和所有查询入口都按动作与终态校�
       }
       if (name === 'transcribe_media')
         assert.equal(validate(wrap({ ...succeeded, outputId: crypto.randomUUID() })), false);
+      if (name === 'preview_story_edit') {
+        for (const status of ['running', 'cancelling', 'cancelled'])
+          assert.ok(validate(wrap({ ...base, status })), endpoint + ' ' + status);
+        assert.ok(validate(wrap({ ...base, status: 'failed', reason: 'preview_failed' })), endpoint);
+        assert.equal(validate(wrap({ ...base, status: 'failed', reason: 'export_failed' })), false);
+        for (const extra of [{ shots: [] }, { path: '/private' }, { title: '标题' }, { query: '海边' }])
+          assert.equal(validate(wrap({ ...succeeded, ...extra })), false, endpoint);
+      }
     }
   }
   assert.equal(
     compile('cancel_job')({ ...examples.outputs.cancel_job[0], outputId: crypto.randomUUID() }),
     false
   );
+});
+test('高光、空镜按模式使用索引和时长，收尾至少指定一项设置，重构参数依赖画幅', () => {
+  const validate = ajv.compile(catalog.find((tool) => tool.name === 'preview_story_edit').inputSchema);
+  const { snapshotId, operationId, indexJobId } = examples.inputs.preview_story_edit;
+  const base = { snapshotId, operationId };
+  const highlights = { ...base, mode: 'highlights', indexJobId };
+  const broll = { ...base, mode: 'broll', indexJobId };
+  const finish = { ...base, mode: 'finish' };
+  const settings = {
+    style: ['clean', 'cinema', 'lively'],
+    title: ['片头'],
+    look: ['neutral', 'cinema', 'warm', 'cool', 'mono'],
+    audio: ['speech', 'balanced'],
+    ratio: ['9:16', '16:9', '3:4', '4:3', '1:1', '4:5'],
+  };
+  for (const args of [highlights, broll]) {
+    assert.ok(validate(args));
+    assert.equal(validate({ ...args, indexJobId: undefined }), false);
+    for (const shotSeconds of [1, 12]) assert.ok(validate({ ...args, shotSeconds, query: '海' }));
+    for (const shotSeconds of [0, 13, 2.5, '1', null])
+      assert.equal(validate({ ...args, shotSeconds }), false);
+  }
+  for (const targetSeconds of [1, 600])
+    for (const order of ['relevance', 'source']) assert.ok(validate({ ...highlights, targetSeconds, order }));
+  for (const targetSeconds of [0, 601, 1.5, '1', null])
+    assert.equal(validate({ ...highlights, targetSeconds }), false);
+  assert.equal(validate({ ...highlights, order: 'random' }), false);
+  assert.equal(validate({ ...broll, targetSeconds: 1 }), false);
+  assert.equal(validate({ ...broll, order: 'relevance' }), false);
+  assert.equal(validate(finish), false);
+  for (const extra of [
+    { indexJobId },
+    { query: '海' },
+    { shotSeconds: 1 },
+    { targetSeconds: 1 },
+    { order: 'source' },
+  ])
+    assert.equal(validate({ ...finish, audio: 'speech', ...extra }), false);
+  for (const args of [highlights, broll, finish]) {
+    for (const [field, values] of Object.entries(settings)) {
+      for (const value of values) assert.ok(validate({ ...args, [field]: value }), field + ' ' + value);
+      assert.equal(validate({ ...args, [field]: null }), false, field);
+      if (field !== 'title') assert.equal(validate({ ...args, [field]: 'other' }), false, field);
+    }
+    const styled = { ...args, style: 'clean' };
+    for (const detector of ['portrait', 'object']) {
+      for (const pace of ['steady', 'normal', 'fast'])
+        assert.ok(validate({ ...styled, ratio: '4:5', detector, pace }));
+    }
+    for (const option of [{ detector: 'portrait' }, { pace: 'normal' }]) {
+      assert.ok(validate({ ...styled, ratio: '1:1', ...option }));
+      assert.equal(validate({ ...styled, ...option }), false);
+    }
+    for (const extra of [
+      { detector: 'saved' },
+      { pace: 'slow' },
+      { clipId: operationId },
+      { focusPoints: [] },
+      { path: '/private' },
+      { model: 'other' },
+      { allowDownload: true },
+      { userConfirmed: true },
+      { assetIds: [] },
+      { shots: [] },
+      { text: '正文' },
+      { transcriptId: operationId },
+    ])
+      assert.equal(validate({ ...styled, ratio: '1:1', ...extra }), false, JSON.stringify(extra));
+  }
+});
+test('选镜与收尾只接受标准 UUID 和非空 Unicode 文本，拒绝控制字符与无效代理项', () => {
+  const validate = ajv.compile(catalog.find((tool) => tool.name === 'preview_story_edit').inputSchema);
+  const args = examples.inputs.preview_story_edit;
+  for (const invalid of [null, [], {}, 'highlights', { ...args, mode: 'edit' }])
+    assert.equal(validate(invalid), false);
+  for (const field of ['snapshotId', 'operationId', 'mode', 'indexJobId']) {
+    const missing = { ...args };
+    delete missing[field];
+    assert.equal(validate(missing), false, field);
+    if (field === 'mode') continue;
+    assert.ok(validate({ ...args, [field]: args[field].toUpperCase() }));
+    for (const invalid of [null, 1, 'bad', 'urn:uuid:' + args[field], args[field].replaceAll('-', '')])
+      assert.equal(validate({ ...args, [field]: invalid }), false, field);
+  }
+  for (const [field, limit] of [
+    ['query', 120],
+    ['title', 60],
+  ]) {
+    for (const value of ['字', '🎬'.repeat(limit)]) assert.ok(validate({ ...args, [field]: value }));
+    for (const value of [
+      '',
+      '　 ',
+      '字\n',
+      '\u0000字',
+      '字\u001f',
+      '字\u007f',
+      '字\u0085',
+      '字\u009f',
+      '\ud800',
+      '\udfff',
+      '🎬'.repeat(limit + 1),
+      1,
+      null,
+    ])
+      assert.equal(validate({ ...args, [field]: value }), false, field + ' ' + JSON.stringify(value));
+  }
+});
+test('整片选镜与收尾可按任务号取消，不进入默认授权或跨连接历史核对', () => {
+  const name = 'preview_story_edit';
+  const compile = (endpoint) => ajv.compile(catalog.find((tool) => tool.name === endpoint).outputSchema);
+  assert.equal(examples.defaultTools.includes(name), false);
+  const running = examples.outputs[name].find((row) => row.status === 'running');
+  const cancelling = { ...running, status: 'cancelling', stage: 'cancelling' };
+  assert.ok(compile('cancel_job')(cancelling));
+  assert.equal(compile('cancel_job')({ ...cancelling, shots: [] }), false);
+  const historical = { name, operationId: running.operationId, historical: true, status: 'succeeded' };
+  for (const endpoint of ['get_operation_receipt', 'get_operation'])
+    assert.equal(compile(endpoint)(historical), false, endpoint);
 });
 test('回执不能用缺字段的成功状态冒充操作结果或携带旧快照内容', () => {
   for (const { name, outputSchema } of catalog.filter((tool) => !examples.defaultTools.includes(tool.name))) {

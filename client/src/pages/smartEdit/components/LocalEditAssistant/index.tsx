@@ -46,6 +46,7 @@ import {
   type Candidate,
   type LocalEditIntent,
 } from '@/pages/smartEdit/components/LocalEditAssistant/lib/clipIntent';
+import StoryAssistant from '@/pages/smartEdit/components/LocalEditAssistant/components/StoryAssistant';
 import './style.css';
 
 export type { LocalEditIntent };
@@ -138,6 +139,8 @@ export default function LocalEditAssistant({
   applied,
   referencedAssets = [],
   onClearReferences,
+  seek,
+  openSource,
 }: {
   app: EditorController;
   onPending: (pending: boolean) => void;
@@ -154,12 +157,18 @@ export default function LocalEditAssistant({
   applied: (plan: TimelinePlan, hint?: CursorHint) => void;
   referencedAssets?: string[];
   onClearReferences?: () => void;
+  seek: (frame: number) => void;
+  openSource: (
+    selection: import('@/pages/smartEdit/components/MediaLibrary/lib/sourceRange').SourceSelection
+  ) => void;
 }) {
   const confirm = useConfirm();
   const [providers, setProviders] = useState<ProviderSummary[]>([]);
   const [providerId, setProviderId] = useState('');
   const [providerDraft, setProviderDraft] = useState<ProviderDraft>(emptyProvider);
   const [toolsOpen, setToolsOpen] = useState(false);
+  const [storyOpen, setStoryOpen] = useState<'form' | 'vertical' | false>(false);
+  const [storyBusy, setStoryBusy] = useState(false);
   const [quickView, setQuickView] = useState<SettingsView>();
   const [lastUsage, setLastUsage] = useState('');
   const discovery = useRef(0);
@@ -294,6 +303,7 @@ export default function LocalEditAssistant({
       setError('请先处理预览中的候选，再选择片段。');
       return;
     }
+    setStoryOpen(false);
     setComposer((current) => openIntent(current, intent));
     setToolsOpen(false);
     setSettingsOpen(false);
@@ -314,10 +324,10 @@ export default function LocalEditAssistant({
   }, [conversationKey, conversationLoadedKey, turns]);
 
   useEffect(() => {
-    const value = Boolean(pending || candidate || draft.trim() || composer.previous);
+    const value = Boolean(pending || candidate || draft.trim() || composer.previous || storyBusy);
     onPending(value);
     return () => onPending(false);
-  }, [candidate, draft, composer.previous, onPending, pending]);
+  }, [candidate, draft, composer.previous, onPending, pending, storyBusy]);
 
   // 换工程、选区或预览时取消本轮媒体任务。已发出的模型请求只能丢弃回执。
   useLayoutEffect(() => {
@@ -605,6 +615,44 @@ export default function LocalEditAssistant({
     }
   }
 
+  if (storyOpen)
+    return (
+      <section
+        ref={assistant}
+        className="local-edit-assistant"
+        hidden={!active}
+        data-shortcuts="true"
+        data-candidate={!!previewed}
+        aria-label="智能成片助手"
+      >
+        <StoryAssistant
+          app={app}
+          onPending={setStoryBusy}
+          openSource={openSource}
+          active={active}
+          initialText={storyOpen === 'vertical' ? '重构为 9:16 竖屏版' : draft}
+          vertical={storyOpen === 'vertical'}
+          selection={selection}
+          head={playheadFrame}
+          references={referencedAssets}
+          provider={providers.find((item) => item.id === providerId && item.enabled)}
+          previewed={previewed}
+          previewReady={previewReady}
+          preview={preview}
+          locked={locked}
+          seek={seek}
+          close={() => setStoryOpen(false)}
+          commit={(plan) => {
+            app.setTimeline(plan.timeline);
+            app.setEditing(plan.editing);
+            app.setSubtitles(plan.subtitles);
+            applied(plan);
+            setStoryOpen(false);
+            app.setNotice('已应用成片方案，可一步撤销。');
+          }}
+        />
+      </section>
+    );
   return (
     <section
       ref={assistant}
@@ -908,6 +956,18 @@ export default function LocalEditAssistant({
         </form>
       )}
       <div className="assistant-prompt-toggle">
+        {!bound && !candidate && (
+          <Button
+            size="sm"
+            variant="secondary"
+            label="智能成片"
+            disabled={!canSend}
+            onClick={() => {
+              setToolsOpen(false);
+              setStoryOpen('form');
+            }}
+          />
+        )}
         {bound || composer.previous ? (
           <Button
             size="sm"
@@ -966,7 +1026,13 @@ export default function LocalEditAssistant({
             captionIds: selection.kind === 'captions' ? ['见本轮选中字幕'] : [],
             assetIds: referencedAssets.length ? ['见本轮引用素材'] : [],
           }}
-          onPrompt={(prompt) => {
+          onPrompt={(prompt, workflowId) => {
+            if (!canSend) return;
+            if (workflowId === 'vertical-short' && !bound && !candidate) {
+              setStoryOpen('vertical');
+              setToolsOpen(false);
+              return;
+            }
             setDraft(prompt);
             setToolsOpen(false);
           }}

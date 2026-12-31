@@ -1,4 +1,4 @@
-// 桌面剪辑前端构建，独立缓存各页面、时间线、光标动画与媒体核心。
+// 桌面剪辑前端构建，按页面、轨道控件、剪辑助手和媒体核心分块。
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 
@@ -18,30 +18,56 @@ export default defineConfig({
     target: 'es2022',
     rollupOptions: {
       output: {
-        // Keep manual groups explicit so shared dependencies do not create cross-chunk cycles.
+        // 只归入明确匹配的模块，避免把共享依赖带回上层分块。
         onlyExplicitManualChunks: true,
         manualChunks(id) {
           if (id.includes('/node_modules/')) return 'vendor';
-          if (id.includes('/src/pages/smartEdit/lib/editCursors/'))
-            return 'edit-cursors';
-          if (
-            id.includes('/src/lib/scopedMedia/') ||
-            id.endsWith('/src/pages/smartEdit/hooks/useVisionTask.ts')
-          )
-            // Keep shared local-media helpers outside the page and timeline chunks.
+          const smartEdit = id.split('/src/pages/smartEdit/')[1];
+          if (id.includes('/src/lib/scopedMedia/') || smartEdit === 'hooks/useVisionTask.ts')
             return 'local-media-bridge';
-          const timeline = id.split('/src/pages/smartEdit/')[1];
-          if (
-            timeline &&
-            (/^components\/(EditorTimeline|SequenceLanes|SequencePanel|GraphicLayers|MotionBinding|MotionAnalysis|SubjectCutout|AutoReframe|VisionProgress|CameraPalette|SourceMonitor|DeliveryControls\/data|AudioMixer|AudioSync|VoiceSeparation|LoudnessMatch|AdjustmentLayers|TimelineActions|TimelineContextMenu|TrackHeader|EditPointMenu|BeatCuts|SceneCuts|Voiceover|MediaVisuals|MediaLibrary|MultitrackProperties)\//.test(
-              timeline
-            ) ||
-              /^lib\/(visualAnalysis|subjectCutout|transitionPresets|audioLinks|audioWorkbench|voiceSeparation|clipCollections|clipOperations|clipSpeed|precisionTrim|contextTarget|timelineInteraction|timelineRows|localMediaImport|mediaImport)\//.test(
-                timeline
+          if (smartEdit) {
+            if (smartEdit.startsWith('lib/editCursors/')) return 'edit-cursors';
+            // 轨道控件依赖素材、片段属性和交互逻辑，后者也由工作台直接引用。
+            if (
+              /^components\/(EditorTimeline|SequenceLanes|SequencePanel|GraphicLayers|AdjustmentLayers)\//.test(
+                smartEdit
               ) ||
-              timeline === 'hooks/useMultitrack.ts')
-          )
-            return 'timeline';
+              /^components\/(TimelineActions|TimelineContextMenu|TrackHeader|BeatCuts|SceneCuts)\//.test(
+                smartEdit
+              ) ||
+              /^components\/(AudioMixer|AudioSync|VoiceSeparation|LoudnessMatch|Voiceover)\//.test(
+                smartEdit
+              ) ||
+              /^lib\/(audioLinks|audioWorkbench|voiceSeparation|precisionTrim)\//.test(smartEdit)
+            )
+              return 'timeline-tracks';
+            if (
+              /^components\/(MultitrackProperties|EditPointMenu|CameraPalette|DeliveryControls\/data)\//.test(
+                smartEdit
+              ) ||
+              /^components\/(MotionBinding|MotionAnalysis|SubjectCutout|AutoReframe|VisionProgress)\//.test(
+                smartEdit
+              ) ||
+              /^components\/(MediaVisuals|MediaLibrary|SourceMonitor)\//.test(smartEdit) ||
+              /^lib\/(visualAnalysis|subjectCutout|transitionPresets|clipCollections|clipOperations|clipSpeed)\//.test(
+                smartEdit
+              ) ||
+              /^lib\/(contextTarget|timelineInteraction|timelineRows|localMediaImport|mediaImport)\//.test(
+                smartEdit
+              ) ||
+              smartEdit === 'hooks/useMultitrack.ts'
+            )
+              return 'timeline';
+            // 本机助手和 MCP 共用候选编辑与预览逻辑。
+            if (
+              /^components\/(LocalEditAssistant|EditorSettings|WorkflowCards|ToolConnectorPanel|McpSharing|WholeEdit)\//.test(
+                smartEdit
+              ) ||
+              /^lib\/(editProposal|wholeEdit|mcpSelection|mcpLocalAccess)\//.test(smartEdit) ||
+              /^hooks\/(useWholeEdit|useCandidatePreview|useHeadlessHandoff)\.ts$/.test(smartEdit)
+            )
+              return 'edit-assistant';
+          }
           const page = id.match(/\/src\/pages\/([^/]+)/)?.[1];
           if (page) return 'page-' + page;
           if (id.includes('/packages/renderer/')) return 'renderer';

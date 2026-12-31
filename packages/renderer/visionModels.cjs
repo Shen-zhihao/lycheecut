@@ -2,7 +2,7 @@
 'use strict';
 const fs = require('node:fs');
 const path = require('node:path');
-const { plain } = require('./media-cache.cjs');
+const { keyFor, plain } = require('./media-cache.cjs');
 const { regular, status, ensureModelFile } = require('./modelFile.cjs');
 const models = new Map([
   [
@@ -60,6 +60,8 @@ const models = new Map([
     },
   ],
 ]);
+// 绑定发布版本、权重和词表的固定摘要，无需为查询缓存安装或打开模型。
+const sceneModelVersion = keyFor(models.get('vision-scenes'));
 function directory(root, id) {
   if (!models.has(id)) throw Error('manifest');
   if (!root || !path.isAbsolute(root)) throw Error('storage');
@@ -110,7 +112,7 @@ async function manageVision(root, action, id, report = () => {}, signal) {
   for (const key of models.keys()) result.push(await inspect(root, key, signal));
   return result;
 }
-module.exports = { installedVision, ensureVision, manageVision };
+module.exports = { installedVision, ensureVision, manageVision, sceneModelVersion };
 if (require.main === module) {
   const [action, id] = process.argv.slice(2);
   manageVision(process.env.LYCHEECUT_VISION_DIR, action, id, ({ percent }) =>

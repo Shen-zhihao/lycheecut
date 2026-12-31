@@ -1,4 +1,4 @@
-// 镜头索引只随当前素材和时间基准保留。命中后按源时钟精确打开可上轨的区间。
+// 按当前工作区复用镜头索引，命中后按源时钟打开可上轨的区间。
 import { useState } from 'react';
 import { Button, Icon, Input } from '@/components/ui';
 import { publicScene, type IndexedScene, type SceneHit } from '@/domain/visualIntelligence';
@@ -78,12 +78,13 @@ export default function SceneSearch({ app, items, locked, onOpen }: SceneSearchP
                   {index.length ? '已分析 ' + index.length + ' 个镜头' : sources.length + ' 项可用素材'}
                 </span>
                 <Button size="sm" disabled={disabled} onClick={analyze}>
-                  {index.length ? '重新分析' : '分析素材画面'}
+                  {index.length ? '更新分析' : '分析素材画面'}
                 </Button>
               </div>
               {!index.length ? (
                 <p>
-                  首次分析下载约 191 MB 的中文图文模型。素材与检索词只在本机处理，离开素材库会清除本次索引。
+                  中文图文模型约 191
+                  MB，按需下载。素材和检索词仅在本机处理。重开工程后点「分析素材画面」，会复用当前工作区的有效索引，单独分析新增或变更的素材。
                 </p>
               ) : (
                 <>

@@ -32,6 +32,8 @@ mod local_media;
 mod macos_menu;
 #[cfg(target_os = "macos")]
 mod mcp;
+#[path = "mcp/export.rs"]
+mod mcp_export;
 #[cfg(target_os = "windows")]
 mod mcp_windows;
 mod media_duration;
@@ -733,10 +735,14 @@ async fn start_render(
     app: tauri::AppHandle,
     job: Value,
     saved_export: Option<movie_receipt::SavedExport>,
+    mcp_export: Option<mcp_export::Scope>,
     preview: bool,
 ) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || {
         validate_render_input(&job)?;
+        let mcp_export = mcp_export
+            .map(|scope| scope.claim(&app, window.label(), preview, &job))
+            .transpose()?;
         // 下载不占用工作区互斥锁。创建任务时仍按当前工作区重新校验所有素材和输出。
         let media = storage::media_lease(&app, true)?;
         if job.pointer("/delivery/profile").is_none() {
@@ -749,6 +755,7 @@ async fn start_render(
             state,
             job,
             saved_export,
+            mcp_export,
             preview,
             media,
         )
@@ -763,6 +770,7 @@ fn start_prepared_render(
     state: State<'_, AppState>,
     mut job: Value,
     saved_export: Option<movie_receipt::SavedExport>,
+    mcp_export: Option<mcp_export::Target>,
     preview: bool,
     media_lease: fs::File,
 ) -> Result<String, String> {
@@ -1000,7 +1008,10 @@ fn start_prepared_render(
     };
     if !preview && !scoped {
         let path = Path::new(job["output"]["path"].as_str().ok_or("请先选择保存位置。")?);
-        let output = {
+        let output = if let Some(export) = &mcp_export {
+            export.check(&app, &workspace)?;
+            export.path().to_owned()
+        } else {
             let selected = state.outputs.lock().map_err(lock_error)?;
             delivery_profile::authorize_path(path, extension, &selected)?
         };
@@ -1011,16 +1022,29 @@ fn start_prepared_render(
             .lock()
             .map_err(lock_error)?
             .remove(Path::new(&destination));
-        job["output"]["path"] = json!(destination);
+        job["output"]["path"] = if mcp_export.is_some() {
+            // 渲染器只写本次任务目录。直连目的地由原生在成片核验后独占发布。
+            json!(clean_path(&task_dir.join("movie.mp4")))
+        } else {
+            json!(destination)
+        };
     }
-    fs::create_dir_all(&task_dir).map_err(|_| "无法创建任务目录，请检查磁盘空间。")?;
+    let mcp_directory = if mcp_export.is_some() {
+        Some(mcp_export::RenderDirectory::create(&task_dir)?)
+    } else {
+        fs::create_dir_all(&task_dir).map_err(|_| "无法创建任务目录，请检查磁盘空间。")?;
+        None
+    };
     if resume_dir.is_none() {
         storage::atomic_write(&task_dir.join("owner"), workspace.owner.as_bytes())?;
     }
     if preview {
         job["output"]["path"] = json!(clean_path(&task_dir.join("preview.mp4")));
     }
-    let output_path = job["output"]["path"].as_str().unwrap_or("").to_string();
+    let render_path = job["output"]["path"].as_str().unwrap_or("").to_string();
+    let output_path = mcp_export
+        .as_ref()
+        .map_or_else(|| render_path.clone(), |export| clean_path(export.path()));
     let history = if !scoped && !preview && window.label() == "main" && job["kind"] == "timeline" {
         export_queue::foreground(&app, &workspace, &storage_config)
     } else {
@@ -1038,6 +1062,13 @@ fn start_prepared_render(
     optional_components::configure(&app, &mut command)?;
     if visual_analysis {
         optional_components::configure_vision(&app, &mut command)?;
+        command.env_remove("LYCHEECUT_SCENE_CACHE_DIR");
+        if job["request"]["type"] == "scenes" {
+            if let Some(directory) = cache::scene_index_directory(&storage_config, &workspace.owner)
+            {
+                command.env("LYCHEECUT_SCENE_CACHE_DIR", clean_path(&directory));
+            }
+        }
     }
     if transcribe {
         optional_components::configure_transcription(&app, &mut command)?;
@@ -1130,6 +1161,7 @@ fn start_prepared_render(
     });
     let event_app = app.clone();
     let event_id = id.clone();
+    let workspace_owner = workspace.owner.clone();
     thread::spawn(move || {
         let _media_lease = media_lease;
         let scoped_event = format!("{result_kind}-{request_key}");
@@ -1203,21 +1235,49 @@ fn start_prepared_render(
             .unwrap_or(false);
         let state = event_app.state::<AppState>();
         let mut published = None;
+        let result = pending_result.filter(|event| {
+            success
+                && !preview
+                && !error_or_cancelled
+                && delivery_profile::matches_publication(
+                    &render_path,
+                    event["output_path"].as_str(),
+                    event["bytes"].as_u64(),
+                )
+        });
+        // 核对暂存成片时不阻塞取消。最后的写入与取消共用当前任务的互斥锁。
+        let publication = mcp_export
+            .as_ref()
+            .zip(result.as_ref())
+            .and_then(|(export, event)| {
+                if !mcp_directory.as_ref()?.current() {
+                    return None;
+                }
+                export
+                    .prepare(
+                        &event_app,
+                        &workspace_owner,
+                        &event_id,
+                        Path::new(&render_path),
+                        event,
+                    )
+                    .ok()
+            });
         if let Ok(mut active) = state.task.lock() {
             if active.as_ref().map(|task| task.id.as_str()) == Some(event_id.as_str()) {
                 // 只有当前任务正常退出且发布回执和实际文件一致，才能登记和通知界面。
-                if let Some(mut value) = pending_result.filter(|event| {
-                    success
-                        && !preview
-                        && !error_or_cancelled
-                        && delivery_profile::matches_publication(
-                            &output_path,
-                            event["output_path"].as_str(),
-                            event["bytes"].as_u64(),
-                        )
+                if let Some(mut value) = result.filter(|event| {
+                    mcp_export.as_ref().is_none_or(|export| {
+                        publication.as_ref().is_some_and(|(file, _lease)| {
+                            export.publish(&event_app, file).is_ok()
+                                && delivery_profile::published_bytes(export.path())
+                                    == event["bytes"].as_u64()
+                        })
+                    })
                 }) {
                     if let Ok(mut completed) = state.completed.lock() {
                         completed.insert(PathBuf::from(&output_path));
+                        value["output_path"] = json!(output_path);
                         value["output"] = json!(output_path);
                         if let Some(binding) = &receipt {
                             value["receiptSaved"] =
@@ -1229,6 +1289,9 @@ fn start_prepared_render(
                 *active = None;
             }
         }
+        // 先关闭成片句柄并回收直连暂存，避免其他窗口收到终态后仍能看到中间文件。
+        drop(publication);
+        drop(mcp_directory);
         if scoped {
             // 不向全局导出监听器广播字幕或试剪结果。
             let _ = fs::remove_dir_all(task_dir);
@@ -1263,7 +1326,7 @@ fn start_prepared_render(
         let _ = event_app.emit("render-event", json!({"type":"exit","task_id":event_id}));
         // Only this task's cache is removed. Original media and saved outputs are never removed.
         // 失败的任务目录保留 completed 分段，供“继续导出”复用；成功或预览结束才清理。
-        if success || preview {
+        if (success || preview) && mcp_export.is_none() {
             let _ = fs::remove_dir_all(task_dir);
         }
     });

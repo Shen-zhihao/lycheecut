@@ -534,11 +534,14 @@ export function createEditingSession(
             const proposed = plan.timeline.clips.filter((clip) => clip.track === track.id);
             if (
               (resized && track.kind === 'video' && proposed.length > 0) ||
+              JSON.stringify(before.tracks.find((item) => item.id === track.id)) !==
+                JSON.stringify(plan.timeline.tracks.find((item) => item.id === track.id)) ||
               JSON.stringify(original) !== JSON.stringify(proposed)
             )
               tracks.push((track.kind === 'video' ? 'V' : 'A') + ordinal);
           }
         }
+        if (JSON.stringify(before.master) !== JSON.stringify(plan.timeline.master)) tracks.push('主输出');
         if (JSON.stringify(before.graphics) !== JSON.stringify(plan.timeline.graphics)) tracks.push('图文');
         if (
           app.subtitles !== plan.subtitles ||
@@ -558,6 +561,7 @@ export function createEditingSession(
         changeCount,
         visualFindings: report.visual?.length ?? 0,
         affectedTracks: tracks,
+        ...(access.script && report.shots?.length ? { shots: report.shots } : {}),
         expiresAt: new Date(report.expires).toISOString(),
       };
     }
@@ -586,7 +590,15 @@ export function createEditingSession(
       if (report.changes) {
         if (name === 'detect_scene_cuts') return notReady;
         return {
-          ...page(report.changes.map(({ kind, frame }) => ({ kind, frame }))),
+          ...page(
+            report.changes.map(({ kind, frame }) => ({
+              kind,
+              frame:
+                report.shots && report.plan
+                  ? Math.min(report.frames - 1, Math.round(report.plan.timeMap.toOutput(frame / 30) * 30))
+                  : frame,
+            }))
+          ),
           candidateId: report.id,
           review: 'requires_human_review',
           canRequestApply: editor.ready,
@@ -666,7 +678,7 @@ export function createEditingSession(
     let indices: number[] | undefined;
     const keep = frames(args.keepMs === undefined ? 400 : args.keepMs);
     if (visualTasks.includes(name)) {
-      const task = prepareVisualTask(name, args, app, clips, access.script, visual);
+      const task = prepareVisualTask(name, args, app, clips, access.script, visual, editor.measure, speech);
       if (typeof task !== 'function') return task;
       vision = task;
     } else if (name === 'preview_splits') {
@@ -975,7 +987,17 @@ export function createEditingSession(
               selectingOutput = false;
               job.status = 'running';
             },
-            typeof args.outputPath === 'string' ? args.outputPath : undefined
+            typeof args.outputPath === 'string' ? args.outputPath : undefined,
+            direct && typeof args.outputPath === 'string'
+              ? {
+                  mcpExport: {
+                    sessionId: access.sessionId,
+                    snapshotId: initialSnapshot,
+                    operationId: job.operationId,
+                    jobId: job.jobId,
+                  },
+                }
+              : undefined
           );
           if (!exported) {
             job.status = 'cancelled';

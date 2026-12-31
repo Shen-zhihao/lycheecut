@@ -35,6 +35,7 @@ export type VisualRequest =
   | { type: 'dimensions'; fps: number }
   | { type: 'scenes'; fps: number; ranges?: import('@/domain/visualIntelligence').SceneRange[] }
   | { type: 'search'; query: string; fps: number }
+  | { type: 'search'; queries: string[]; fps: number }
   | {
       type: 'subject';
       fps: number;

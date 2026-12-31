@@ -15,12 +15,12 @@
 <p align="center">
   <a href="README.md">简体中文</a> · <strong>English</strong>
   &nbsp; / &nbsp;
-  <a href="#local-development">Quick start</a> · <a href="#local-vision-tools">Local vision tools</a> · <a href="#ai-editing">AI editing</a> · <a href="#mcp-connections">MCP</a> · <a href="docs/README.md" title="Documentation in Chinese">Docs</a>
+  <a href="#local-development">Quick start</a> · <a href="#local-vision-tools">Local vision tools</a> · <a href="#smart-assembly">Smart assembly</a> · <a href="#ai-editing">AI editing</a> · <a href="#mcp-connections">MCP</a> · <a href="docs/README.md" title="Documentation in Chinese">Docs</a>
 </p>
 
 [![LycheeCut showing a coastal train in the viewer, three source clips, color wheels, captions and two audio tracks.](docs/images/workspace.jpg)](docs/images/workspace.jpg)
 
-**LycheeCut is a local-first desktop video editor.** Search your footage in Chinese, isolate and track a subject, fine-tune a multitrack edit frame by frame, and make a portrait copy of a landscape cut. You can start without signing in. If you use the AI assistant, preview its suggestions and choose which changes to apply.
+**LycheeCut is a local-first desktop video editor.** Search your footage in Chinese, isolate and track a subject, fine-tune a multitrack edit frame by frame, and make a portrait copy of a landscape cut. You can start without signing in. Open **AI 剪辑 → 智能成片** to match B-roll to dialogue or assemble a rough cut from a Chinese description. Review the shots before applying the edit.
 
 | Transcript and AI editing                                                                                                                                     | Portrait export preview                                                                                                                                     |
 | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -40,9 +40,19 @@ _Click any screenshot to enlarge it. These captures show the Chinese interface r
 
 Each tool works independently. Analysis and search run on your computer without an API key. [Vision models](#local-vision-models) download on demand. Existing projects open without migration.
 
-- **[Scene analysis and search](docs/时间线精剪操作.md#ai-场景理解与素材语义搜索)** (中文) — Open **素材 → AI 场景与语义搜索** and click **分析素材画面**. Try “海边散步的人” (someone walking by the sea) to find shots and stills without tagging or renaming files. Open a result in the source monitor to check the suggested in and out points. The index lasts for the current media library session.
+- **[Scene analysis and search](docs/时间线精剪操作.md#ai-场景理解与素材语义搜索)** (中文) — Open **素材 → AI 场景与语义搜索** and click **分析素材画面**. Try “海边散步的人” (someone walking by the sea) to find shots and stills without tagging or renaming files. Open a result in the source monitor to check the suggested in and out points. When you reopen the project, run analysis again to reuse the local index for unchanged footage.
 - **[Subject cutout and tracking](docs/时间线精剪操作.md#主体抠图与跟踪)** (中文) — In **片段属性 → 主体抠图**, draw a box around a person or object on a clear frame. Tracking runs in both directions. Refine the matte with a brush, blur the background, or attach a label or blur to the moving subject. Analyze up to 12 seconds of forward video at normal speed per pass.
 - **[Automatic reframing](docs/时间线精剪操作.md#智能横竖屏重构)** (中文) — In **片段属性 → 智能横竖屏重构**, choose a ratio such as 9:16 and a follow speed. Preview the crop and adjust focus points by hand. Select **生成重构副本** to keep the original timeline and carry audio, captions and color grading into the new cut. A saved matte can guide the crop.
+
+## Smart assembly
+
+Open **AI 剪辑 → 智能成片** and try `从「海边的日落」剪成 20 秒高光，每镜 3 秒，竖屏，暖色调` for a warm portrait cut of seaside sunsets. Click **本机理解** to fill in the settings locally, review the source selection and timing, then click **生成预览**. You can also set the options by hand. Neither path requires an API key.
+
+- **高光粗剪** ranks shots by visual similarity, variety and usable duration. Skip or reorder shots and check the source ranges. Applying this proposal rearranges the main picture track. Complex overlays and synchronized audio can prevent an automatic cut.
+- **文稿配空镜** matches B-roll to captions, a verified transcript from this session, or a description. It adds a muted video track and preserves the existing audio and captions.
+- **包装与调音** combines titles, caption styling, motion, color, measured audio adjustments and reframing. Remove individual options and preview the revised cut before applying it. Undo restores the original edit in one step.
+
+**查找画面** opens matches without editing. **抠图与跟踪** works on one clip. The optional **用模型理解** button asks for confirmation and can incur a charge. It sends only your current instruction and a temporary ID as project context. The [regular AI assistant](#ai-editing) remains available. [Detailed steps and limitations](docs/时间线精剪操作.md#智能成片) (中文).
 
 ## Local development
 
@@ -88,6 +98,8 @@ Manage portrait matting (25.9 MB), foreground segmentation (4.6 MB), and Chinese
 
 See the [local vision component notes](packages/renderer/VISION-MODELS.md) for model sources and licensing information.
 
+You can check storage use and clear the current workspace’s scene index under **工作区 → 组件管理 → 语义索引缓存**. The next analysis rebuilds it as needed. This leaves your projects, media and installed models intact.
+
 ## AI editing
 
 Open **AI 剪辑** (AI editing) → **模型配置** (Model settings), choose a model and save it. The sample project shows how to request a shorter subtitle.
@@ -117,15 +129,17 @@ Open **Agent 连接** (Agent connections). LycheeCut discovers local installatio
 
 | Scope                                                              | Availability                                                                                     | Permissions                                                                                                                                         |
 | ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [Current desktop project](contracts/mcp/v1/README.md)              | macOS and Windows, 42 tools. The editor must be open. The connection follows the active project. | Read-only by default. Opt into editing, caption text, operation history, import and export separately.                                              |
-| [Independent local workspace](contracts/mcp/headless/v1/README.md) | macOS, 57 tools. No login required. Each client gets an isolated offline folder.                 | Listing only by default. Import, processing, caption text, preview and export require separate grants. Access expires after eight hours.            |
-| [Account workspace](contracts/mcp/headless/v1/README.md)           | macOS, 57 tools. Work with saved account projects even when the editor is closed.                | Sign in, check your account permissions and confirm which client can use them. Recheck after changing accounts, permissions or working directories. |
+| [Current desktop project](contracts/mcp/v1/README.md)              | macOS and Windows, 43 tools. The editor must be open. The connection follows the active project. | Read-only by default. Opt into editing, caption text, operation history, import and export separately.                                              |
+| [Independent local workspace](contracts/mcp/headless/v1/README.md) | macOS, 58 tools. No login required. Each client gets an isolated offline folder.                 | Listing only by default. Import, processing, caption text, preview and export require separate grants. Access expires after eight hours.            |
+| [Account workspace](contracts/mcp/headless/v1/README.md)           | macOS, 58 tools. Work with saved account projects even when the editor is closed.                | Sign in, check your account permissions and confirm which client can use them. Recheck after changing accounts, permissions or working directories. |
 
 A denied operation never switches to another workspace. Other stdio clients can still use manual setup under **账号权限与其他客户端**. See the [registration and cleanup guide (中文)](docs/mcp-background-service.md).
 
 Start with `get_connection_status` and `get_capabilities`. On a new headless connection, open or create a project before requesting `get_edit_context`. Use `tools/list` for complete tool definitions.
 
 Both [desktop MCP](contracts/mcp/v1/README.md#本机画面分析与重构) and [headless MCP](contracts/mcp/headless/v1/README.md#本机画面分析与重构) use installed vision models only. Install the models you need in the desktop app. Run `analyze_scenes` on authorized footage, call `search_assets` with a Chinese description, then page through matches with `read_scene_results`. The `preview_subject` and `preview_reframe` tools create proposals for review and confirmation.
+
+Both MCP servers support `preview_story_edit`. For highlights and B-roll, pass the most recent successful scene analysis job ID for the current snapshot as `indexJobId`. Finishing edits work without an index. The candidate summary identifies the selected source ranges and their positions in the output, in frames at 30 fps. See the [desktop](contracts/mcp/v1/README.md#高光粗剪配空镜与成片收尾) and [headless](contracts/mcp/headless/v1/README.md#高光粗剪配空镜与成片收尾) protocols for permissions and confirmation steps.
 
 Submit each operation through one connection. If the outcome is unclear, check the original operation ID. Show the user the current preview and get explicit confirmation before applying edits.
 

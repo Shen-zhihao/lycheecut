@@ -68,17 +68,18 @@ test('无界面工程工具单独声明写权限，原模式不提供工程列�
     'search_assets',
     'preview_subject',
     'preview_reframe',
+    'preview_story_edit',
     'request_local_media_import',
     'request_project_action',
   ];
-  assert.equal(catalog.length, 57);
+  assert.equal(catalog.length, 58);
   assert.equal(tools.size, catalog.length);
   assert.deepEqual(Object.keys(examples).sort(), [...tools.keys()].sort());
   assert.equal(
     desktop.some((tool) => tool.name === 'list_projects'),
     false
   );
-  assert.equal(desktop.length, 42);
+  assert.equal(desktop.length, 43);
   for (const { name } of desktop) assert.ok(tools.has(name), name);
   for (const tool of catalog) {
     assert.equal(tool.annotations.readOnlyHint, !writes.includes(tool.name));
@@ -231,7 +232,6 @@ test('只读工具沿用桌面版有效结果，保留正文与媒体处理的�
     'review_video',
     'detect_scene_cuts',
     'inspect_caption_settings',
-    'get_candidate_summary',
   ]) {
     const source = desktop.find((tool) => tool.name === name);
     assert.deepEqual(tools.get(name).outputSchema, source.outputSchema);
@@ -252,8 +252,148 @@ test('只读工具沿用桌面版有效结果，保留正文与媒体处理的�
     outputFor('find_transcript')({ ...match, items: [{ ...match.items[0], text: '正文' }] }),
     false
   );
-  const summary = examples.get_candidate_summary.result;
-  assert.equal(outputFor('get_candidate_summary')({ ...summary, expiresAt: 'later' }), false);
+});
+
+test('两端选镜和收尾使用相同输入，各自沿用画幅重构的任务状态与授权提示', () => {
+  const name = 'preview_story_edit';
+  const desktopTool = desktop.find((tool) => tool.name === name);
+  assert.deepEqual(tools.get(name).inputSchema, desktopTool.inputSchema);
+  assert.ok(examples.get_capabilities.result.actions.includes(name));
+  for (const catalogue of [desktop, catalog]) {
+    const story = catalogue.find((tool) => tool.name === name);
+    const reframe = catalogue.find((tool) => tool.name === 'preview_reframe');
+    assert.deepEqual(story.annotations, reframe.annotations);
+    const expected = structuredClone(reframe.outputSchema);
+    for (const row of expected.oneOf ?? [expected]) row.properties.name.const = name;
+    assert.deepEqual(story.outputSchema, expected);
+    for (const phrase of ['正文', '媒体处理', '预览', '已安装', '不自动下载'])
+      assert.ok(story.description.includes(phrase), phrase);
+    assert.match(story.inputSchema.properties.title.description, /不发送.*上游/);
+  }
+});
+
+test('高光和空镜示例从同一快照的分析任务取得索引，摘要可回溯到公开素材', () => {
+  for (const headless of [false, true]) {
+    const input = (name) => (headless ? examples[name].arguments : desktopExamples.inputs[name]);
+    const output = (name) => (headless ? examples[name].result : desktopExamples.outputs[name].at(-1));
+    const args = input('preview_story_edit');
+    const job = output('preview_story_edit');
+    const summary = output('get_candidate_summary');
+    assert.equal(args.mode, headless ? 'broll' : 'highlights');
+    assert.equal(output('analyze_scenes').status, 'succeeded');
+    assert.equal(args.indexJobId, output('analyze_scenes').jobId);
+    assert.notEqual(args.indexJobId, output('search_assets').jobId);
+    assert.equal(job.name, 'preview_story_edit');
+    assert.equal(job.operationId, args.operationId);
+    assert.equal(job.status, 'succeeded');
+    assert.equal(job.candidateId, input('get_candidate_summary').candidateId);
+    assert.equal(job.candidateId, summary.candidateId);
+    assert.equal(job.frames, summary.frames);
+    if (headless) {
+      assert.equal(job.sourceFrames, summary.sourceFrames);
+      assert.equal(job.changes, summary.changeCount);
+    }
+    for (const name of [
+      'list_assets',
+      'read_timeline',
+      'analyze_scenes',
+      'get_candidate_summary',
+      'read_scene_results',
+    ])
+      assert.equal(input(name).snapshotId, args.snapshotId);
+    assert.ok(summary.shots.length);
+    for (const shot of summary.shots) {
+      assert.ok(input('analyze_scenes').assetIds.includes(shot.assetId));
+      const asset = output('list_assets').items.find((asset) => asset.assetId === shot.assetId);
+      assert.ok(asset);
+      assert.ok(shot.endFrame <= (headless ? asset.duration * 30 : asset.durationFrames));
+      assert.ok(shot.startFrame < shot.endFrame);
+      assert.ok(shot.timelineFrame + shot.endFrame - shot.startFrame <= job.frames);
+      assert.ok(
+        output('read_scene_results').items.some(
+          (scene) =>
+            scene.assetId === shot.assetId &&
+            scene.startFrame <= shot.startFrame &&
+            shot.endFrame <= scene.endFrame
+        )
+      );
+      const clips = output('read_timeline').items;
+      if (headless) {
+        // 示例从仅入库的素材配空镜，避免重复叠放正在播放的主画面。
+        assert.ok(clips.every((clip) => clip.assetId !== shot.assetId));
+      } else {
+        assert.ok(
+          clips.some(
+            (clip) =>
+              clip.assetId === shot.assetId &&
+              clip.trackKind === 'video' &&
+              clip.sourceStartFrame <= shot.startFrame &&
+              shot.endFrame <= clip.sourceStartFrame + clip.endFrame - clip.startFrame
+          )
+        );
+      }
+    }
+  }
+});
+
+test('两端候选摘要兼容无镜头旧结果，镜头只公开本端素材引用、帧号与选镜依据', () => {
+  const name = 'get_candidate_summary';
+  const original = desktop.find((tool) => tool.name === name);
+  const expected = structuredClone(original.outputSchema);
+  expected.properties.shots.items.properties.assetId =
+    tools.get('list_assets').outputSchema.properties.items.items.properties.assetId;
+  assert.deepEqual(tools.get(name).outputSchema, expected);
+  assert.deepEqual(tools.get(name).inputSchema, original.inputSchema);
+  assert.ok(inputFor(name)(desktopExamples.inputs[name]));
+  for (const [catalogue, summary, foreign] of [
+    [desktop, desktopExamples.outputs[name][0], examples[name].result],
+    [catalog, examples[name].result, desktopExamples.outputs[name][0]],
+  ]) {
+    const schema = catalogue.find((tool) => tool.name === name).outputSchema;
+    const validate = validator.compile(schema);
+    const assetId = catalogue.find((tool) => tool.name === 'list_assets').outputSchema.properties.items.items
+      .properties.assetId;
+    assert.deepEqual(schema.properties.shots.items.properties.assetId, assetId);
+    const { shots, ...legacy } = summary;
+    const shot = shots[0];
+    assert.ok(validate(legacy));
+    assert.ok(validate({ ...legacy, shots: [] }));
+    assert.ok(validate({ ...legacy, shots: Array(100).fill(shot) }));
+    for (const invalid of [null, {}, [null], foreign.shots, Array(101).fill(shot)])
+      assert.equal(validate({ ...legacy, shots: invalid }), false);
+    assert.equal(validate({ ...summary, expiresAt: 'later' }), false);
+    const accepts = (item) => validate({ ...legacy, shots: [item] });
+    for (const field of ['assetId', 'startFrame', 'endFrame', 'timelineFrame', 'reason']) {
+      const missing = { ...shot };
+      delete missing[field];
+      assert.equal(accepts(missing), false, field);
+    }
+    for (const field of ['startFrame', 'endFrame', 'timelineFrame']) {
+      for (const value of [-1, 0.5, Number.MAX_SAFE_INTEGER + 1, '0', null])
+        assert.equal(accepts({ ...shot, [field]: value }), false, field);
+    }
+    assert.ok(
+      accepts({
+        ...shot,
+        startFrame: Number.MAX_SAFE_INTEGER - 1,
+        endFrame: Number.MAX_SAFE_INTEGER,
+        timelineFrame: Number.MAX_SAFE_INTEGER,
+      })
+    );
+    for (const reason of ['query', 'caption', 'diversity']) assert.ok(accepts({ ...shot, reason }));
+    for (const extra of [
+      { reason: 'other' },
+      { assetId: 'file:///private' },
+      { sourcePath: '/private' },
+      { path: '/private' },
+      { query: '海边' },
+      { title: '片头' },
+      { text: '正文' },
+      { score: 1 },
+      { feature: [1] },
+    ])
+      assert.equal(accepts({ ...shot, ...extra }), false, JSON.stringify(extra));
+  }
 });
 
 test('查询分页使用各自的上限，允许末页为空且拒绝越界、负数和小数', () => {
@@ -471,8 +611,8 @@ test('操作核对只允许同代状态字段，拒绝历史回执、任务详�
   assert.equal(inputFor('get_operation_receipt')({ operationId, historical: false }), false);
 });
 
-test('分割候选与仅入库任务在直返、取号、分页及取消时采用相同的完整回执', () => {
-  for (const name of ['preview_splits', 'request_local_media_import']) {
+test('分割、选镜和仅入库任务在直返、取号、分页及取消时采用相同的完整回执', () => {
+  for (const name of ['preview_splits', 'preview_story_edit', 'request_local_media_import']) {
     const success = examples[name].result;
     const base = { operationId, jobId, name };
     const cancelled = { ...base, status: 'cancelled' };
@@ -492,9 +632,13 @@ test('分割候选与仅入库任务在直返、取号、分页及取消时采�
       delete incomplete[key];
       checkJob(incomplete, false);
     }
-    checkJob({ ...success, filePaths: ['/private'] }, false);
+    for (const extra of [{ filePaths: ['/private'] }, { shots: [] }, { title: '标题' }, { query: '海边' }])
+      checkJob({ ...success, ...extra }, false);
     checkJob(
-      { ...success, name: name === 'preview_splits' ? 'request_local_media_import' : 'preview_splits' },
+      {
+        ...success,
+        name: name === 'request_local_media_import' ? 'preview_splits' : 'request_local_media_import',
+      },
       false
     );
   }

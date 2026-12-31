@@ -9,7 +9,7 @@ pub(super) struct SceneState {
     matches: Option<(Uuid, Vec<Value>)>,
 }
 
-fn reference(value: &Value, snapshot: Uuid) -> Result<usize, &'static str> {
+pub(super) fn reference(value: &Value, snapshot: Uuid) -> Result<usize, &'static str> {
     let (prefix, ordinal) = value
         .as_str()
         .and_then(|s| s.rsplit_once('-'))
@@ -28,7 +28,6 @@ type Ranges = BTreeMap<usize, Vec<(u64, u64)>>;
 // 只入库的画面有独立的工程授权。已上轨的素材只允许读取实际可见的视频源区间。
 fn scene_ranges(active: &Active, args: &Value) -> Result<Ranges, &'static str> {
     valid_fields(args, &["snapshotId", "operationId"], &["assetIds"])?;
-    let catalog = active.shared_assets(true)?;
     let requested = if let Some(ids) = args.get("assetIds") {
         let ids = ids
             .as_array()
@@ -45,12 +44,20 @@ fn scene_ranges(active: &Active, args: &Value) -> Result<Ranges, &'static str> {
     } else {
         None
     };
+    allowed_ranges(active, requested.as_ref())
+}
+
+pub(super) fn allowed_ranges(
+    active: &Active,
+    requested: Option<&HashSet<usize>>,
+) -> Result<Ranges, &'static str> {
+    let catalog = active.shared_assets(true)?;
     let timeline = active.document.timeline()?;
     let tracks = timeline["tracks"].as_array().ok_or(BUSY)?;
     let clips = timeline["clips"].as_array().ok_or(BUSY)?;
     let mut allowed = Ranges::new();
-    for (index, asset) in catalog.iter().enumerate() {
-        if requested.as_ref().is_some_and(|set| !set.contains(&index)) {
+    for (index, (_, asset)) in catalog.into_iter().enumerate() {
+        if requested.is_some_and(|set| !set.contains(&index)) {
             continue;
         }
         if !matches!(asset.kind.as_str(), "image" | "video")
@@ -136,7 +143,7 @@ fn sources(active: &Active, args: &Value, config: &storage::StorageConfig) -> Re
     let catalog = active.shared_assets(true)?;
     let mut entries = serde_json::Map::new();
     for (id, ranges) in scene_ranges(active, args)? {
-        let asset = catalog[id];
+        let (_, asset) = catalog[id];
         let path = storage::resolve_media(config, &asset.asset_id).map_err(|_| "missing_asset")?;
         let ranges: Vec<_> = ranges
             .into_iter()
@@ -146,7 +153,7 @@ fn sources(active: &Active, args: &Value, config: &storage::StorageConfig) -> Re
     }
     Ok(json!({"assets":entries}))
 }
-fn text(value: &Value, limit: usize) -> bool {
+pub(super) fn text(value: &Value, limit: usize) -> bool {
     value.as_str().is_some_and(|s| {
         !s.trim().is_empty() && s.chars().count() <= limit && !s.chars().any(char::is_control)
     })

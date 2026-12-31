@@ -4,6 +4,7 @@ import { invoke } from '@/native';
 import { Button, Icon, ProgressBar } from '@/components/ui';
 import { useConfirm } from '@/components/Confirm';
 import { safeMessage } from '@/api';
+import SceneIndexCache from './SceneIndexCache';
 
 const description = {
   'whisper-small': { title: 'Whisper Small', summary: '适合日常口播，识别更快', icon: 'mic' },
@@ -150,6 +151,7 @@ export default function ComponentManager({
   }
   const total =
     items?.filter((item) => item.state === 'ready').reduce((sum, item) => sum + item.bytes, 0) ?? 0;
+  const disabled = busy || Boolean(pending);
   return (
     <section className="editor-settings-section" aria-label="可选组件">
       <div className="editor-settings-line">
@@ -157,7 +159,7 @@ export default function ComponentManager({
         <Button
           variant="ghost"
           size="sm"
-          disabled={!!pending}
+          disabled={disabled}
           label={pending === 'list' ? '正在校验…' : '重新检查'}
           onClick={() => void run('list')}
         />
@@ -169,7 +171,7 @@ export default function ComponentManager({
             <select
               aria-label="本地转写模型"
               value={items.find((item) => item.selected)?.id}
-              disabled={!!pending}
+              disabled={disabled}
               onChange={(event) =>
                 void run(
                   'select',
@@ -222,7 +224,7 @@ export default function ComponentManager({
                 <Button
                   variant={ready ? 'ghost' : 'secondary'}
                   size="sm"
-                  disabled={!!pending}
+                  disabled={disabled}
                   loading={item.id === pending}
                   label={
                     ready
@@ -256,6 +258,7 @@ export default function ComponentManager({
           {error}
         </p>
       )}
+      <SceneIndexCache busy={disabled} setBusy={setBusy} />
     </section>
   );
 }

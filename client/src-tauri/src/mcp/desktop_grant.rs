@@ -150,6 +150,12 @@ impl Grant {
         match name {
             "get_connection_status" | "get_capabilities" => true,
             "request_local_media_import" => self.automation && self.selection.is_full(),
+            "preview_story_edit" => {
+                self.automation
+                    && self.script
+                    && self.selection.is_full()
+                    && !self.selection.is_empty()
+            }
             "analyze_scenes" | "search_assets" | "read_scene_results" | "preview_reframe"
             | "preview_subject" => {
                 self.automation && self.selection.is_full() && !self.selection.is_empty()
@@ -260,6 +266,17 @@ impl Grant {
                     "用 cut 选择要删减的整句，先核对原速主轨和音画。",
                     "hasCaptions",
                     &["read_script", "preview_timeline"],
+                );
+                workflow(
+                    "story-edit",
+                    "智能选镜与成片",
+                    "按已授权的镜头和台词预演高光、空镜、包装与混音。",
+                    "hasVideo",
+                    &[
+                        "analyze_scenes",
+                        "preview_story_edit",
+                        "get_candidate_summary",
+                    ],
                 );
                 workflow(
                     "split-clip",
@@ -556,6 +573,21 @@ mod tests {
         let mut grant = Grant::new(snapshot, "2026-12-15T00:00:00Z".to_owned());
         grant.id = Uuid::parse_str("11111111-1111-4111-8111-111111111111").unwrap();
         grant
+    }
+    #[test]
+    fn story_edit_needs_full_picture_and_script_permission() {
+        let mut grant = grant();
+        grant.automation = true;
+        grant.script = true;
+        assert!(!grant.allows("preview_story_edit"));
+        grant.selection.kind = "all".into();
+        grant.selection.ranges[0].end_frame = 180;
+        assert!(grant.allows("preview_story_edit"));
+        grant.script = false;
+        assert!(!grant.allows("preview_story_edit"));
+        grant.script = true;
+        grant.automation = false;
+        assert!(!grant.allows("preview_story_edit"));
     }
     #[test]
     fn vision_tools_are_scoped_to_approved_whole_timeline() {

@@ -75,6 +75,19 @@ pub(super) fn authorize_path(
     Ok(output)
 }
 
+// 直连不能走选址补后缀或解析别名。先按原始路径逐级打开，再核对最终文件名。
+pub(super) fn mcp_destination(
+    path: &Path,
+) -> Result<crate::local_media::grant::PinnedObject, String> {
+    let parent = path.parent().ok_or("输出目录无效。")?;
+    let directory = crate::local_media::grant::PinnedObject::pin(parent, true)?;
+    if clean_path(&new_output(path, "mp4")?) != path.to_str().ok_or("输出路径无效。")? {
+        return Err("请使用本机目录下的新 MP4 文件绝对路径。".into());
+    }
+    directory.check()?;
+    Ok(directory)
+}
+
 pub(super) fn matches_publication(path: &str, reported: Option<&str>, bytes: Option<u64>) -> bool {
     reported == Some(path) && bytes.is_some() && published_bytes(Path::new(path)) == bytes
 }

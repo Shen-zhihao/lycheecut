@@ -28,7 +28,8 @@ export type WholeResult = {
   skipped?: number;
   aligned?: boolean;
   visualTruncated?: boolean;
-  changes?: { kind: string; frame: number; label: string }[];
+  changes?: { kind: string; frame: number; label: string; originalFrame?: number }[];
+  shots?: import('@/domain/visualIntelligence').StoryShot[];
   visual: PictureIssue[];
   id: string;
   rows: ReviewRow[];

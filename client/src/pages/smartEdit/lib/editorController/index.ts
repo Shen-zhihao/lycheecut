@@ -31,6 +31,12 @@ export type ProjectActionRequest = (
 ) => Promise<boolean>;
 export type EditorPage = 'edit';
 export type EditorViewParams = Record<string, unknown>;
+export type McpExport = {
+  sessionId: string;
+  snapshotId: string;
+  operationId: string;
+  jobId: string;
+};
 
 export interface EditorController {
   // 工程与时间线
@@ -164,7 +170,8 @@ export interface EditorController {
     authorized?: () => boolean,
     checkSession?: () => Promise<void>,
     beforeStart?: () => void,
-    outputPath?: string
+    outputPath?: string,
+    options?: { mcpExport: McpExport }
   ) => Promise<string | undefined>;
   exportReceipt: (outputId: string) => Promise<
     | {

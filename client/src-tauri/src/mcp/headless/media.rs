@@ -110,6 +110,17 @@ pub(super) fn cleanup_stale(config: &storage::StorageConfig) {
     }
 }
 
+// 只从受理任务时已核验的授权取归属。运行期间仍由原 Access 检查授权和配置。
+fn scene_owner(action: &str, grant: &Grant, config: &storage::StorageConfig) -> Option<String> {
+    (action == "analyze_scenes"
+        && grant.edit
+        && grant.processing
+        && grant.preview
+        && !grant.owner.is_empty()
+        && grant.matches(&grant.owner, config))
+    .then(|| grant.owner.clone())
+}
+
 pub(super) struct Product {
     pub data: Value,
     work: Scratch,
@@ -294,6 +305,7 @@ pub(super) fn publish_to<Guard>(
 
 pub(super) struct Runtime {
     root: PathBuf,
+    scene_owner: Option<String>,
     node: PathBuf,
     worker: PathBuf,
     ffmpeg: PathBuf,
@@ -347,6 +359,7 @@ impl Runtime {
         }
         Ok(Self {
             root,
+            scene_owner: None,
             node,
             worker,
             ffmpeg,
@@ -483,9 +496,23 @@ impl Runtime {
         }
         // 候选包含整个时间线及已有蒙版，不能比有效工程的大小上限更小。
         let output_limit = crate::project::LIMIT;
+        let scene_cache = if input["action"] == "analyze_scenes" {
+            let directory = self
+                .scene_owner
+                .as_deref()
+                .and_then(|owner| crate::cache::scene_index_directory(config, owner));
+            // 目录准备期间若授权已变化，不能再启动工作进程。
+            if !live() {
+                return Err(DENIED);
+            }
+            directory
+        } else {
+            None
+        };
         let mut child = Command::new(node)
             .arg(&self.worker)
             .env_clear()
+            .envs(scene_cache.map(|path| ("LYCHEECUT_SCENE_CACHE_DIR", path)))
             .env("PATH", TOOL_PATH)
             .env("LIKEAI_WORK_DIR", &work.0)
             .env(
@@ -582,11 +609,13 @@ impl Worker {
         action: &str,
         operation: Uuid,
         args: &Value,
+        grant: &Grant,
         config: storage::StorageConfig,
         input: Value,
         check: impl Fn() -> Result<(), &'static str> + Send + 'static,
     ) -> Result<Self, &'static str> {
-        let runtime = Runtime::resolve(&config)?;
+        let mut runtime = Runtime::resolve(&config)?;
+        runtime.scene_owner = scene_owner(action, grant, &config);
         if matches!(action, "render_preview" | "request_export") {
             let source = &input["source"];
             let subtitles = source["subtitles"] == true
@@ -649,6 +678,67 @@ impl Drop for Worker {
 mod tests {
     use super::*;
     use crate::mcp::protocol::{self, Bridge};
+
+    #[test]
+    fn scene_index_uses_only_the_accepted_grant_and_a_plain_directory() {
+        use crate::{agent_connections::Route, mcp::headless::local};
+        let base = Scratch(
+            std::env::temp_dir()
+                .canonicalize()
+                .unwrap()
+                .join(Uuid::new_v4().to_string()),
+        );
+        let flags = ["--edit".into(), "--processing".into(), "--preview".into()];
+        let Route::Local { workspace, .. } = local::connect(&base.0, None, &flags).unwrap() else {
+            panic!("缺少本机工作区");
+        };
+        let directory = local::directory(&base.0, workspace);
+        let (grant, config) = local::load(&directory, workspace).unwrap();
+        let resolve = |access: &Grant| {
+            let owner = scene_owner("analyze_scenes", access, &config)?;
+            crate::cache::scene_index_directory(&config, &owner)
+        };
+        let cache = resolve(&grant).unwrap();
+        assert_eq!(
+            cache,
+            crate::cache::scene_index_directory(&config, &grant.owner).unwrap()
+        );
+        assert!(cache.starts_with(directory.join("workspace/cache")));
+        assert!(scene_owner("search_assets", &grant, &config).is_none());
+        let mut changed = config.clone();
+        changed.active_root = base.0.join("other").to_string_lossy().into_owned();
+        assert!(scene_owner("analyze_scenes", &grant, &changed).is_none());
+        // 路径仍在 local-mcp 下，也不能拿磁盘上的另一份授权覆盖已验证的账号。
+        let mut account = Grant::new("desktop-owner", &config);
+        account.edit = true;
+        account.processing = true;
+        account.preview = true;
+        let other = resolve(&account).unwrap();
+        assert_ne!(other, cache);
+        assert_eq!(
+            other,
+            crate::cache::scene_index_directory(&config, "desktop-owner").unwrap()
+        );
+        for (edit, processing, preview) in [
+            (false, true, true),
+            (true, false, true),
+            (true, true, false),
+        ] {
+            let mut limited = grant.clone();
+            limited.edit = edit;
+            limited.processing = processing;
+            limited.preview = preview;
+            assert!(resolve(&limited).is_none());
+        }
+        fs::remove_dir(&cache).unwrap();
+        std::os::unix::fs::symlink(directory.join("input"), &cache).unwrap();
+        assert!(resolve(&grant).is_none());
+        fs::remove_file(&cache).unwrap();
+        local::connect(&base.0, Some(workspace), &flags[..2]).unwrap();
+        let (renewed, _) = local::load(&directory, workspace).unwrap();
+        assert!(resolve(&renewed).is_none());
+        assert!(!cache.exists());
+    }
 
     #[test]
     fn stale_headless_scratch_is_reclaimed_without_touching_live_or_foreign_entries() {

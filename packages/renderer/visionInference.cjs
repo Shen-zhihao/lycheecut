@@ -1,10 +1,11 @@
-// 本地 CPU 推理。索引只在当前工程会话内使用，图像与检索词不发给模型服务。
+// 本地 CPU 推理。索引按工作区和授权区间复用，图像与检索词不发给模型服务。
 'use strict';
 const fs = require('node:fs');
 const path = require('node:path');
 const { installedVision, ensureVision } = require('./visionModels.cjs');
 const { decodeFeature } = require('./headlessCore.cjs').shared('visualEdits');
 const { isolateSubject } = require('./runtime/subjectTracking.js');
+const { refinePortrait } = require('./portraitRefinement.cjs');
 
 const categories = [
   '人物特写',
@@ -144,6 +145,24 @@ function imageTensor(ort, rgb, width, height, mean, std, side) {
     }
   return new ort.Tensor('float32', pixels, [1, 3, h, w]);
 }
+// 短语缺少画面上下文时，原词占双倍权重，避免补充句主导查询。分类词表仍按原文计算。
+async function queryEmbeddings(words, embedText) {
+  const values = await embedText(words);
+  const phrases = words.flatMap((word, index) => {
+    const text = word.trim();
+    if (!/^[\p{Script=Han}]{1,8}的人$/u.test(text) || /视频|画面|照片|没有|并非|不是|无人/u.test(text))
+      return [];
+    return [{ index, text: '视频中有' + text }];
+  });
+  if (!phrases.length) return values;
+  const contexts = await embedText(phrases.map((phrase) => phrase.text));
+  const results = values.slice();
+  for (const [i, { index }] of phrases.entries()) {
+    const primary = decodeFeature(values[index]);
+    results[index] = encodeFeature(meanFeature([primary, primary, decodeFeature(contexts[i])]));
+  }
+  return results;
+}
 async function openVision(root, id, signal, download) {
   const folder = download
     ? await ensureVision(root, id, signal, download)
@@ -159,7 +178,7 @@ async function openVision(root, id, signal, download) {
   const close = () => session.release();
   if (id !== 'vision-scenes') {
     const portrait = id === 'vision-portrait';
-    async function segment(rgb, width, height, region) {
+    async function inferMask(rgb, width, height) {
       signal.throwIfAborted();
       const pixels = portrait
         ? imageTensor(ort, rgb, width, height, [0.5, 0.5, 0.5], [0.5, 0.5, 0.5])
@@ -177,6 +196,11 @@ async function openVision(root, id, signal, download) {
           // 压平量化噪点，保留发丝和半透明边缘的灰阶。
           result[y * width + x] = value <= 0.03 ? 0 : value >= 0.97 ? 255 : Math.round(value * 255);
         }
+      return result;
+    }
+    async function segment(rgb, width, height, region) {
+      const alpha = await inferMask(rgb, width, height);
+      const result = portrait ? await refinePortrait(rgb, width, height, alpha, inferMask) : alpha;
       return region ? isolateSubject(result, width, height, region) : result;
     }
     return { segment, close };
@@ -253,6 +277,6 @@ async function openVision(root, id, signal, download) {
       .map((row) => row.label);
     return { feature: encodeFeature(values), labels };
   }
-  return { describe, embedText, close };
+  return { describe, embedText: (words) => queryEmbeddings(words, embedText), close };
 }
-module.exports = { openVision, encodeFeature, tokens, meanFeature };
+module.exports = { openVision, encodeFeature, tokens, meanFeature, queryEmbeddings };

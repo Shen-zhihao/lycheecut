@@ -1972,6 +1972,7 @@ function visualBridge(t, app, requests) {
     else globalThis.window = previous;
   });
   app.editorProject = { workspaceId: 'active' };
+  app.compose = (_path, plan) => ({ kind: 'timeline', ...plan });
   app.withLocalFiles = async (action) => action();
   app.closePreview = async () => {};
 }
@@ -2122,4 +2123,121 @@ test('桌面 MCP 离线修补已存蒙版和设定取景点不启动模型，拒
     { frame: 135, x: 0.8, y: 0.6, cut: true },
   ]);
   assert.equal(requests.length, 0);
+});
+
+test('桌面画面粗剪只发布当前快照的镜头证据，同号调用不重放，不授权正文时拒绝', async (t) => {
+  const args = {
+    mode: 'highlights',
+    query: '舞蹈',
+    targetSeconds: 2,
+    indexJobId: crypto.randomUUID(),
+    operationId: crypto.randomUUID(),
+  };
+  assert.deepEqual(fixture(false).call('preview_story_edit', args), { code: 'permission_denied' });
+  const { app, editor, call, access } = fixture(true);
+  const requests = [];
+  visualBridge(t, app, requests);
+  assert.deepEqual(call('preview_story_edit', args), { code: 'snapshot_stale' });
+  const original = structuredClone(app.timeline);
+  const job = call('analyze_scenes', { operationId: crypto.randomUUID() });
+  await new Promise((resolve) => setImmediate(resolve));
+  const feature = Buffer.from(Float32Array.from({ length: 512 }, (_, i) => Number(i === 1)).buffer).toString(
+    'base64'
+  );
+  requests[0].finish({
+    scenes: [{ startFrame: 120, endFrame: 360, posterFrame: 165, labels: ['室内人物'], feature }],
+  });
+  await new Promise((resolve) => setImmediate(resolve));
+  args.indexJobId = job.jobId;
+  assert.deepEqual(call('preview_story_edit', { ...args, shots: [] }), { code: 'invalid_input' });
+  const story = call('preview_story_edit', args);
+  assert.equal(story.status, 'running');
+  assert.equal(call('preview_story_edit', args).jobId, story.jobId);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(requests[1].job.request.queries, ['舞蹈']);
+  assert.equal(requests[1].job.allowDownload, false);
+  requests[1].finish({ features: [feature] });
+  await new Promise((resolve) => setImmediate(resolve));
+  const result = call('get_job', { jobId: story.jobId });
+  assert.equal(result.status, 'succeeded');
+  assert.equal(result.frames, 60);
+  const summary = call('get_candidate_summary', { candidateId: result.candidateId });
+  assert.deepEqual(summary.shots, [
+    { assetId: access.clips[0].assetId, startFrame: 120, endFrame: 180, timelineFrame: 0, reason: 'query' },
+  ]);
+  assert.doesNotMatch(JSON.stringify(summary), /private|secret|feature|嗯|私密/);
+  assert.equal(editor.result.plan.timeline.clips[0].duration, 60);
+  assert.equal(call('review_edit', { candidateId: result.candidateId }).items[0].kind, 'highlights');
+  assert.deepEqual(app.timeline, original);
+});
+test('桌面一键包装不需要索引，复用预览和撤销前候选，参数错误不能开工', async (t) => {
+  const { app, editor, call } = fixture(true);
+  const requests = [];
+  visualBridge(t, app, requests);
+  editor.measure = async (_timeline, clips) =>
+    clips.map((clip) => ({ id: clip.id, integrated: -24, truePeak: -9 }));
+  const args = {
+    mode: 'finish',
+    style: 'lively',
+    title: '山野',
+    audio: 'speech',
+    operationId: crypto.randomUUID(),
+  };
+  assert.deepEqual(call('preview_story_edit', { ...args, indexJobId: crypto.randomUUID() }), {
+    code: 'invalid_input',
+  });
+  const started = call('preview_story_edit', args);
+  await new Promise((resolve) => setImmediate(resolve));
+  const job = call('get_job', { jobId: started.jobId });
+  assert.equal(job.status, 'succeeded');
+  assert.equal(editor.result.plan.timeline.graphics[0].text, '山野');
+  assert.equal(app.timeline.graphics, undefined);
+  assert.equal(requests.length, 0);
+  const info = call('get_candidate_summary', { candidateId: job.candidateId });
+  assert.equal(info.affectedTracks.includes('图文'), true);
+  assert.equal(info.affectedTracks.includes('主输出'), true);
+  assert.equal(call('review_edit', { candidateId: job.candidateId }).canRequestApply, true);
+});
+
+test('桌面文稿空镜只从当前授权转写借用台词，审片和镜头依据都定位至变速成片帧', async (t) => {
+  const { app, call, editor } = fixture(true);
+  const requests = [];
+  visualBridge(t, app, requests);
+  app.speech = {
+    captions: [{ start: 2, end: 3, text: '海边' }],
+    unverified: [],
+    words: [],
+    silence: [],
+    skipped: 0,
+  };
+  app.editing = normalizeEditing({ automation: { version: 1, points: [{ at: 0, speed: 2, gain: 1 }] } });
+  const index = call('analyze_scenes', { operationId: crypto.randomUUID() });
+  await new Promise((resolve) => setImmediate(resolve));
+  const feature = Buffer.from(Float32Array.from({ length: 512 }, (_, i) => Number(i === 1)).buffer).toString(
+    'base64'
+  );
+  requests[0].finish({
+    scenes: [{ startFrame: 120, endFrame: 360, posterFrame: 300, labels: ['海边'], feature }],
+  });
+  await new Promise((resolve) => setImmediate(resolve));
+  const story = call('preview_story_edit', {
+    mode: 'broll',
+    indexJobId: index.jobId,
+    operationId: crypto.randomUUID(),
+  });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(requests[1]?.job.request.queries, ['海边']);
+  requests[1].finish({ features: [feature] });
+  await new Promise((resolve) => setImmediate(resolve));
+  const job = call('get_job', { jobId: story.jobId });
+  assert.equal(job.status, 'succeeded');
+  const candidateId = job.candidateId;
+  const summary = call('get_candidate_summary', { candidateId });
+  const review = call('review_edit', { candidateId });
+  assert.equal(review.items[0].frame, 30);
+  assert.equal(summary.shots[0].timelineFrame, 30);
+  assert.equal(summary.shots[0].reason, 'caption');
+  assert.doesNotMatch(JSON.stringify([summary, review]), /海边|feature|secret/);
+  assert.deepEqual(editor.result.plan.editing.captions, []);
+  assert.equal(editor.result.plan.timeline.clips[1].start, 60);
 });

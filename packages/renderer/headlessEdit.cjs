@@ -363,6 +363,22 @@ async function execute({ action, source, args }, signal) {
   }
   const { timeline, assets } = source;
   const editing = normalizeEditing(source.editing);
+  if (action === 'preview_story_edit') {
+    if (timeline.fps !== 30) throw Error('not_ready');
+    if (timeline.clips.length || timeline.graphics?.length) timelineProjection(timeline, assets, editing);
+    await verifyAssets(assets);
+    const result = await require('./headlessVision.cjs').storyCandidate(source, args, editing, signal);
+    const projection = timelineProjection(result.timeline, assets, result.editing);
+    // 内部同时携带时间线帧和成片帧供原生端按源范围核验；只有成片落点会发布给调用者。
+    const shots = result.shots.map((shot) => ({
+      ...shot,
+      outputFrame: Math.min(
+        projection.total - 1,
+        Math.round(projection.map.toOutput(shot.timelineFrame / 30) * 30)
+      ),
+    }));
+    return { ...result, shots, frames: projection.total, sourceFrames: projection.sourceTotal };
+  }
   const { total, sourceTotal } = timelineProjection(timeline, assets, editing);
   await verifyAssets(assets);
   if (['render_preview', 'request_export', 'verify_export'].includes(action)) {

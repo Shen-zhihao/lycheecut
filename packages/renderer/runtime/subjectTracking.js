@@ -52,12 +52,25 @@ export function observeSubject(alpha, width, height, frame, previous) {
     confidence *= 0.5 * overlap + 0.3 * area + 0.2 * Math.max(0, 1 - distance);
     if (confidence < 0.45 || distance > 0.6 || overlap < 0.25)
       throw new Error(`片内第 ${frame} 帧主体跟踪丢失，请在遮挡或切镜处分割后重新分析。`);
+    // 两人接触时旧轮廓可能几乎完整地落在新蒙版内。宽高突变也应进入复核，不视为切镜。
+    if (area < 0.9) {
+      const widthRatio = region.width / previous.region.width;
+      const heightRatio = region.height / previous.region.height;
+      const sizeAgreement = Math.min(widthRatio, 1 / widthRatio, heightRatio, 1 / heightRatio);
+      confidence = Math.min(confidence, overlap * sizeAgreement);
+    }
   }
   return { region, pixels: count, alpha, confidence: round(confidence) };
 }
 
 // 在阈值以上标记连通区域，再按提示框内覆盖量选取目标。灰度边缘仍取模型原值。
 export function isolateSubject(alpha, width, height, region) {
+  const selected = subjectInRegion(alpha, width, height, region);
+  if (!selected) throw Error('选框内未找到主体，请重新框选。');
+  return selected;
+}
+
+export function subjectInRegion(alpha, width, height, region) {
   const left = ((region.x - region.width / 2) * width) / 100,
     right = ((region.x + region.width / 2) * width) / 100;
   const top = ((region.y - region.height / 2) * height) / 100,
@@ -96,7 +109,7 @@ export function isolateSubject(alpha, width, height, region) {
       score = weight;
     }
   }
-  if (!best) throw Error('选框内未找到主体，请重新框选。');
+  if (!best) return;
   const selected = new Uint8Array(alpha.length);
   for (let i = 0; i < ids.length; i++) {
     if (ids[i] !== best) continue;

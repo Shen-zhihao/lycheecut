@@ -1143,7 +1143,13 @@
                       "transition",
                       "keyframe",
                       "subject",
-                      "reframe"
+                      "reframe",
+                      "highlights",
+                      "broll",
+                      "motion",
+                      "audio",
+                      "limiter",
+                      "duck"
                     ]
                   },
                   "frame": {
@@ -1380,7 +1386,8 @@
                 "preview_caption_style",
                 "preview_transcript_edits",
                 "preview_subject",
-                "preview_reframe"
+                "preview_reframe",
+                "preview_story_edit"
               ]
             },
             "jobId": {
@@ -1475,7 +1482,7 @@
               "then": {
                 "properties": {
                   "name": {
-                    "enum": ["auto_edit", "preview_edits", "transcribe_media"]
+                    "enum": ["auto_edit", "preview_edits", "transcribe_media", "preview_story_edit"]
                   }
                 }
               }
@@ -2247,7 +2254,8 @@
                 "preview_caption_style",
                 "preview_transcript_edits",
                 "preview_subject",
-                "preview_reframe"
+                "preview_reframe",
+                "preview_story_edit"
               ]
             },
             "jobId": {
@@ -2339,7 +2347,7 @@
               "then": {
                 "properties": {
                   "name": {
-                    "enum": ["auto_edit", "preview_edits", "transcribe_media"]
+                    "enum": ["auto_edit", "preview_edits", "transcribe_media", "preview_story_edit"]
                   }
                 }
               }
@@ -3076,7 +3084,8 @@
                       "preview_caption_style",
                       "preview_transcript_edits",
                       "preview_subject",
-                      "preview_reframe"
+                      "preview_reframe",
+                      "preview_story_edit"
                     ]
                   },
                   "jobId": {
@@ -3168,7 +3177,7 @@
                     "then": {
                       "properties": {
                         "name": {
-                          "enum": ["auto_edit", "preview_edits", "transcribe_media"]
+                          "enum": ["auto_edit", "preview_edits", "transcribe_media", "preview_story_edit"]
                         }
                       }
                     }
@@ -3885,7 +3894,8 @@
             "analyze_scenes",
             "search_assets",
             "preview_subject",
-            "preview_reframe"
+            "preview_reframe",
+            "preview_story_edit"
           ]
         },
         "jobId": {
@@ -5953,7 +5963,7 @@
   },
   {
     "name": "get_candidate_summary",
-    "description": "读取当前 AI 候选的修改数量、帧数、时长和受影响轨道。只读，不应用候选。",
+    "description": "读取当前 AI 候选的修改数量、帧数、时长和受影响轨道。只读，不应用候选。可选 shots 列出选镜依据、list_assets 临时引用、30 fps 源帧区间 [startFrame, endFrame) 和成片起点 timelineFrame。",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -6004,6 +6014,39 @@
         "expiresAt": {
           "type": "string",
           "format": "date-time"
+        },
+        "shots": {
+          "type": "array",
+          "maxItems": 100,
+          "items": {
+            "type": "object",
+            "properties": {
+              "assetId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "startFrame": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "endFrame": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "timelineFrame": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "reason": {
+                "enum": ["query", "caption", "diversity"]
+              }
+            },
+            "required": ["assetId", "startFrame", "endFrame", "timelineFrame", "reason"],
+            "additionalProperties": false
+          }
         }
       },
       "required": [
@@ -6620,6 +6663,250 @@
       "properties": {
         "name": {
           "const": "preview_reframe"
+        },
+        "jobId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "operationId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "status": {
+          "enum": ["running", "succeeded", "failed", "cancelled", "cancelling"]
+        },
+        "reason": {
+          "const": "preview_failed"
+        },
+        "candidateId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "frames": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "preserved": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": ["name", "jobId", "operationId", "status"],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "failed"
+              }
+            }
+          },
+          "then": {
+            "required": ["reason"]
+          },
+          "else": {
+            "not": {
+              "anyOf": [
+                {
+                  "required": ["reason"]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "succeeded"
+              }
+            }
+          },
+          "then": {
+            "required": ["candidateId", "frames", "preserved"]
+          },
+          "else": {
+            "not": {
+              "anyOf": [
+                {
+                  "required": ["candidateId"]
+                },
+                {
+                  "required": ["frames"]
+                },
+                {
+                  "required": ["preserved"]
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "preview_story_edit",
+    "description": "需要整片编辑、正文、媒体处理和预览授权，选镜仅限可见视频轨实际使用的区间。highlights 按检索相关性选镜、去重并按节奏组接高光粗剪，主轨存在复杂冲突时拒绝。broll 按文稿或查询配空镜。finish 只做成片收尾，至少指定 style、title、look、audio、ratio 之一。仅在指定 ratio 时可传 detector 和 pace。只用本机已安装模型，不自动下载。仅生成候选，成功后用 get_candidate_summary 核对镜头，预览复核后再申请应用。未领取超时返回 not_ready，结果未知返回 operation_unconfirmed，请按原 operationId 核对，勿重发。",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "snapshotId": {
+          "type": "string",
+          "format": "uuid",
+          "maxLength": 36
+        },
+        "operationId": {
+          "type": "string",
+          "format": "uuid",
+          "maxLength": 36
+        },
+        "mode": {
+          "enum": ["highlights", "broll", "finish"]
+        },
+        "indexJobId": {
+          "type": "string",
+          "format": "uuid",
+          "maxLength": 36,
+          "description": "高光和空镜必填。使用当前快照最近一次成功的 analyze_scenes 任务的 jobId。"
+        },
+        "query": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "pattern": "^(?=[\\s\\S]*\\S)[^\\u0000-\\u001F\\u007F-\\u009F\\uD800-\\uDFFF]+$"
+        },
+        "shotSeconds": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 12
+        },
+        "targetSeconds": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 600,
+          "description": "仅用于高光粗剪的目标总时长。"
+        },
+        "order": {
+          "enum": ["relevance", "source"],
+          "description": "仅用于高光粗剪，按检索相关性或素材原顺序组接。"
+        },
+        "style": {
+          "enum": ["clean", "cinema", "lively"]
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60,
+          "pattern": "^(?=[\\s\\S]*\\S)[^\\u0000-\\u001F\\u007F-\\u009F\\uD800-\\uDFFF]+$",
+          "description": "标题仅在本机用于包装，不发送给上游模型。"
+        },
+        "look": {
+          "enum": ["neutral", "cinema", "warm", "cool", "mono"]
+        },
+        "audio": {
+          "enum": ["speech", "balanced"]
+        },
+        "ratio": {
+          "enum": ["9:16", "16:9", "3:4", "4:3", "1:1", "4:5"]
+        },
+        "detector": {
+          "enum": ["portrait", "object"]
+        },
+        "pace": {
+          "enum": ["steady", "normal", "fast"]
+        }
+      },
+      "required": ["snapshotId", "operationId", "mode"],
+      "additionalProperties": false,
+      "oneOf": [
+        {
+          "properties": {
+            "mode": {
+              "const": "highlights"
+            },
+            "indexJobId": {}
+          },
+          "required": ["indexJobId"]
+        },
+        {
+          "properties": {
+            "mode": {
+              "const": "broll"
+            },
+            "indexJobId": {},
+            "targetSeconds": false,
+            "order": false
+          },
+          "required": ["indexJobId"]
+        },
+        {
+          "properties": {
+            "mode": {
+              "const": "finish"
+            },
+            "indexJobId": false,
+            "query": false,
+            "shotSeconds": false,
+            "targetSeconds": false,
+            "order": false
+          },
+          "anyOf": [
+            {
+              "properties": {
+                "style": {}
+              },
+              "required": ["style"]
+            },
+            {
+              "properties": {
+                "title": {}
+              },
+              "required": ["title"]
+            },
+            {
+              "properties": {
+                "look": {}
+              },
+              "required": ["look"]
+            },
+            {
+              "properties": {
+                "audio": {}
+              },
+              "required": ["audio"]
+            },
+            {
+              "properties": {
+                "ratio": {}
+              },
+              "required": ["ratio"]
+            }
+          ]
+        }
+      ],
+      "if": {
+        "properties": {
+          "ratio": {}
+        },
+        "required": ["ratio"]
+      },
+      "else": {
+        "properties": {
+          "detector": false,
+          "pace": false
+        }
+      }
+    },
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "const": "preview_story_edit"
         },
         "jobId": {
           "type": "string",

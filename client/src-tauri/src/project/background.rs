@@ -68,9 +68,36 @@ impl Document {
         config: &storage::StorageConfig,
         batch: Option<&crate::local_media::import::background::Batch>,
     ) -> Result<Value, &'static str> {
+        self.media_source(config, batch, &[])
+    }
+
+    // 仅选镜可用当前索引授权的库内画面启动空时间线。其他动作仍只解析在用素材。
+    pub(crate) fn story_source(
+        &self,
+        config: &storage::StorageConfig,
+        library: &[&str],
+    ) -> Result<Value, &'static str> {
+        if library.iter().any(|slot| {
+            !slot.starts_with("lib_")
+                || !self
+                    .assets()
+                    .get(*slot)
+                    .is_some_and(|asset| matches!(asset.kind.as_str(), "image" | "video"))
+        }) {
+            return Err(STALE);
+        }
+        self.media_source(config, None, library)
+    }
+
+    fn media_source(
+        &self,
+        config: &storage::StorageConfig,
+        batch: Option<&crate::local_media::import::background::Batch>,
+        library: &[&str],
+    ) -> Result<Value, &'static str> {
         let timeline = self.timeline()?;
         let mut assets = serde_json::Map::new();
-        for clip in timeline["clips"]
+        for slot in timeline["clips"]
             .as_array()
             .ok_or("not_ready")?
             .iter()
@@ -81,8 +108,10 @@ impl Document {
                     .flatten()
                     .filter(|item| item["kind"] == "image"),
             )
+            .map(|clip| clip["asset"].as_str().ok_or("not_ready"))
+            .chain(library.iter().copied().map(Ok))
         {
-            let slot = clip["asset"].as_str().ok_or("not_ready")?;
+            let slot = slot?;
             if assets.contains_key(slot) {
                 continue;
             }

@@ -45,7 +45,7 @@ struct Session {
     deadline: Instant,
     state: Mutex<Phase>,
     peer: Mutex<Option<UnixStream>>,
-    pending: commands::Pending,
+    pending: Mutex<commands::Pending>,
     endpoint: Mutex<Option<Endpoint>>,
 }
 enum Phase {
@@ -85,7 +85,7 @@ impl Connections {
                     if let Ok(mut phase) = old.state.lock() {
                         *phase = Phase::Closed;
                         if let Ok(mut pending) = old.pending.lock() {
-                            pending.take();
+                            *pending = commands::Pending::default();
                         }
                         if let Ok(mut peer) = old.peer.lock() {
                             if let Some(stream) = peer.take() {
@@ -264,7 +264,7 @@ pub fn open_mcp(
             revision,
         },
         deadline: Instant::now() + PENDING,
-        pending: Mutex::new(None),
+        pending: Mutex::new(commands::Pending::new(fixed)),
         endpoint: Mutex::new(Some(endpoint)),
         state: Mutex::new(Phase::Listening),
         peer: Mutex::new(None),
@@ -335,6 +335,12 @@ pub fn approve_mcp(
         (chrono::Utc::now() + chrono::Duration::from_std(ttl).map_err(|_| INVALID)?).to_rfc3339();
     let mut grant = Grant::new(selection, expires_at);
     grant.automation = automation == Some(true) && grant.selection.is_full();
+    // 只有原生固定入口与桌面本机授权同时成立，才允许接受指定导出位置。
+    session
+        .pending
+        .lock()
+        .map_err(crate::lock_error)?
+        .approve(persistent == Some(true) && grant.automation);
     grant.script = grant.automation && script == Some(true);
     grant.history = history == Some(true) && grant.selection.is_full();
     grant.read_only = !grant.automation && !grant.history;
@@ -958,7 +964,7 @@ mod tests {
             workspace: "offline".into(),
             project: update::ProjectVersion::default(),
             deadline: Instant::now() + PENDING,
-            pending: Mutex::new(None),
+            pending: Mutex::default(),
             endpoint: Mutex::new(None),
             state: Mutex::new(Phase::Listening),
             peer: Mutex::new(None),
@@ -974,7 +980,7 @@ mod tests {
             workspace: "offline".into(),
             project: update::ProjectVersion::default(),
             deadline: Instant::now(),
-            pending: Mutex::new(None),
+            pending: Mutex::default(),
             endpoint: Mutex::new(None),
             state: Mutex::new(Phase::Pairing(1, None)),
             peer: Mutex::new(None),
@@ -1047,6 +1053,92 @@ mod tests {
     }
 
     #[test]
+    fn direct_export_needs_a_live_fixed_full_grant_and_the_current_project() {
+        let mut grant = Grant::new(full_selection(), String::new());
+        grant.automation = true;
+        let snapshot = grant.id;
+        let project = update::ProjectVersion {
+            id: Some("project".into()),
+            revision: Some("revision".into()),
+        };
+        let (reader, writer) = UnixStream::pair().unwrap();
+        let session = Arc::new(Session {
+            id: Uuid::new_v4(),
+            workspace: "workspace".into(),
+            project: project.clone(),
+            peer: Mutex::new(Some(reader)),
+            endpoint: Mutex::default(),
+            deadline: Instant::now(),
+            pending: Mutex::default(),
+            state: Mutex::new(Phase::Approved {
+                grant,
+                project,
+                until: Instant::now() + TTL,
+                update: None,
+            }),
+        });
+        let connections = Connections(Mutex::new(Some(session.clone())));
+        let scope = json!({"sessionId":session.id,"workspaceId":"workspace","snapshotId":snapshot,
+            "projectId":"project","revision":"revision","operationId":Uuid::new_v4(),"jobId":Uuid::new_v4()});
+        let allowed = |value: &Value| {
+            let scope: crate::mcp_export::Scope = serde_json::from_value(value.clone()).unwrap();
+            connections
+                .find(scope.session_id)
+                .and_then(|session| session.with_export(&scope, |_| Ok(())))
+                .is_ok()
+        };
+        for (fixed, local) in [(false, true), (true, false), (true, true)] {
+            let mut pending = commands::Pending::new(fixed);
+            pending.approve(local);
+            *session.pending.lock().unwrap() = pending;
+            assert_eq!(allowed(&scope), fixed && local);
+        }
+        for field in [
+            "workspaceId",
+            "sessionId",
+            "snapshotId",
+            "projectId",
+            "revision",
+        ] {
+            let mut changed = scope.clone();
+            changed[field] = json!(Uuid::new_v4());
+            assert!(!allowed(&changed), "{field}");
+        }
+        let change = |edit, busy, ttl| {
+            let mut phase = session.state.lock().unwrap();
+            let Phase::Approved {
+                grant,
+                update,
+                until,
+                ..
+            } = &mut *phase
+            else {
+                panic!()
+            };
+            *update = if busy {
+                Some(update::UpdateKind::Edit)
+            } else {
+                None
+            };
+            grant.automation = edit;
+            grant.history = true;
+            *until = Instant::now() + ttl;
+        };
+        change(true, true, TTL);
+        assert!(!allowed(&scope));
+        change(false, false, TTL);
+        assert!(!allowed(&scope));
+        change(true, false, Duration::ZERO);
+        assert!(!allowed(&scope));
+        change(true, false, TTL);
+        assert!(allowed(&scope));
+        drop(writer);
+        assert!(!allowed(&scope));
+        connections.revoke(Some(session.id));
+        assert!(!allowed(&scope));
+    }
+
+    #[test]
     fn approval_waits_for_the_current_handler_without_renewing_access() {
         let accepted = Instant::now();
         let deadline = accepted + Duration::from_millis(1);
@@ -1083,7 +1175,7 @@ mod tests {
             workspace: "offline".into(),
             project: update::ProjectVersion::default(),
             deadline: Instant::now() + PENDING,
-            pending: Mutex::new(None),
+            pending: Mutex::default(),
             endpoint: Mutex::new(None),
             state: Mutex::new(Phase::Pairing(42, None)),
             peer: Mutex::new(None),

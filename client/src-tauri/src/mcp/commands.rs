@@ -1,11 +1,12 @@
 //! 整片与历史工具由主窗口处理。三秒只限制命令的领取和受理回执。
 use super::{protocol, Connections, Phase};
+use crate::mcp_export;
 use serde_json::{json, Value};
 use std::{
-    sync::{mpsc, Mutex},
+    sync::mpsc,
     time::{Duration, Instant},
 };
-use tauri::Emitter;
+use tauri::{Emitter, Manager};
 use uuid::Uuid;
 
 const INVALID: &str = "工具请求已失效。";
@@ -18,7 +19,26 @@ pub struct Reply {
     claimed: bool,
     check_operation: bool,
 }
-pub type Pending = Mutex<Option<Reply>>;
+#[derive(Default)]
+pub(super) struct Pending {
+    reply: Option<Reply>,
+    exports: Option<mcp_export::Requests>,
+}
+
+impl Pending {
+    pub(super) fn new(fixed: bool) -> Self {
+        Self {
+            reply: None,
+            exports: fixed.then(mcp_export::Requests::default),
+        }
+    }
+
+    pub(super) fn approve(&mut self, local: bool) {
+        if !local {
+            self.exports = None;
+        }
+    }
+}
 
 impl Reply {
     fn claim(&mut self, id: Uuid, now: Instant) -> Result<bool, String> {
@@ -74,7 +94,7 @@ pub fn claim_mcp(
     }
     let session = connections.find(session_id)?;
     session.with_pending(|pending, now| {
-        let check = pending.as_mut().ok_or(INVALID)?.claim(call_id, now)?;
+        let check = pending.reply.as_mut().ok_or(INVALID)?.claim(call_id, now)?;
         Ok(json!({"checkOperation":check}))
     })
 }
@@ -96,7 +116,44 @@ pub fn reply_mcp(
         result
     };
     let session = connections.find(session_id)?;
-    session.with_pending(|pending, now| Reply::deliver(pending, call_id, result, now))
+    session.with_pending(|pending, now| {
+        let accepted = mcp_export::accepted_job(&result);
+        Reply::deliver(&mut pending.reply, call_id, result, now)?;
+        if let Some(exports) = &mut pending.exports {
+            exports.confirm(call_id, accepted, now);
+        }
+        Ok(())
+    })
+}
+
+pub(crate) fn with_export<T>(
+    app: &tauri::AppHandle,
+    scope: &mcp_export::Scope,
+    action: impl FnOnce(&mut mcp_export::Requests) -> Result<T, String>,
+) -> Result<T, String> {
+    let session = app.state::<Connections>().find(scope.session_id)?;
+    session.with_export(scope, action)
+}
+
+impl super::Session {
+    pub(super) fn with_export<T>(
+        &self,
+        scope: &mcp_export::Scope,
+        action: impl FnOnce(&mut mcp_export::Requests) -> Result<T, String>,
+    ) -> Result<T, String> {
+        let phase = self.state.lock().map_err(crate::lock_error)?;
+        let mut pending = self.pending.lock().map_err(crate::lock_error)?;
+        if self.workspace != scope.workspace_id
+            || !self.connected()
+            || !matches!(&*phase, Phase::Approved { grant, project, until, update: None }
+            if Instant::now() < *until && grant.automation && grant.selection.is_full()
+            && grant.allows("request_export") && grant.id == scope.snapshot_id
+            && project.id == scope.project_id && project.revision == scope.revision)
+        {
+            return Err(INVALID.into());
+        }
+        action(pending.exports.as_mut().ok_or(INVALID)?)
+    }
 }
 
 #[tauri::command]
@@ -133,7 +190,6 @@ pub(crate) fn media_source(
     batch: bool,
 ) -> Result<crate::local_media::grant::SourceLease, String> {
     use crate::local_media::grant::{Caller, SourceLease};
-    use tauri::Manager;
     let session = app.state::<Connections>().find(scope.session_id)?;
     if session.workspace != context.workspace || !session.connected() {
         return Err(INVALID.into());
@@ -172,7 +228,6 @@ pub(crate) fn check_media_selection(
     session_id: Uuid,
     snapshot_id: Uuid,
 ) -> Result<(), String> {
-    use tauri::Manager;
     let session = app.state::<Connections>().find(session_id)?;
     if session.workspace != workspace {
         return Err(INVALID.into());
@@ -197,7 +252,7 @@ pub(super) fn missing_reply(name: &str, claimed: bool) -> &'static str {
 impl super::Session {
     fn with_pending<T>(
         &self,
-        action: impl FnOnce(&mut Option<Reply>, Instant) -> Result<T, String>,
+        action: impl FnOnce(&mut Pending, Instant) -> Result<T, String>,
     ) -> Result<T, String> {
         let phase = self.state.lock().map_err(crate::lock_error)?;
         if !self.connected() {
@@ -218,12 +273,13 @@ impl super::Session {
         let check_operation = missing_reply(name, true) == "operation_unconfirmed";
         let (sender, receiver) = mpsc::sync_channel(1);
         let id = Uuid::new_v4();
-        let Ok(deadline) = self.with_pending(|slot, now| {
-            if slot.is_some() {
+        let Ok(deadline) = self.with_pending(|pending, now| {
+            if pending.reply.is_some() {
                 return Err(INVALID.into());
             }
             let deadline = now + RECEIPT_TIMEOUT;
-            *slot = Some(Reply {
+            mcp_export::observe(pending.exports.as_mut(), id, request, deadline)?;
+            pending.reply = Some(Reply {
                 id,
                 sender,
                 deadline,
@@ -252,7 +308,10 @@ impl super::Session {
             let Ok(mut pending) = self.pending.lock() else {
                 return denied();
             };
-            Reply::finish(&mut pending, id, &receiver, response)
+            if let Some(exports) = &mut pending.exports {
+                exports.discard(id);
+            }
+            Reply::finish(&mut pending.reply, id, &receiver, response)
         };
         let Ok(phase) = self.state.lock() else {
             return denied();

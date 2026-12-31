@@ -16,7 +16,22 @@
     "result": {
       "contractVersion": "headless/v1",
       "actions": [
-        "list_projects"
+        "list_projects",
+        "get_edit_context",
+        "list_assets",
+        "analyze_scenes",
+        "search_assets",
+        "read_scene_results",
+        "preview_subject",
+        "preview_reframe",
+        "preview_story_edit",
+        "get_candidate_summary",
+        "review_edit",
+        "render_preview",
+        "get_job",
+        "get_operation",
+        "list_jobs",
+        "get_operation_receipt"
       ]
     },
     "rejected": [
@@ -266,9 +281,7 @@
     "arguments": {
       "snapshotId": "44444444-4444-4444-8444-444444444444",
       "operationId": "22222222-2222-4222-8222-222222222222",
-      "filePaths": [
-        "/素材/采访.mp4"
-      ]
+      "filePaths": ["/素材/采访.mp4"]
     },
     "result": {
       "operationId": "22222222-2222-4222-8222-222222222222",
@@ -280,9 +293,7 @@
       {
         "snapshotId": "44444444-4444-4444-8444-444444444444",
         "operationId": "22222222-2222-4222-8222-222222222222",
-        "filePaths": [
-          "/素材/采访.mp4"
-        ],
+        "filePaths": ["/素材/采访.mp4"],
         "owner": "test"
       },
       {}
@@ -393,6 +404,13 @@
           "duration": 1,
           "hasAudio": true,
           "missing": false
+        },
+        {
+          "assetId": "44444444-4444-4444-8444-444444444444-1",
+          "kind": "video",
+          "duration": 1,
+          "hasAudio": false,
+          "missing": false
         }
       ]
     },
@@ -463,10 +481,7 @@
       "operationId": "12345678-aaaa-4000-8888-000000000002",
       "model": "medium",
       "language": "zh",
-      "terms": [
-        "河南省",
-        "方言"
-      ]
+      "terms": ["河南省", "方言"]
     },
     "result": {
       "name": "transcribe_media",
@@ -668,9 +683,7 @@
           {
             "type": "cut_words",
             "transcriptId": "12345678-aaaa-4000-8888-000000000022",
-            "wordIds": [
-              "s1"
-            ],
+            "wordIds": ["s1"],
             "reason": "filler"
           }
         ]
@@ -687,9 +700,7 @@
           {
             "type": "cut_words",
             "transcriptId": "66666666-1111-4111-8111-111111111111",
-            "wordIds": [
-              "w1"
-            ],
+            "wordIds": ["w1"],
             "reason": "retake"
           }
         ]
@@ -1155,10 +1166,7 @@
           "label": "清理停顿",
           "description": "找出明显空档，先生成可试听候选。",
           "requiredContext": "hasVideo",
-          "actions": [
-            "preview_edits",
-            "request_apply_edits"
-          ]
+          "actions": ["preview_edits", "request_apply_edits"]
         }
       ]
     },
@@ -1313,25 +1321,31 @@
   "get_candidate_summary": {
     "arguments": {
       "snapshotId": "44444444-4444-4444-8444-444444444444",
-      "candidateId": "44444444-1111-4111-8111-111111111111"
+      "candidateId": "f17e4000-aaaa-4000-8888-000000000204"
     },
     "result": {
-      "candidateId": "44444444-1111-4111-8111-111111111111",
+      "candidateId": "f17e4000-aaaa-4000-8888-000000000204",
       "status": "requires_human_review",
-      "frames": 300,
-      "sourceFrames": 360,
-      "changeCount": 4,
-      "visualFindings": 1,
-      "affectedTracks": [
-        "V1",
-        "A1"
-      ],
-      "expiresAt": "2026-12-26T12:00:00Z"
+      "frames": 30,
+      "sourceFrames": 30,
+      "changeCount": 1,
+      "visualFindings": 0,
+      "affectedTracks": ["V2"],
+      "expiresAt": "2026-12-16T11:45:00Z",
+      "shots": [
+        {
+          "assetId": "44444444-4444-4444-8444-444444444444-1",
+          "startFrame": 8,
+          "endFrame": 23,
+          "timelineFrame": 7,
+          "reason": "query"
+        }
+      ]
     },
     "rejected": [
       {
         "snapshotId": "44444444-4444-4444-8444-444444444444",
-        "candidateId": "44444444-1111-4111-8111-111111111111",
+        "candidateId": "f17e4000-aaaa-4000-8888-000000000204",
         "owner": "test"
       },
       {},
@@ -1356,14 +1370,9 @@
       ],
       "total": 1,
       "nextOffset": null,
-      "checks": [
-        "overlap"
-      ],
+      "checks": ["overlap"],
       "compared": 0,
-      "unchecked": [
-        "number_difference",
-        "wording_difference"
-      ]
+      "unchecked": ["number_difference", "wording_difference"]
     },
     "rejected": [
       {
@@ -1425,9 +1434,7 @@
       "snapshotId": "44444444-4444-4444-8444-444444444444",
       "operationId": "12345678-aaaa-4000-8888-000000000031",
       "clipId": "44444444-4444-4444-8444-444444444444-0",
-      "frames": [
-        15
-      ]
+      "frames": [15]
     },
     "result": {
       "jobId": "12345678-aaaa-4000-8888-000000000032",
@@ -1446,9 +1453,7 @@
         "snapshotId": "44444444-4444-4444-8444-444444444444",
         "operationId": "12345678-aaaa-4000-8888-000000000031",
         "clipId": "44444444-4444-4444-8444-444444444444-0",
-        "frames": [
-          15
-        ],
+        "frames": [15],
         "owner": "test"
       },
       {},
@@ -1456,26 +1461,19 @@
         "snapshotId": "44444444-4444-4444-8444-444444444444",
         "operationId": "12345678-aaaa-4000-8888-000000000031",
         "clipId": "44444444-4444-4444-8444-444444444444",
-        "frames": [
-          15
-        ]
+        "frames": [15]
       },
       {
         "snapshotId": "44444444-4444-4444-8444-444444444444",
         "operationId": "12345678-aaaa-4000-8888-000000000031",
         "clipId": "44444444-4444-4444-8444-444444444444-0",
-        "frames": [
-          0
-        ]
+        "frames": [0]
       },
       {
         "snapshotId": "44444444-4444-4444-8444-444444444444",
         "operationId": "12345678-aaaa-4000-8888-000000000031",
         "clipId": "44444444-4444-4444-8444-444444444444-0",
-        "frames": [
-          15,
-          15
-        ]
+        "frames": [15, 15]
       }
     ]
   },
@@ -1483,9 +1481,7 @@
     "arguments": {
       "snapshotId": "44444444-4444-4444-8444-444444444444",
       "operationId": "12345678-aaaa-4000-8888-000000000041",
-      "filePaths": [
-        "/素材/采访.wav"
-      ]
+      "filePaths": ["/素材/采访.wav"]
     },
     "result": {
       "operationId": "12345678-aaaa-4000-8888-000000000041",
@@ -1498,33 +1494,25 @@
       {
         "snapshotId": "44444444-4444-4444-8444-444444444444",
         "operationId": "12345678-aaaa-4000-8888-000000000041",
-        "filePaths": [
-          "/素材/采访.wav"
-        ],
+        "filePaths": ["/素材/采访.wav"],
         "owner": "test"
       },
       {},
       {
         "snapshotId": "44444444-4444-4444-8444-444444444444",
         "operationId": "12345678-aaaa-4000-8888-000000000041",
-        "filePaths": [
-          "/素材/采访.wav"
-        ],
+        "filePaths": ["/素材/采访.wav"],
         "placement": "sources"
       },
       {
         "snapshotId": "44444444-4444-4444-8444-444444444444",
         "operationId": "12345678-aaaa-4000-8888-000000000041",
-        "filePaths": [
-          "相对路径.wav"
-        ]
+        "filePaths": ["相对路径.wav"]
       },
       {
         "snapshotId": "44444444-4444-4444-8444-444444444444",
         "operationId": "22222222-2222-4222-8222-222222222222",
-        "kinds": [
-          "audio"
-        ]
+        "kinds": ["audio"]
       }
     ]
   },
@@ -1605,9 +1593,7 @@
     "arguments": {
       "snapshotId": "44444444-4444-4444-8444-444444444444",
       "operationId": "f17e4000-aaaa-4000-8888-000000000001",
-      "assetIds": [
-        "44444444-4444-4444-8444-444444444444-0"
-      ]
+      "assetIds": ["44444444-4444-4444-8444-444444444444-1"]
     },
     "result": {
       "name": "analyze_scenes",
@@ -1619,9 +1605,7 @@
       {
         "snapshotId": "44444444-4444-4444-8444-444444444444",
         "operationId": "f17e4000-aaaa-4000-8888-000000000001",
-        "assetIds": [
-          "44444444-4444-4444-8444-444444444444-0"
-        ],
+        "assetIds": ["44444444-4444-4444-8444-444444444444-1"],
         "path": "blocked"
       },
       {}
@@ -1717,6 +1701,59 @@
       {}
     ]
   },
+  "preview_story_edit": {
+    "arguments": {
+      "snapshotId": "44444444-4444-4444-8444-444444444444",
+      "operationId": "f17e4000-aaaa-4000-8888-000000000005",
+      "mode": "broll",
+      "indexJobId": "f17e4000-aaaa-4000-8888-000000000100",
+      "query": "日落时的海边",
+      "shotSeconds": 1
+    },
+    "result": {
+      "name": "preview_story_edit",
+      "operationId": "f17e4000-aaaa-4000-8888-000000000005",
+      "jobId": "f17e4000-aaaa-4000-8888-000000000104",
+      "status": "succeeded",
+      "candidateId": "f17e4000-aaaa-4000-8888-000000000204",
+      "frames": 30,
+      "preserved": 0,
+      "sourceFrames": 30,
+      "changes": 1,
+      "cuts": []
+    },
+    "rejected": [
+      {
+        "snapshotId": "44444444-4444-4444-8444-444444444444",
+        "operationId": "f17e4000-aaaa-4000-8888-000000000005",
+        "mode": "broll",
+        "indexJobId": "f17e4000-aaaa-4000-8888-000000000100",
+        "query": "日落时的海边",
+        "shotSeconds": 1,
+        "order": "source"
+      },
+      {
+        "snapshotId": "44444444-4444-4444-8444-444444444444",
+        "operationId": "f17e4000-aaaa-4000-8888-000000000005",
+        "mode": "highlights"
+      },
+      {
+        "snapshotId": "44444444-4444-4444-8444-444444444444",
+        "operationId": "f17e4000-aaaa-4000-8888-000000000005",
+        "mode": "finish",
+        "title": "海边一刻",
+        "indexJobId": "f17e4000-aaaa-4000-8888-000000000100"
+      },
+      {
+        "snapshotId": "44444444-4444-4444-8444-444444444444",
+        "operationId": "f17e4000-aaaa-4000-8888-000000000005",
+        "mode": "finish",
+        "audio": "balanced",
+        "allowDownload": true
+      },
+      {}
+    ]
+  },
   "read_scene_results": {
     "arguments": {
       "snapshotId": "44444444-4444-4444-8444-444444444444",
@@ -1727,14 +1764,11 @@
       "jobId": "f17e4000-aaaa-4000-8888-000000000101",
       "items": [
         {
-          "assetId": "44444444-4444-4444-8444-444444444444-0",
+          "assetId": "44444444-4444-4444-8444-444444444444-1",
           "startFrame": 0,
           "endFrame": 30,
           "posterFrame": 15,
-          "labels": [
-            "日落晚霞",
-            "海边沙滩"
-          ],
+          "labels": ["日落晚霞", "海边沙滩"],
           "score": 0.43
         }
       ],

@@ -1,6 +1,8 @@
 // 只接受本次整片授权中的临时编号，检索仅返回原片时码与标签。任何写入仍需走既有候选流程。
 import { timelineFrames, type Timeline, type SubjectMask } from '@/domain/timeline';
 import {
+  planStory,
+  readStoryOptions,
   manualFraming,
   repairSubject,
   applyFraming,
@@ -11,6 +13,7 @@ import {
   type IndexedScene,
   type SceneHit,
   type SceneRange,
+  type StoryAnalysis,
 } from '@/domain/visualIntelligence';
 import { visualAnalysis, type VisualSource } from '@/pages/smartEdit/lib/visualAnalysis';
 import type { EditorController } from '@/pages/smartEdit/lib/editorController';
@@ -18,7 +21,13 @@ import { createTimeMap } from '../../../../../../packages/renderer/runtime/autom
 import type { SharedClip } from './script';
 import type { WholeResult } from './index';
 
-export const visualTasks = ['analyze_scenes', 'search_assets', 'preview_subject', 'preview_reframe'];
+export const visualTasks = [
+  'analyze_scenes',
+  'search_assets',
+  'preview_subject',
+  'preview_reframe',
+  'preview_story_edit',
+];
 export type VisualState = {
   index?: { jobId: string; rows: IndexedScene[] };
   matches?: { jobId: string; rows: SceneHit[] };
@@ -66,7 +75,9 @@ export function prepareVisualTask(
   app: EditorController,
   shared: SharedClip[],
   script: boolean,
-  state: VisualState
+  state: VisualState,
+  measure: StoryAnalysis['measure'],
+  speech: EditorController['speech']
 ): VisualTask | { code: string } {
   const timeline = app.timeline;
   if (!timeline || timeline.fps !== 30 || timeline.nested?.length) return unavailable;
@@ -99,6 +110,79 @@ export function prepareVisualTask(
     )
   )
     return stale;
+  if (name === 'preview_story_edit') {
+    if (!script) return { code: 'permission_denied' };
+    const { operationId: _operation, snapshotId: _snapshot, indexJobId, ...params } = args;
+    let options;
+    try {
+      options = readStoryOptions(params);
+    } catch {
+      return invalid;
+    }
+    if (options.mode === 'finish' ? Object.hasOwn(args, 'indexJobId') : typeof indexJobId !== 'string')
+      return invalid;
+    const indexed = state.index;
+    if (options.mode !== 'finish' && (!indexed || indexed.jobId !== indexJobId)) return stale;
+    // 整片授权也不包含隐藏、禁用的引用。会调整全局或挪动时钟的任务只接受完整可见的时间线。
+    if (visible.length !== timeline.clips.length) return unavailable;
+    const slots = new Map<string, string>();
+    for (const [i, entry] of shared.entries()) {
+      const clip = visible[i];
+      if (timeline.tracks.some((track) => track.kind === 'video' && track.id === clip.track))
+        slots.set(entry.assetId, clip.asset);
+    }
+    const refs = new Map<string, string>();
+    const rows: IndexedScene[] = [];
+    if (options.mode !== 'finish' && indexed) {
+      for (const row of indexed.rows) {
+        const slot = slots.get(row.assetId);
+        if (!slot) return stale;
+        refs.set(slot, row.assetId);
+        rows.push({ ...row, assetId: slot });
+      }
+    }
+    return async (signal) => {
+      const plan = await visualAnalysis(app, work(signal), (analysis) =>
+        planStory(
+          { timeline, editing: app.editing, assets: app.assets, subtitles: app.subtitles, speech },
+          options,
+          rows,
+          { ...analysis, measure },
+          signal
+        )
+      );
+      const sourceDuration = timelineFrames(plan.timeline) / 30;
+      const timeMap = createTimeMap(plan.editing.automation, sourceDuration);
+      const shots = plan.shots.map((shot) => {
+        const assetId = refs.get(shot.assetId);
+        if (!assetId) throw Error('选镜素材已变化。');
+        return {
+          ...shot,
+          assetId,
+          timelineFrame: Math.min(
+            Math.max(0, Math.round(timeMap.duration * 30) - 1),
+            Math.round(timeMap.toOutput(shot.timelineFrame / 30) * 30)
+          ),
+        };
+      });
+      const prepared = {
+        timeline: plan.timeline,
+        editing: plan.editing,
+        subtitles: plan.subtitles,
+        timeMap,
+        sourceDuration,
+      };
+      app.compose('', prepared);
+      return {
+        candidate: {
+          ...candidate(plan.timeline, plan.changes),
+          shots,
+          frames: Math.round(timeMap.duration * 30),
+          plan: prepared,
+        },
+      };
+    };
+  }
   if (name === 'analyze_scenes') {
     if (!allowed('assetIds')) return invalid;
     const sources = new Map<string, VisualSource & { ranges: SceneRange[] }>();

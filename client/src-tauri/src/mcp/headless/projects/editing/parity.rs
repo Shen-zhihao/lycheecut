@@ -184,11 +184,13 @@ pub(super) fn changed_tracks(
     let original = before.timeline()?;
     let changed = after.timeline()?;
     let resized = original["width"] != changed["width"] || original["height"] != changed["height"];
+    let original_tracks = original["tracks"].as_array().ok_or(VERIFY)?;
+    let changed_tracks = changed["tracks"].as_array().ok_or(VERIFY)?;
     let mut result = Vec::new();
     let mut seen = HashSet::new();
-    for t in [changed, original] {
+    for tracks in [changed_tracks, original_tracks] {
         let (mut video, mut audio) = (0, 0);
-        for row in t["tracks"].as_array().ok_or(VERIFY)? {
+        for row in tracks {
             let label = if row["kind"] == "video" {
                 video += 1;
                 format!("V{video}")
@@ -210,7 +212,9 @@ pub(super) fn changed_tracks(
                     .ok_or(VERIFY)?
                     .iter()
                     .filter(|item| item["track"] == id));
-            if !same
+            if original_tracks.iter().find(|track| track["id"] == id)
+                != changed_tracks.iter().find(|track| track["id"] == id)
+                || !same
                 || (resized
                     && row["kind"] == "video"
                     && changed["clips"]
@@ -221,10 +225,46 @@ pub(super) fn changed_tracks(
             }
         }
     }
-    if original["graphics"] != changed["graphics"] {
+    fn master(timeline: &Value) -> Option<&Value> {
+        timeline.get("master").filter(|master| {
+            master
+                .as_object()
+                .is_some_and(|settings| !settings.is_empty())
+        })
+    }
+    if master(original) != master(changed) {
+        result.push("主输出".into());
+    }
+    fn rows(value: &Value) -> &[Value] {
+        value.as_array().map(Vec::as_slice).unwrap_or_default()
+    }
+    if rows(&original["graphics"]) != rows(&changed["graphics"]) {
         result.push("图文".into());
     }
-    if before.captions() != after.captions() || before.subtitles() != after.subtitles() {
+    // 旧工程可没有 editing，工作进程会补齐默认字幕样式。按实际显示设置比较。
+    let initial = before.editing().unwrap_or(&Value::Null);
+    let proposed = after.editing().unwrap_or(&Value::Null);
+    let style_changed = match (
+        queries::caption_style(before),
+        queries::caption_style(after),
+    ) {
+        (Ok(left), Ok(right)) => left != right,
+        _ => initial["caption_style"] != proposed["caption_style"],
+    };
+    let extra_style_changed = [("word_mode", "sentence"), ("highlight_color", "#FFD54A")]
+        .iter()
+        .any(|(key, default)| {
+            initial["caption_style"][key].as_str().unwrap_or(default)
+                != proposed["caption_style"][key].as_str().unwrap_or(default)
+        });
+    if before.captions() != after.captions()
+        || before.subtitles() != after.subtitles()
+        || (initial["caption_primary_enabled"] == false)
+            != (proposed["caption_primary_enabled"] == false)
+        || rows(&initial["caption_tracks"]) != rows(&proposed["caption_tracks"])
+        || style_changed
+        || extra_style_changed
+    {
         result.push("字幕".into());
     }
     Ok(result)
@@ -267,7 +307,7 @@ pub(super) fn scenes(editing: &mut Editing, args: &Value, grant: &Grant) -> Repl
     if !grant.preview {
         return Err("preview_not_granted");
     }
-    let candidate = editing.current(args)?;
+    let candidate = editing.current(args, grant)?;
     if candidate.document.burned_captions() && !grant.script {
         return Err("script_not_granted");
     }

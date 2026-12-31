@@ -39,5 +39,5 @@ export function useVisionTask() {
       }
     }
   }
-  return { run, progress, error, cancel: () => active.current?.abort() };
+  return { run, progress, error, clearError: () => setError(''), cancel: () => active.current?.abort() };
 }

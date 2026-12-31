@@ -13,6 +13,7 @@ import {
   type OperationReceipts,
 } from '@/domain/editReceipts';
 import type { McpActivity } from '@/domain/editorControl';
+import type { McpExport } from '@/pages/smartEdit/lib/editorController';
 import { normalizeEditing, reanchorTemplate } from '../../../packages/renderer/runtime/editing.js';
 import { resolveTemplateCanvas } from '../../../packages/renderer/runtime/time-values.js';
 import { createTimeMap } from '../../../packages/renderer/runtime/automation.js';
@@ -1207,11 +1208,17 @@ export function useAppController(
     checkSession?: () => Promise<void>,
     beforeStart?: () => void,
     outputPath?: string,
-    local?: { delivery?: Delivery; retry?: TimelineExportAttempt }
+    options?: { delivery?: Delivery; retry?: TimelineExportAttempt; mcpExport?: McpExport }
   ) {
     if (previewOperation.current || pendingExport.current || renderMode === 'export')
       throw Error('正在处理媒体，请稍后导出。');
-    const delivery = local?.delivery;
+    const delivery = options?.delivery;
+    const mcpExport = options?.mcpExport;
+    if (
+      (outputPath !== undefined || mcpExport) &&
+      (!authorized || !checkSession || !outputPath || !mcpExport)
+    )
+      throw Error('本机导出请求已失效，请重新核对连接。');
     const exportKind = delivery?.profile?.kind ?? 'video';
     const primaryRequired =
       delivery?.profile?.kind === 'subtitles'
@@ -1263,7 +1270,7 @@ export function useAppController(
         delivery?.profile ? { extension: exportExtension(delivery.profile) } : undefined
       ));
     if (!path) return;
-    if (local?.retry?.path === path) throw Error('请为继续导出选择新的文件名。');
+    if (options?.retry?.path === path) throw Error('请为继续导出选择新的文件名。');
     if (currentFingerprint.current !== requestedFingerprint || !sameExport(scope, currentExport.current)) {
       throw Error('选择保存位置期间工程已变化，请核对后重新导出。');
     }
@@ -1301,7 +1308,7 @@ export function useAppController(
       frames: Math.max(1, Math.round(timeMap.duration * projectFps)),
     };
     const attempt: TimelineExportAttempt | undefined =
-      local && !authorized && !outputPath && 'kind' in job && saved ? submission : undefined;
+      options && !authorized && !outputPath && 'kind' in job && saved ? submission : undefined;
     try {
       let complete: Promise<string> | undefined;
       const target = {
@@ -1343,6 +1350,14 @@ export function useAppController(
               : job,
           preview: false,
           ...(savedExport && { savedExport }),
+          ...(mcpExport && {
+            mcpExport: {
+              ...mcpExport,
+              workspaceId: scope.workspaceId,
+              projectId: scope.id,
+              revision: scope.revision,
+            },
+          }),
         },
         () => {
           if (

@@ -1,0 +1,23 @@
+.scene-index-cache {
+  display: grid;
+  gap: var(--space-2);
+  padding-block-start: var(--space-3);
+  border-block-start: 1px solid var(--line);
+  scroll-margin-block: var(--space-3);
+}
+
+.scene-index-cache .notice.err[role='alert'] {
+  color: var(--err);
+}
+
+.scene-index-cache-header,
+.scene-index-cache-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.scene-index-cache-header {
+  justify-content: space-between;
+}

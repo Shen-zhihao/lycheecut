@@ -1,6 +1,9 @@
 // 验证文件和文件夹选择器被 Tauri capability 拒绝时展示明确的业务提示。
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { createServer } from 'vite';
@@ -20,13 +23,23 @@ test('文件选择器权限拒绝时返回可操作提示', async (context) => {
   }
   context.after(() => browser.close());
   const root = fileURLToPath(new URL('../', import.meta.url));
-  const server = await createServer({
+  const cacheDir = await mkdtemp(join(tmpdir(), 'lycheecut-vite-file-picker-permission-'));
+  let server;
+  context.after(async () => {
+    try {
+      await server?.close();
+    } finally {
+      await rm(cacheDir, { recursive: true, force: true });
+    }
+  });
+  server = await createServer({
     root,
-    cacheDir: '../runtime/vite-file-picker-permission',
-    server: { host: '127.0.0.1', port: 0, strictPort: false, hmr: false },
+    configFile: false,
+    cacheDir,
+    optimizeDeps: { noDiscovery: true },
+    server: { host: '127.0.0.1', port: 0, strictPort: false, hmr: false, watch: null },
     logLevel: 'error',
   });
-  context.after(() => server.close());
   await server.listen();
   const page = await browser.newPage();
   try {

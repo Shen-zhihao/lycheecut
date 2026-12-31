@@ -42,9 +42,11 @@ async function main() {
       ? raw
       : readJob(args[index + 1], { preview });
   if (args.includes('--concat') && job.kind !== 'talking-concat') throw new Error('拼接任务类型无效');
-  // 嵌套工程在注册取消信号并核对工程槽位后，统一校验全部素材摘要。
+  // 嵌套工程与镜头分析在注册取消信号后自行校验素材，镜头摘要同时用于缓存键。
   const nested = job.kind === 'timeline' && job.timeline?.nested?.length;
-  if (!nested && !pauseTrial && !timelineReview && job.kind !== 'transcribe') await verifyAssets(job.assets);
+  const scenes = visualAnalysis && job.request?.type === 'scenes';
+  if (!nested && !scenes && !pauseTrial && !timelineReview && job.kind !== 'transcribe')
+    await verifyAssets(job.assets);
   const controller = new AbortController();
   const input = readline.createInterface({ input: process.stdin, terminal: false });
   input.on('line', (line) => {

@@ -370,16 +370,29 @@ export default function WholeEdit({
                 {listen(row.start, row.end)}
               </div>
             ))}
-            {result.changes?.map((change, index) => (
-              <Button
-                key={index}
-                variant="bare"
-                disabled={busy || active}
-                onClick={() => editor.locate(change.frame)}
-              >
-                原片 {(change.frame / fps).toFixed(2)} 秒 · {change.label}
-              </Button>
-            ))}
+            {result.changes?.map((change, index) => {
+              const story = result.shots !== undefined;
+              // 既有审片候选已提供原片的播放帧。只有智能成片同时记录源时间线与候选时间线的帧。
+              const previewingStory = story && active;
+              const frame = previewingStory ? change.frame : (change.originalFrame ?? change.frame);
+              const map = previewingStory && result.plan ? result.plan.timeMap : app.timeMap;
+              const seconds = story ? map.toOutput(frame / fps) : frame / fps;
+              const reordered = story && result.changes?.[0]?.kind === 'highlights';
+              const unmapped = reordered && !active && change.originalFrame === undefined;
+              return (
+                <Button
+                  key={index}
+                  variant="bare"
+                  disabled={busy || (!story && active) || unmapped}
+                  onClick={() => editor.locate(Math.round(seconds * fps))}
+                >
+                  {unmapped
+                    ? '切至候选定位'
+                    : (previewingStory ? '候选 ' : '原片 ') + seconds.toFixed(2) + ' 秒'}{' '}
+                  · {change.label}
+                </Button>
+              );
+            })}
             {result.semanticProposals?.map((cut, position) => {
               const number = (local ? position : cut.index) + 1;
               const checked = !excluded.includes(cut.index);

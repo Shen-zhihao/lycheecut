@@ -106,7 +106,7 @@ pub(super) fn query(active: &mut Active, name: &str, args: &Value, grant: &Grant
             }
             Ok(page(items, words.len(), offset))
         }
-        "get_candidate_summary" => summary(active, args),
+        "get_candidate_summary" => summary(active, args, grant),
         _ => Err(INVALID),
     }
 }
@@ -145,11 +145,21 @@ fn item(active: &Active, args: &Value) -> Reply {
 }
 
 fn caption_settings(document: &Document) -> Reply {
+    let count = document.captions().len();
+    if count > 2000 {
+        return Err(BUSY);
+    }
+    Ok(json!({
+        "status":"succeeded","visible":document.subtitles(),"captionCount":count,
+        "style":caption_style(document)?
+    }))
+}
+
+pub(super) fn caption_style(document: &Document) -> Reply {
     let style = document
         .editing()
         .and_then(|editing| editing.get("caption_style"));
-    let count = document.captions().len();
-    if count > 2000 || style.is_some_and(|value| !value.is_object()) {
+    if style.is_some_and(|value| !value.is_object()) {
         return Err(BUSY);
     }
     let property = |name: &str| style.and_then(|value| value.get(name));
@@ -175,14 +185,11 @@ fn caption_settings(document: &Document) -> Reply {
     };
     // 只投影与 normalizeEditing 相同的七项公开样式，禁止透传扩展字段。
     Ok(json!({
-        "status":"succeeded","visible":document.subtitles(),"captionCount":count,
-        "style":{
-            "fontSize":number("font_size",48,18.0,120.0)?,"color":color("color","#FFFFFF")?,
-            "x":number("x",50,5.0,95.0)?,"y":number("y",88,5.0,95.0)?,
-            "outlineWidth":number("outline_width",3,0.0,12.0)?,
-            "outlineColor":color("outline_color","#000000")?,
-            "background":property("background").map_or(Some(false),Value::as_bool).ok_or(BUSY)?,
-        }
+        "fontSize":number("font_size",48,18.0,120.0)?,"color":color("color","#FFFFFF")?,
+        "x":number("x",50,5.0,95.0)?,"y":number("y",88,5.0,95.0)?,
+        "outlineWidth":number("outline_width",3,0.0,12.0)?,
+        "outlineColor":color("outline_color","#000000")?,
+        "background":property("background").map_or(Some(false),Value::as_bool).ok_or(BUSY)?,
     }))
 }
 
@@ -432,7 +439,7 @@ fn annotate(
     Ok(())
 }
 
-fn summary(active: &Active, args: &Value) -> Reply {
+fn summary(active: &Active, args: &Value, grant: &Grant) -> Reply {
     fields(args, &["snapshotId", "candidateId"])?;
     let id = uuid(&args["candidateId"])?;
     // 不调用会回收过期候选的 current，也不通过 review_edit 更改已复核标志。
@@ -442,6 +449,7 @@ fn summary(active: &Active, args: &Value) -> Reply {
         .as_ref()
         .filter(|candidate| candidate.id == id)
         .ok_or(STALE)?;
+    candidate.require_access(grant)?;
     let remaining = candidate
         .expires
         .checked_duration_since(Instant::now())
@@ -455,14 +463,22 @@ fn summary(active: &Active, args: &Value) -> Reply {
         None => 0,
         Some(report) => report["items"].as_array().ok_or(BUSY)?.len(),
     };
-    Ok(json!({
+    let mut result = json!({
         "candidateId":candidate.id,
         "status":if candidate.preview.is_some() { "requires_human_review" } else { "previewing" },
         "frames":candidate.summary["frames"].as_u64().ok_or(BUSY)?,
         "sourceFrames":candidate.summary["sourceFrames"].as_u64().ok_or(BUSY)?,
         "changeCount":candidate.summary["changes"].as_u64().ok_or(BUSY)?,
         "visualFindings":findings, "affectedTracks":candidate.affected_tracks, "expiresAt":expires
-    }))
+    });
+    if let Some(shots) = candidate
+        .story_shots
+        .as_ref()
+        .filter(|shots| !shots.is_empty())
+    {
+        result["shots"] = json!(shots);
+    }
+    Ok(result)
 }
 
 #[cfg(test)]
@@ -1136,6 +1152,7 @@ mod tests {
         let args = json!({"candidateId":id});
         active.editing.candidate = Some(Candidate {
             id,
+            story_shots: None,
             document: active.document.clone(),
             expires: Instant::now() + Duration::from_secs(90),
             summary: json!({"changes":3,"sourceFrames":120,"frames":90,"internal":"private"}),

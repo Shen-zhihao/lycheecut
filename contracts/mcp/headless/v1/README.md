@@ -2,7 +2,7 @@
 
 Mac 专用。优先使用[Agent 连接](../../../../docs/mcp-background-service.md)，选择账号或独立本机工作区。自动注册使用统一的 `lycheecut`，通过 `get_capabilities` 核对 `headless/v1`，无需复制 JSON。
 
-手动接入时，使用应用包内的 `lycheecut` 和 `--stdio --headless`，与[桌面模式](../../v1/README.md)分别配置。工具定义见 [tools.json](./tools.json)，示例见 [examples.json](./examples.json)。无界面清单包含 57 项工具，使用前检查 `get_capabilities.actions` 及当前工程状态。
+手动接入时，使用应用包内的 `lycheecut` 和 `--stdio --headless`，与[桌面模式](../../v1/README.md)分别配置。工具定义见 [tools.json](./tools.json)，示例见 [examples.json](./examples.json)。无界面清单包含 58 项工具，使用前检查 `get_capabilities.actions` 及当前工程状态。
 
 选择账号工作区或独立本机工作区。两种模式不会自动切换，工具不能自行授予权限。
 
@@ -13,7 +13,7 @@ Mac 专用。优先使用[Agent 连接](../../../../docs/mcp-background-service.
 - 通用配置通过 `env.LYCHEECUT_MCP_TOKEN` 传递凭据，客户端名称不参与授权。凭据只在签发时显示。仅交给可信客户端，不要粘贴到聊天、提交到仓库或保存为全局环境变量。
 - 同一个授权范围只有一份有效通用凭据。重新生成、变更权限或撤销后，旧凭据失效。请更新客户端配置并重连，不要重放结果未知的操作。
 - 没有设置凭据时仅接受原有官方签名 Codex 直接启动。设置了空值、错误值或其他工作区的凭据会被拒绝，不会回退到签名通道。原有授权不会自动开放给其他客户端。
-- 先完成初始化和分页发现，再调用 `get_connection_status`。能列出 57 个工具只表示协议连接成功。收到 `untrusted_host` 时，核对客户端是否传入了本工作区最新配置中的环境变量。请勿把凭据发给助手排查。
+- 先完成初始化和分页发现，再调用 `get_connection_status`。能列出 58 个工具只表示协议连接成功。收到 `untrusted_host` 时，核对客户端是否传入了本工作区最新配置中的环境变量。请勿把凭据发给助手排查。
 
 ## 独立本机工作区
 
@@ -83,6 +83,8 @@ Mac 专用。优先使用[Agent 连接](../../../../docs/mcp-background-service.
 
 ## 本机画面分析与重构
 
+工作区可复用源内容、授权区间、时基、模型和分析版本一致的本机索引。复用缓存仍需为当前快照重新调用 `analyze_scenes`，并使用该次返回的任务号。旧任务号不能跨快照读取内容。可以在桌面「工作区 → 组件管理 → 语义索引缓存」单独清理。
+
 以下五项工具都使用当前工程快照。它们只读取本机已安装的模型，不会自动下载、请求云端模型或接受调用方指定的模型文件。可先在「工作区 → 组件管理」下载所需模型。模型输出仅作复查线索，不据此推断身份。
 
 - `analyze_scenes` 需要中文图文检索模型。可传 `assetIds` 选择 1 至 20 个公开的画面素材，省略时使用所有可用画面，超过 20 个请分批。只分析获准的源区间。等待任务成功后保留这一次的 `jobId` 作为 `indexJobId`。
@@ -98,6 +100,46 @@ Mac 专用。优先使用[Agent 连接](../../../../docs/mcp-background-service.
 无界面需要工程读写、媒体处理和预览授权。先导入并保存素材，使用 `list_assets` 或 `read_timeline` 返回的本轮临时引用。仅入库的画面素材可整段分析。已上轨素材仅分析可见视频轨的使用区间，跳过未使用的部分、隐藏轨、禁用片段和仅有声音的引用。
 
 除分页读取外，每次任务传新 `operationId`，使用 `get_job` 查询或 `cancel_job` 取消。确认旧任务结果后再提交新任务。两个预演任务成功后先用 `render_preview` 渲染候选，展示预览，然后 `review_edit`。取得明确的同版确认后，用配套的 `candidateId` 和 `previewId` 申请应用。保存时重新取得快照。建议在大幅调整画幅前先复制工程。
+
+## 高光粗剪、配空镜与成片收尾
+
+调用 `preview_story_edit` 前先确认 `get_capabilities.actions` 已列出该工具。需要工程读写、正文、媒体处理和预览授权。选镜沿用 `analyze_scenes` 的授权范围，已上轨素材限可见视频轨实际使用的区间，仅入库的画面素材可按授权整段分析。只用本机已安装的模型，缺少时由用户在组件管理中按需安装，MCP 不自动下载。处理单个主体或手动构图仍使用 `preview_subject` 或 `preview_reframe`。
+
+请求为对象，必填当前 `snapshotId`、新的 `operationId` 和 `mode`。两个编号均为 UUID。不接受额外字段、路径、模型参数或授权开关。
+
+- `highlights` 按检索相关性选镜，去重后按节奏组接高光粗剪。可传整数 `targetSeconds`（1 至 600 秒）和 `order`（`relevance` 按相关性、`source` 按素材原顺序）。主轨存在复杂冲突时明确拒绝，保留原剪辑。
+- `broll` 按文稿或查询为时间线配空镜，不接受 `targetSeconds` 或 `order`。未传 `query` 时优先使用已核对的工程字幕，其次使用当前快照内已核实的本轮转写。借用转写不会写入字幕，镜头依据仍为 `caption`，摘要不含正文。
+- `finish` 在现有剪辑上收尾，至少传入 `style`、`title`、`look`、`audio`、`ratio` 中的一项。不接受 `indexJobId`、`query`、`shotSeconds`、`targetSeconds` 或 `order`。
+
+高光与空镜必须传 `indexJobId`，使用当前快照下最近一次成功的 `analyze_scenes` 任务号 `jobId`（UUID）。不能使用 `search_assets` 的任务号或旧索引。可传 `query`（1 至 120 个 Unicode 码点）和整数 `shotSeconds`（1 至 12 秒）。
+
+三种模式都可选包装风格 `style`（`clean`、`cinema`、`lively`）、标题 `title`（1 至 60 个 Unicode 码点）、调色 `look`（`neutral`、`cinema`、`warm`、`cool`、`mono`）、音频 `audio`（`speech`、`balanced`）和画幅 `ratio`（9:16、16:9、3:4、4:3、1:1、4:5）。只有传了画幅才能指定 `detector`（`portrait`、`object`）和跟随速度 `pace`（`steady`、`normal`、`fast`）。查询和标题不能全为空白或含控制字符。标题只在本机用于包装，不发送给上游模型。
+
+[examples.json](./examples.json) 中用仅入库的海边日落镜头配空镜。只做收尾时可按下例提交，实际调用请替换两个 UUID。
+
+```json
+{
+  "snapshotId": "44444444-4444-4444-8444-444444444444",
+  "operationId": "f17e4000-aaaa-4000-8888-000000000006",
+  "mode": "finish",
+  "style": "clean",
+  "title": "海边一刻",
+  "look": "warm",
+  "audio": "balanced",
+  "ratio": "9:16",
+  "pace": "steady"
+}
+```
+
+任务回执沿用 `preview_reframe`。传入 `jobId` 可调用 `get_job` 查询或 `cancel_job` 取消。也可用原 `operationId` 调用 `get_operation`，或用 `list_jobs` 分页核对。
+
+成功后用本次 `candidateId` 和快照调用 `get_candidate_summary`。可选的 `shots` 最多 100 项，旧候选可省略。每项只含以下五个必填字段，三个帧号均为 30 fps 非负安全整数。
+
+- `assetId` 取本端 `list_assets` 公开的临时编号。
+- `startFrame` 和 `endFrame` 标出源帧半开区间 `[startFrame, endFrame)`，`timelineFrame` 是该镜头在成片时间线的起点。
+- `reason` 为 `query`（查询匹配）、`caption`（文稿匹配）或 `diversity`（补充不同画面）。
+
+摘要不返回标题、查询、正文或路径。用 `render_preview` 渲染并展示本版预览，再调用 `review_edit`。用户确认后按原流程用匹配的 `candidateId` 和 `previewId` 申请应用。
 
 ## 视觉预演
 

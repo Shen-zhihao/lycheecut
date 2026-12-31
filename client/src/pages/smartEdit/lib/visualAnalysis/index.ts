@@ -57,6 +57,19 @@ function visualActions(app: EditorController, { signal, allowDownload, progress 
       }
       return rows;
     },
+    async embed(queries: string[]) {
+      const data = await run(undefined, { type: 'search', queries, fps });
+      if (
+        !data ||
+        typeof data !== 'object' ||
+        !('features' in data) ||
+        !Array.isArray(data.features) ||
+        data.features.length !== queries.length ||
+        !data.features.every((entry: unknown): entry is string => typeof entry === 'string')
+      )
+        throw Error('没有收到完整的检索结果。');
+      return data.features;
+    },
     async search(index: IndexedScene[], query: string) {
       const data = await run(undefined, { type: 'search', query, fps });
       if (!data || typeof data !== 'object' || !('feature' in data)) throw Error('未能理解检索词。');

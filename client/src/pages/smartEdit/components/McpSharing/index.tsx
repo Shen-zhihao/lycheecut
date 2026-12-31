@@ -143,7 +143,12 @@ export default function McpSharing({
     { id: string; snapshot: string; commands: ReturnType<typeof createEditingSession> } | undefined
   >(undefined);
   const windowsSync = useRef<(() => Promise<void>) | undefined>(undefined);
-  const scopeKey = JSON.stringify(scope);
+  // 只有原本已按整片绑定的本机编辑连接才忽略界面选区变化，选段或手动共享仍随选区失效。
+  const fixedProject =
+    localAgentMode &&
+    mcpPreferences?.mcp_edit &&
+    (isWindows || (pairing?.fixed && pairing.selection.kind === 'all'));
+  const scopeKey = JSON.stringify(fixedProject ? localAgentScope() : scope);
   const { workspaceId, generation: projectGeneration } = app.editorProject;
   // Windows 桥接也要保留本会话自己的候选，其他预览仍按原授权边界关闭连接。
   const previewOwner = isWindows
@@ -263,7 +268,10 @@ export default function McpSharing({
     }
     try {
       if (hasHiddenClips(app)) throw Error('共享范围已变化。');
-      const selection = captureMcpSelection(app, localAgentMode ? localAgentScope() : scope);
+      const selection = captureMcpSelection(
+        app,
+        session.fixed && session.selection.kind === 'all' ? localAgentScope() : scope
+      );
       const nextSnapshotId = crypto.randomUUID();
       const install = () => {
         if (current.current !== session || session.update !== update || !session.commands) return;
@@ -316,7 +324,10 @@ export default function McpSharing({
     }
     const nextSnapshotId = crypto.randomUUID();
     const latestApp = context.current.app;
-    const selection = captureMcpSelection(latestApp, localAgentMode ? localAgentScope() : scope);
+    const selection = captureMcpSelection(
+      latestApp,
+      session.fixed && session.selection.kind === 'all' ? localAgentScope() : scope
+    );
     session.update = { submitting: true };
     void invoke('begin_mcp_update', {
       sessionId: session.id,
@@ -561,7 +572,7 @@ export default function McpSharing({
             agentName: cursorAgent(pairing.peer?.host),
             sessionId: installed.id,
             script: scriptEnabled,
-            direct: localAgentMode,
+            direct: localAgentMode && pairing.fixed,
             onActivity,
             caller: approval.caller ?? pairing.id,
             clips: pairing.selection.clips,
@@ -575,7 +586,7 @@ export default function McpSharing({
                   !authorized() ||
                   !controller ||
                   request.snapshotId !== installed.snapshot ||
-                  scope.kind !== 'all'
+                  installed.selection.kind !== 'all'
                 )
                   return Promise.reject(Error('共享已失效。'));
                 return controller.request(request, installed.peer?.pid);
@@ -734,7 +745,7 @@ export default function McpSharing({
     )
       return;
     void begin(true);
-  }, [active, app.timeline, mcpPreferences?.mcp_enabled, projectGeneration, workspaceId]);
+  }, [active, app.timeline, mcpPreferences?.mcp_enabled, projectGeneration, workspaceId, scopeKey]);
 
   useEffect(() => {
     if (

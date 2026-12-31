@@ -6,6 +6,8 @@ import { comparisonRange } from '@/domain/editReview';
 import { semanticComparisonRange } from '@/domain/semanticEdit';
 import { safeMessage } from '@/api';
 import { useConfirm } from '@/components/Confirm';
+import { measureLoudness } from '@/pages/smartEdit/lib/audioWorkbench';
+import type { StoryAnalysis } from '@/domain/visualIntelligence';
 import type { EditorController } from '@/pages/smartEdit/lib/editorController';
 import type { EditorPlayback } from '@/hooks/useEditorPlayback';
 import { invoke } from '@/native';
@@ -437,7 +439,14 @@ export function useWholeEdit(
     );
     return true;
   }
+  const measure: StoryAnalysis['measure'] = (timeline, clips, signal) =>
+    measureLoudness(
+      { ...app, timeline },
+      clips.map((clip) => clip.id),
+      signal
+    );
   return {
+    measure,
     imported(timeline: NonNullable<EditorController['timeline']>, agent: string) {
       onApplied?.({ timeline, editing: app.editing, subtitles: app.subtitles }, { agent, imported: true });
     },

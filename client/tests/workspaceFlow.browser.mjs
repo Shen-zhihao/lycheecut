@@ -515,6 +515,16 @@ function installBridge({
               },
             ];
           case 'complete_llm_edit': {
+            if (args.input.messages[0].content.includes('只返回 JSON，根字段')) {
+              window.storyMessages = args.input.messages;
+              const contextId = args.input.messages[0].content.match(/[0-9a-f-]{36}/u)?.[0];
+              return {
+                content: JSON.stringify({
+                  contextId,
+                  options: { mode: 'finish', look: 'cool', title: '远山' },
+                }),
+              };
+            }
             if (args.input.provider_id === 'quick-deepseek') {
               const row = measured(false, args.input.expected_model);
               usage.unshift(row);
@@ -631,7 +641,7 @@ function installBridge({
               const vector = new Float32Array(512);
               vector[request.query === '水下' ? 1 : 0] = 1;
               const feature = btoa(String.fromCharCode(...new Uint8Array(vector.buffer)));
-              let data = { feature };
+              let data = request.queries ? { features: request.queries.map(() => feature) } : { feature };
               if (request.type === 'scenes')
                 data = {
                   scenes: [{ startFrame: 0, endFrame: 300, posterFrame: 6, labels: ['海边沙滩'], feature }],
@@ -674,6 +684,7 @@ function installBridge({
               else setTimeout(done, 25);
               return id;
             }
+            if (args.preview && args.job.timeline) window.storyTrial = structuredClone(args.job.timeline);
             if (args.preview) window.lastPreviewSettings = args.job.previewSettings;
             if (args.preview && args.job.timeline?.nested?.length)
               window.nestedPreview = structuredClone(args.job);
@@ -5116,4 +5127,208 @@ test('专业影像 · 调色、蒙版、运动与视频示波器入口可打开�
     );
     await button('撤销').click();
     await page.waitForFunction(() => !window.savedDraft().timeline.clips[0].effects?.regionMask);
+  }));
+
+test('智能成片 · 中文要求先填表，选镜使用本机模型，复查和确认后才替换主轨，可撤销', (t) =>
+  exercise(
+    t,
+    async ({ page, button }) => {
+      await button('AI 剪辑').click();
+      await button('智能成片').click();
+      await page.getByLabel('成片要求').fill('从「海边」剪成 2 秒高光，竖屏，标题「潮起」');
+      await button('本机理解').click();
+      assert.equal(await page.getByLabel('目标时长（秒）').inputValue(), '2');
+      assert.equal(await page.getByLabel('成片画幅').inputValue(), '9:16');
+      assert.equal(await page.evaluate(() => window.visionJobs?.length ?? 0), 0);
+      await button('生成预览').click();
+      await page.getByText('预览已就绪', { exact: true }).waitFor();
+      const trial = await page.evaluate(() => window.storyTrial);
+      assert.equal(trial.clips[0].duration, 60);
+      assert.equal(trial.graphics[0].text, '潮起');
+      assert.equal(await page.evaluate(() => window.savedDraft().timeline.clips[0].duration), 300);
+      await page.getByRole('button', { name: /查看候选镜头 1/ }).click();
+      await button('应用成片方案').click();
+      await page.keyboard.press('Escape');
+      assert.equal(await page.evaluate(() => window.savedDraft().timeline.clips[0].duration), 300);
+      await button('应用成片方案').click();
+      await button('确认').click();
+      await page.waitForFunction(() => window.savedDraft().timeline.clips[0].duration === 60);
+      assert.equal(await page.evaluate(() => window.handled.includes('complete_llm_edit')), false);
+      await button('撤销').click();
+      await page.waitForFunction(
+        () =>
+          window.savedDraft().timeline.clips[0].duration === 300 &&
+          !window.savedDraft().timeline.graphics?.length
+      );
+    },
+    false,
+    false,
+    { sourceMonitor: true, subjectFrames: 300 }
+  ));
+test('智能成片 · 模型只填参数，窄窗可预演和放弃，不携带路径、字幕或存档', (t) =>
+  exercise(t, async ({ page, button }) => {
+    await button('AI 剪辑').click();
+    await button('智能成片').click();
+    await page.setViewportSize({ width: 1180, height: 650 });
+    await page.getByLabel('成片要求').fill('用冷色调，片头写远山');
+    await button('用模型理解').click();
+    await button('确认').click();
+    await page.waitForFunction(() => !!window.storyMessages);
+    assert.doesNotMatch(
+      await page.evaluate(() => JSON.stringify(window.storyMessages)),
+      /fixture|片头.mp4|这是开头|sample-project|asset_test/
+    );
+    await button('生成预览').click();
+    await page.getByText('预览已就绪', { exact: true }).waitFor();
+    assert.ok(await page.locator('.story-assistant').evaluate((el) => el.scrollWidth <= el.clientWidth + 1));
+    await button('放弃方案').click();
+    await button('返回对话').click();
+    assert.equal(await page.evaluate(() => window.savedDraft().timeline.graphics), undefined);
+    assert.equal(
+      await page.evaluate(() => window.handled.filter((name) => name === 'complete_llm_edit').length),
+      1
+    );
+  }));
+test('智能成片 · 本机主体处理可取消，迟到的分析不得成为候选', (t) =>
+  exercise(
+    t,
+    async ({ page, button }) => {
+      await button('AI 剪辑').click();
+      await button('智能成片').click();
+      await page.getByLabel('成片要求').fill('模糊背景');
+      await button('本机理解').click();
+      await page.evaluate(() => (window.deferVision = true));
+      await button('生成预览').click();
+      await page.waitForFunction(() => !!window.finishVision);
+      await page.keyboard.press('Escape');
+      await page.evaluate(() => {
+        window.finishVision();
+        window.deferVision = false;
+      });
+      await button('生成预览').click();
+      await page.getByText('预览已就绪', { exact: true }).waitFor();
+      assert.equal(await page.evaluate(() => window.storyTrial.clips[0].effects.subjectMask.inverted), true);
+      assert.equal(await page.evaluate(() => window.visionJobs.length), 2);
+      await button('放弃方案').click();
+      assert.equal(
+        await page.evaluate(() => window.savedDraft().timeline.clips[0].effects?.subjectMask),
+        undefined
+      );
+    },
+    false,
+    false,
+    { sourceMonitor: true, subjectFrames: 12 }
+  ));
+
+test('智能成片 · 查找只显示匹配区间，在源监视器打开时不生成剪辑候选', (t) =>
+  exercise(
+    t,
+    async ({ page, button }) => {
+      await page.setViewportSize({ width: 1760, height: 920 });
+      await button('AI 剪辑').click();
+      await button('智能成片').click();
+      const question = page.getByLabel('成片要求');
+      await question.fill('帮我找一下海边的镜头');
+      await button('本机理解').click();
+      assert.equal(await page.getByLabel('画面描述', { exact: true }).inputValue(), '海边');
+      await button('查找镜头').click();
+      await page.getByText('找到 1 处匹配').waitFor();
+      assert.equal(await button('应用成片方案').count(), 0);
+      await page.getByLabel('画面描述', { exact: true }).fill('海上的桥');
+      await button('查找镜头').click();
+      await page.getByText('找到 1 处匹配').waitFor();
+      await page.locator('.story-shot').first().click();
+      await page.locator('.monitor-deck').waitFor();
+      assert.deepEqual(await page.evaluate(() => window.visionJobs.map((job) => job.request.type)), [
+        'scenes',
+        'search',
+        'search',
+      ]);
+      assert.equal(await page.evaluate(() => window.savedDraft().timeline.clips.length), 1);
+      assert.equal(await page.evaluate(() => window.handled.includes('complete_llm_edit')), false);
+    },
+    false,
+    false,
+    { sourceMonitor: true, subjectFrames: 300 }
+  ));
+
+test('智能成片 · 去掉画幅和调色后必须重新预览，再次预览不重复执行画面索引', (t) =>
+  exercise(
+    t,
+    async ({ page, button }) => {
+      await button('AI 剪辑').click();
+      await button('智能成片').click();
+      await page.getByLabel('成片要求').fill('剪成 2 秒高光，竖屏，暖色调');
+      await button('本机理解').click();
+      await button('生成预览').click();
+      await page.getByText('预览已就绪', { exact: true }).waitFor();
+      await page.getByLabel('保留镜头 1').uncheck();
+      assert.ok(await button('重新预览').isDisabled());
+      await page.getByLabel('保留调色').uncheck();
+      await page.getByLabel('保留画幅重构').uncheck();
+      await page.getByLabel('保留镜头 1').check();
+      assert.equal(await button('应用成片方案').count(), 0);
+      await button('重新预览').click();
+      await page.getByText('预览已就绪', { exact: true }).waitFor();
+      assert.equal(await page.evaluate(() => window.storyTrial.width), 854);
+      assert.equal(await page.evaluate(() => window.storyTrial.clips[0].effects?.look), undefined);
+      assert.deepEqual(await page.evaluate(() => window.visionJobs.map((job) => job.request.type)), [
+        'scenes',
+        'reframe',
+      ]);
+      await button('放弃方案').click();
+      await button('返回对话').click();
+      assert.equal(await page.evaluate(() => window.savedDraft().timeline.clips[0].duration), 300);
+    },
+    false,
+    false,
+    { sourceMonitor: true, subjectFrames: 300 }
+  ));
+
+test('智能成片 · 仅打开表单后切换时间线不被误判为待确认候选', (t) =>
+  exercise(t, async ({ page, button }) => {
+    await button('AI 剪辑').click();
+    await button('智能成片').click();
+    await button('缩小 AI 剪辑').click();
+    await button('新建空白时间线').click();
+    await page.getByRole('tab', { selected: true, name: '时间线 2' }).waitFor();
+    assert.equal(await page.evaluate(() => window.visionJobs?.length ?? 0), 0);
+  }));
+
+test('智能成片 · 旧参数不会覆盖理解失败的新要求，手选可恢复且切换方式清除旧错误', (t) =>
+  exercise(t, async ({ page, button }) => {
+    await button('AI 剪辑').click();
+    await button('智能成片').click();
+    const question = page.getByLabel('成片要求');
+    await question.fill('竖屏版');
+    await button('本机理解').click();
+    assert.equal(await page.getByLabel('成片画幅').inputValue(), '9:16');
+    await question.fill('不要竖屏');
+    assert.ok(await button('生成预览').isDisabled());
+    await button('本机理解').click();
+    assert.ok(await button('生成预览').isDisabled());
+    assert.equal(await page.evaluate(() => window.visionJobs?.length ?? 0), 0);
+    await button('查找画面').click();
+    await button('查找镜头').click();
+    await page.getByRole('alert').filter({ hasText: '画面描述' }).waitFor();
+    await button('包装与调音').click();
+    assert.equal(await page.locator('.story-assistant [role="alert"]').count(), 0);
+    await page.getByLabel('成片画幅').selectOption('4:5');
+    assert.ok(await button('生成预览').isEnabled());
+  }));
+
+test('智能成片 · 平台竖屏快捷入口只预填写选项，返回对话保留原草稿', (t) =>
+  exercise(t, async ({ page, button }) => {
+    await button('AI 剪辑').click();
+    const draft = page.getByLabel('剪辑要求', { exact: true });
+    await draft.fill('待定的台词');
+    await button('快捷要求').click();
+    await page.getByRole('button', { name: /平台竖屏版/ }).click();
+    await page.getByLabel('成片画幅').waitFor();
+    assert.equal(await page.getByLabel('成片画幅').inputValue(), '9:16');
+    assert.ok(await button('生成预览').isEnabled());
+    assert.equal(await page.evaluate(() => window.visionJobs?.length ?? 0), 0);
+    assert.equal(await page.evaluate(() => window.handled.includes('complete_llm_edit')), false);
+    await button('返回对话').click();
+    assert.equal(await draft.inputValue(), '待定的台词');
   }));
