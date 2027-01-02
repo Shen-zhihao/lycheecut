@@ -238,7 +238,9 @@ export default function LocalEditAssistant({
     () => turns.map((turn) => conversationSummary(turn, activeTurn)),
     [turns, activeTurn]
   );
-  const compactConfigured = Boolean(providerId) && !settingsOpen && !toolsOpen && !candidate && !quickView;
+  // 有本次调用结果时保留用量入口，即使当前没有候选，避免错误响应把统计信息折叠掉。
+  const compactConfigured =
+    Boolean(providerId) && !settingsOpen && !toolsOpen && !candidate && !quickView && !lastUsage;
 
   useEffect(() => {
     if (!isDesktop) return;
@@ -253,7 +255,6 @@ export default function LocalEditAssistant({
           setDiscoveredModels([]);
           setDiscoveringModels(false);
           setProviders(items);
-          setLastUsage('');
           const selected = items.find((item) => item.enabled);
           if (selected) {
             setProviderId(selected.id);
@@ -671,9 +672,25 @@ export default function LocalEditAssistant({
     >
       <div className={`local-edit-assistant-toolbar${compactConfigured ? ' is-compact' : ''}`}>
         {compactConfigured ? (
-          <span className="local-edit-model-summary" title={providerDraft.name}>
-            {providerDraft.name}
-          </span>
+          <label className="local-edit-model-compact">
+            <span className="sr-only">模型</span>
+            <select
+              className="local-edit-model-summary"
+              aria-label="模型"
+              title={providerDraft.name}
+              value={providerId}
+              onChange={(event) => selectProvider(event.target.value)}
+              disabled={pending || saving || discoveringModels}
+            >
+              {providers.map((provider) => (
+                <option key={provider.id} value={provider.id}>
+                  {provider.name.includes(provider.model)
+                    ? provider.name
+                    : provider.name + ' · ' + provider.model}
+                </option>
+              ))}
+            </select>
+          </label>
         ) : (
           <label>
             <span>模型</span>
